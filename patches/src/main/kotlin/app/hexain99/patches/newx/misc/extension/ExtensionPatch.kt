@@ -1,12 +1,13 @@
-package app.hexain99.patches.twitter.misc.extension
+package app.hexain99.patches.newx.misc.extension
 
-import app.hexain99.patches.twitter.shared.Constants.EXTENSION_PACKAGE
+import app.hexain99.patches.newx.shared.Constants.EXTENSION_PACKAGE
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.patch.patch
 
 /**
- * Same hook point Piko uses for its own extension (`twitterInitHook`).
+ * Same hook point Piko uses for its NewX extension (`newXInitHook`): `onCreate` of the app's
+ * `Application` subclass, `Lcom/x/android/XApplication;` in NewX.
  * Both bundles insert at index 0, so the hooks coexist in either patching order.
  */
 internal object ApplicationOnCreateFingerprint : Fingerprint(
@@ -21,12 +22,13 @@ internal object ApplicationOnCreateFingerprint : Fingerprint(
  * Every patch that calls extension code must depend on this patch.
  */
 val extensionPatch = patch {
-    extendWith("extensions/twitter.mpe")
+    extendWith("extensions/newx.mpe")
 
     execute {
+        // NewX's onCreate uses 19 registers, so p0 is v18; plain invoke-static only reaches v0-v15.
         ApplicationOnCreateFingerprint.method.addInstruction(
             0,
-            "invoke-static { p0 }, $EXTENSION_PACKAGE/Utils;->onCreate(Landroid/app/Application;)V",
+            "invoke-static/range { p0 .. p0 }, $EXTENSION_PACKAGE/Utils;->onCreate(Landroid/app/Application;)V",
         )
     }
 }

@@ -1,4 +1,4 @@
-package app.hexain99.extension.twitter;
+package app.hexain99.extension.newx;
 
 import android.app.Application;
 import android.content.Context;

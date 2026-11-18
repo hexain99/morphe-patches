@@ -1,28 +1,33 @@
 # 🧩 hexain99 Patches
 
-Morphe patches for Twitter/X, designed to be applied alongside [Piko](https://github.com/crimera/piko).
+Morphe patches for NewX (X Lite, the Compose rewrite of X), designed to be applied alongside
+[Piko](https://github.com/crimera/piko)'s NewX patches.
 
 ## ❓ About
 
-These patches add features on top of Piko. They target the same app (`com.twitter.android`)
-and the same app version as Piko, and are patched together with Piko in one run.
+These patches add features on top of Piko's NewX patches. They target the same app (`com.twitter.android`)
+and the same NewX versions as Piko, and are patched together with Piko in one run.
+
+NewX support in Piko is currently only in its pre-releases (`v3.12.0-dev.*`, from the `dev` branch).
+These patches do not support the old X (12.19.1-release.0 and earlier) that Piko's stable release targets.
 
 ### How to use these patches
 
-1. Add [Piko](https://morphe.software/add-source?github=crimera/piko) and this repo as patch sources in Morphe Manager.
+1. Add [Piko](https://morphe.software/add-source?github=crimera/piko) and this repo as patch sources in Morphe Manager,
+   and enable pre-releases for the Piko source so Manager uses a Piko version with NewX patches.
    Click the button below, or manually add this repo url: https://github.com/hexain99/morphe-patches
 
    <a href="https://morphe.software/add-source?github=hexain99/morphe-patches">
      <img src=".github/assets/add-to-morphe.svg" alt="Add to Morphe" height="48">
    </a>
 
-2. Patch X with the original APKM from APKMirror, selecting patches from both Piko and this bundle.
-   Use the app version listed below; it matches Piko's.
+2. Patch X with the original NewX APKM from APKMirror, selecting patches from both Piko and this bundle.
+   Use an app version listed below; they match Piko's NewX versions.
 
-With Morphe CLI, pass both bundles:
+With Morphe CLI, pass both bundles (Piko's `.mpp` from its latest pre-release):
 
 ```sh
-java -jar morphe-cli.jar patch -p piko.mpp -p hexain99.mpp -e "Example patch" X.apkm
+java -jar morphe-cli.jar patch -p piko.mpp -p hexain99.mpp -e "NewX: Example patch" X.apkm
 ```
 
 ## 🩹 Patches list

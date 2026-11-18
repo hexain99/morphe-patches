@@ -3,7 +3,7 @@ group = "app.hexain99"
 patches {
     about {
         name = "hexain99 Patches"
-        description = "Twitter/X patches designed to be applied alongside Piko"
+        description = "Patches for NewX (X Lite, the Compose rewrite of X), designed to be applied alongside Piko"
         source = "git@github.com:hexain99/morphe-patches.git"
         author = "hexain99"
         contact = "na"
