@@ -33,21 +33,21 @@ java -jar morphe-cli.jar patch -p piko.mpp -p hexain99.mpp -e "NewX: Example pat
 ## 🩹 Patches list
 
 <!-- PATCHES_START EXPANDED -->
-> **[v1.0.0](https://github.com/hexain99/morphe-patches/releases/tag/v1.0.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;1 patches total
+> **[v1.1.0](https://github.com/hexain99/morphe-patches/releases/tag/v1.1.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;1 patches total
 <details open>
-<summary>📦 Twitter&nbsp;&nbsp;•&nbsp;&nbsp;1 patch</summary>
+<summary>📦 NewX&nbsp;&nbsp;•&nbsp;&nbsp;1 patch</summary>
 <br>
 
 **Package name:** `com.twitter.android`
 
 **🎯 Supported versions:**
 
-| 12.19.1-release.0 |
-| :---: |
+| 12.41.0-prod.01 | 12.43.0-prod.01 |
+| :---: | :---: |
 
 | 💊&nbsp;Patch | 📜&nbsp;Description | ⚙️&nbsp;Options |
 |----------|----------------|-----------|
-| [Example patch](#example-patch) | Loads this bundle's extension, which logs a message when the app starts. |  |
+| [NewX: Example patch](#newx-example-patch) | Loads this bundle's extension, which logs a message when the app starts. |  |
 
 </details>
 
