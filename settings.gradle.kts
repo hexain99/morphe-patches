@@ -1,4 +1,4 @@
-rootProject.name = "morphe-patches-template"
+rootProject.name = "hexain99-morphe-patches"
 
 pluginManagement {
     repositories {

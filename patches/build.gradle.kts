@@ -1,14 +1,13 @@
-group = "app.template"
+group = "app.hexain99"
 
 patches {
-    // TODO: Update this section with your project details.
     about {
-        name = "UserXYZ Patches"
-        description = "Patches for apps I like"
-        source = "git@github.com:UserXYZ/morphe-patches.git"
-        author = "Awesome dev"
+        name = "hexain99 Patches"
+        description = "Twitter/X patches designed to be applied alongside Piko"
+        source = "git@github.com:hexain99/morphe-patches.git"
+        author = "hexain99"
         contact = "na"
-        website = "na"
+        website = "https://github.com/hexain99/morphe-patches"
         license = "GPLv3"
     }
 }

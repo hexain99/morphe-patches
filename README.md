@@ -1,20 +1,29 @@
-# 👋🧩 Morphe Patches template
+# 🧩 hexain99 Patches
 
-Template repository for Morphe Patches.
+Morphe patches for Twitter/X, designed to be applied alongside [Piko](https://github.com/crimera/piko).
 
 ## ❓ About
 
-Patches for apps I like.
-
-<!-- TODO: Update this about section with a brief introduction/summary about this repo and what it offers. -->
+These patches add features on top of Piko. They target the same app (`com.twitter.android`)
+and the same app version as Piko, and are patched together with Piko in one run.
 
 ### How to use these patches
 
-Click the button below, or manually add this repo url to Morphe Manager: https://github.com/xyz-user/xyz-patches
+1. Add [Piko](https://morphe.software/add-source?github=crimera/piko) and this repo as patch sources in Morphe Manager.
+   Click the button below, or manually add this repo url: https://github.com/hexain99/morphe-patches
 
-<a href="https://morphe.software/add-source?github=xyz-user/xyz-patches">
-  <img src=".github/assets/add-to-morphe.svg" alt="Add to Morphe" height="48">
-</a>
+   <a href="https://morphe.software/add-source?github=hexain99/morphe-patches">
+     <img src=".github/assets/add-to-morphe.svg" alt="Add to Morphe" height="48">
+   </a>
+
+2. Patch X with the original APKM from APKMirror, selecting patches from both Piko and this bundle.
+   Use the app version listed below; it matches Piko's.
+
+With Morphe CLI, pass both bundles:
+
+```sh
+java -jar morphe-cli.jar patch -p piko.mpp -p hexain99.mpp -e "Example patch" X.apkm
+```
 
 ## 🩹 Patches list
 
@@ -31,36 +40,32 @@ Click the button below, or manually add this repo url to Morphe Manager: https:/
 
 &nbsp;
 
-## 🚀 Getting development started
+## 🐦 Developing alongside Piko
 
-To start using this template, follow these steps:
+Piko patches and these patches are applied in the same patching run, in either order.
+Patches in this repo cannot depend on Piko's patches, so keep each patch self-contained:
 
-1. [Setup](https://github.com/MorpheApp/morphe-documentation/blob/main/docs/morphe-development/README.md) your development environment including adding a GitHub PAT as described [here](https://github.com/MorpheApp/morphe-patcher/blob/main/docs/2_1_setup.md#-prepare-the-environment).
-2. [Create a new repository using this template](https://github.com/new?template_name=morphe-patches-template&template_owner=MorpheApp). Select create a new repository, and **enable 'Include all branches'** 
-3. Enable "Allow GitHub Actions to create and approve pull requests" in your repo Settings > Actions > General > Workflow permissions
-4. Update the [build.gradle.kts](patches/build.gradle.kts) file (Specifically, the 
-   [group of the project](patches/build.gradle.kts#L1), and the [About](patches/build.gradle.kts#L6-L11))
-5. Update the [README.md](README.md) file to be specific of your repo, and update the links in the [issue templates](.github/ISSUE_TEMPLATE).
-6. Choose a name for your patches project. Keep in mind you must use a name that does not 
-   imply authorship by the Morphe open source project. If unsure, then simply name these
-   patches after yourself ("UserXYZ Morphe patches"). See the [NOTICE](NOTICE) for details. 
-7. (Optional): Add `patches-bundle.png` to the project if you want a custom icon to show in
-   Morphe Manager instead of your GitHub profile avatar.
-8. (Optional): Sign your releases, so Morphe Manager refuses a release that was changed or swapped after you published it:
-   1. Run `./gradlew generateSigningKey`. It creates `morphe-signing.pub` and `morphe-signing.key`.
-   2. Commit `morphe-signing.pub`. Never commit `morphe-signing.key`, it is already ignored by git.
-   3. Add the content of `morphe-signing.key` as the `MORPHE_SIGNING_KEY` secret in your repo
-      Settings > Secrets and variables > Actions, then keep a backup of it somewhere safe and delete the file.
-
-   Every release is signed from then on. If you lose the key or it leaks, create a new one the same way;
-   users then have to confirm the new key in Morphe Manager before they get your next release.
-
-🎉 You are now ready to start creating patches!
+- **App version**: keep `COMPATIBILITY_TWITTER` in
+  [Constants.kt](patches/src/main/kotlin/app/hexain99/patches/twitter/shared/Constants.kt)
+  on the same version as Piko's `COMPATIBILITY_X`, and bump it when Piko does.
+- **Extension classes**: put them only under `app.hexain99.extension.twitter`. Piko's extension
+  uses `app.morphe.extension.*`; a class with the same name in both bundles would conflict.
+- **Extension code**: patches that call extension code depend on
+  [`extensionPatch`](patches/src/main/kotlin/app/hexain99/patches/twitter/misc/extension/ExtensionPatch.kt),
+  which merges `extensions/twitter.mpe` and calls `Utils.onCreate(Application)` at startup
+  (the same hook point Piko uses).
+- **Overlapping methods**: before patching a method Piko also patches, check Piko's patch for it.
+  Insert instructions rather than replace methods, and do not rely on instruction indexes
+  that Piko's insertions shift.
+- **Testing**: patch with Piko's latest `.mpp` and this bundle together, as in the CLI example above.
 
 ## 🧑‍💻 Dev usage
 
 To develop and release your Patches using this template:
 
+- One-time repo setup: enable "Allow GitHub Actions to create and approve pull requests" in Settings > Actions > General,
+  and optionally sign releases (run `./gradlew generateSigningKey`, commit `morphe-signing.pub`, and add
+  `morphe-signing.key` as the `MORPHE_SIGNING_KEY` Actions secret; never commit the key).
 - **Make all changes to the `dev` branch.**
 - For local development work build your patches using the gradle task `./gradlew buildAndroid` to generate the mpp file found in `patches/build/libs/patches-*.mpp`. Apply your patches locally using Morphe Desktop tool like any other patch bundle.
 - Always use [Semantic commit](https://kapeli.com/cheat_sheets/Semantic_Commits.docset/Contents/Resources/Documents/index) messages for commits. To keep it simple use only 3 commit message types: 
