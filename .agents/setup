@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Prepares a fresh Amp orb to build these patches: JDK 21, Android SDK,
+# npm release tooling, and a warm Gradle cache. Idempotent and non-interactive.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+android_home="$HOME/android-sdk"
+cmdline_tools_build=16111833
+cmdline_tools_sha1=e025545c62a8e64c7559119566a569fb1dec5f60
+sdk_packages=("platforms;android-36" "build-tools;36.0.0" "platform-tools")
+
+step() {
+  local name="$1"
+  shift
+  local start=$SECONDS
+  echo "==> $name"
+  "$@"
+  echo "<== $name ($((SECONDS - start))s)"
+}
+
+install_jdk() {
+  if dpkg-query -W -f='${Status}' openjdk-21-jdk-headless 2>/dev/null | grep -q 'ok installed'; then
+    echo "openjdk-21-jdk-headless already installed"
+    return
+  fi
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openjdk-21-jdk-headless
+}
+
+install_android_sdk() {
+  local sdkmanager="$android_home/cmdline-tools/latest/bin/sdkmanager"
+  if [[ ! -x "$sdkmanager" ]]; then
+    local tmp
+    tmp="$(mktemp -d)"
+    curl -fsSLo "$tmp/tools.zip" \
+      "https://dl.google.com/android/repository/commandlinetools-linux-${cmdline_tools_build}_latest.zip"
+    echo "$cmdline_tools_sha1  $tmp/tools.zip" | sha1sum -c --quiet
+    unzip -q "$tmp/tools.zip" -d "$tmp"
+    mkdir -p "$android_home/cmdline-tools"
+    rm -rf "$android_home/cmdline-tools/latest"
+    mv "$tmp/cmdline-tools" "$android_home/cmdline-tools/latest"
+    rm -rf "$tmp"
+  fi
+
+  local missing=()
+  local pkg
+  for pkg in "${sdk_packages[@]}"; do
+    [[ -d "$android_home/${pkg//;//}" ]] || missing+=("$pkg")
+  done
+  if ((${#missing[@]})); then
+    # `yes` exits on SIGPIPE once sdkmanager stops reading; ignore that status.
+    (yes || true) | "$sdkmanager" --sdk_root="$android_home" "${missing[@]}" >/dev/null
+  else
+    echo "Android SDK packages already installed"
+  fi
+}
+
+persist_environment() {
+  local marker="# morphe-patches orb environment"
+  if grep -Fqx "$marker" "$HOME/.bash_profile" 2>/dev/null; then
+    echo "~/.bash_profile already configured"
+    return
+  fi
+  cat >> "$HOME/.bash_profile" <<'EOF'
+
+# morphe-patches orb environment
+export ANDROID_HOME="$HOME/android-sdk"
+export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+# settings.gradle.kts reads GitHub Packages credentials from GITHUB_ACTOR/GITHUB_TOKEN.
+if [[ -z "${GITHUB_TOKEN:-}" && -n "${GITHUB_PACKAGES_TOKEN:-}" ]]; then
+  export GITHUB_TOKEN="$GITHUB_PACKAGES_TOKEN"
+  export GITHUB_ACTOR="${GITHUB_ACTOR:-amp-orb}"
+fi
+EOF
+}
+
+write_agent_notes() {
+  local notes="$HOME/.config/amp/AGENTS.md"
+  local marker="## morphe-patches orb toolchain"
+  mkdir -p "$(dirname "$notes")"
+  if grep -Fqx "$marker" "$notes" 2>/dev/null; then
+    return
+  fi
+  cat >> "$notes" <<'EOF'
+
+## morphe-patches orb toolchain
+
+- JDK 21 (apt) and the Android SDK at `~/android-sdk` are installed by `.agents/setup`.
+- Gradle resolves the Morphe plugin from GitHub Packages using `GITHUB_ACTOR`/`GITHUB_TOKEN`.
+  Login shells set them from the `GITHUB_PACKAGES_TOKEN` secret. If a shell lacks them, run:
+  `export ANDROID_HOME=~/android-sdk GITHUB_ACTOR=amp-orb GITHUB_TOKEN="$GITHUB_PACKAGES_TOKEN"`
+- Build: `./gradlew :patches:buildAndroid` (output: `patches/build/libs/patches-*.mpp`).
+EOF
+}
+
+install_node_deps() {
+  npm ci --no-audit --no-fund --loglevel=error
+}
+
+warm_gradle() {
+  local token="${GITHUB_TOKEN:-${GITHUB_PACKAGES_TOKEN:-}}"
+  if [[ -z "$token" ]]; then
+    echo "No GITHUB_TOKEN or GITHUB_PACKAGES_TOKEN; skipping Gradle warm-up"
+    return
+  fi
+  # Credentials stay in this process's environment only; nothing is written to disk.
+  ANDROID_HOME="$android_home" GITHUB_ACTOR="${GITHUB_ACTOR:-amp-orb}" GITHUB_TOKEN="$token" \
+    ./gradlew :patches:buildAndroid --no-daemon --console=plain --quiet
+}
+
+step "Install JDK 21" install_jdk
+step "Install Android SDK" install_android_sdk
+step "Persist shell environment" persist_environment
+step "Write orb agent notes" write_agent_notes
+step "Install npm dependencies" install_node_deps
+step "Warm Gradle cache and build" warm_gradle
