@@ -33,9 +33,9 @@ java -jar morphe-cli.jar patch -p piko.mpp -p hexain99.mpp -e "NewX: Example pat
 ## 🩹 Patches list
 
 <!-- PATCHES_START EXPANDED -->
-> **[v1.1.0](https://github.com/hexain99/morphe-patches/releases/tag/v1.1.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;1 patches total
+> **[v1.2.0](https://github.com/hexain99/morphe-patches/releases/tag/v1.2.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;2 patches total
 <details open>
-<summary>📦 NewX&nbsp;&nbsp;•&nbsp;&nbsp;1 patch</summary>
+<summary>📦 NewX&nbsp;&nbsp;•&nbsp;&nbsp;2 patches</summary>
 <br>
 
 **Package name:** `com.twitter.android`
@@ -47,6 +47,7 @@ java -jar morphe-cli.jar patch -p piko.mpp -p hexain99.mpp -e "NewX: Example pat
 
 | 💊&nbsp;Patch | 📜&nbsp;Description | ⚙️&nbsp;Options |
 |----------|----------------|-----------|
+| [NewX: Custom account order](#newx-custom-account-order) | Lets you reorder your logged-in accounts in the account switcher, the side menu, and the post composer's account picker. Tap the current account in the account switcher to change the order. |  |
 | [NewX: Example patch](#newx-example-patch) | Loads this bundle's extension, which logs a message when the app starts. |  |
 
 </details>
