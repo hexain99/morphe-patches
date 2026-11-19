@@ -24,10 +24,11 @@ These patches do not support the old X (12.19.1-release.0 and earlier) that Piko
 2. Patch X with the original NewX APKM from APKMirror, selecting patches from both Piko and this bundle.
    Use an app version listed below; they match Piko's NewX versions.
 
-With Morphe CLI, pass both bundles (Piko's `.mpp` from its latest pre-release):
+With Morphe CLI, pass both bundles (Piko's `.mpp` from its latest pre-release). Each `-e` enables a patch
+from the `-p` bundle before it, so list each bundle's patches right after that bundle:
 
 ```sh
-java -jar morphe-cli.jar patch -p piko.mpp -p hexain99.mpp -e "NewX: Example patch" X.apkm
+java -jar morphe-cli.jar patch -p piko.mpp -e "NewX: Hide new posts pill" -p hexain99.mpp -e "NewX: Custom account order" X.apkm
 ```
 
 ## 🩹 Patches list

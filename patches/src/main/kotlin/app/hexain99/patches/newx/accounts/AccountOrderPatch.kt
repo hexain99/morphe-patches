@@ -5,13 +5,14 @@ import app.hexain99.patches.newx.shared.Constants.CATEGORY_NEW_X
 import app.hexain99.patches.newx.shared.Constants.COMPATIBILITY_NEW_X
 import app.hexain99.patches.newx.shared.Constants.EXTENSION_PACKAGE
 import app.morphe.patcher.Fingerprint
-import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
+import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
-import app.morphe.patcher.util.smali.ExternalLabel
+import app.morphe.patcher.patch.resourcePatch
+import org.w3c.dom.Element
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -23,6 +24,30 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 
 private const val EXTENSION_CLASS = "$EXTENSION_PACKAGE/AccountOrderPatch;"
+
+/** Piko's settings catalog (crimera/piko-patches-library), merged by Piko's NewX settings patch. */
+private const val PIKO_SETTINGS_REGISTRY = "Lapp/morphe/extension/crimera/settings/SettingsRegistry;"
+
+/** Piko Settings reads item titles and summaries from app string resources by name. */
+private val accountOrderStringsPatch = resourcePatch {
+    execute {
+        document("res/values/strings.xml").use { document ->
+            val resources = document.documentElement
+            mapOf(
+                "hexain99_accounts_category_title" to "Accounts",
+                "hexain99_accounts_category_summary" to "Account switcher order",
+                "hexain99_account_order_title" to "Account order",
+                "hexain99_account_order_summary" to
+                    "Choose the order of your accounts in the account switcher, the side menu, and the post composer",
+            ).forEach { (name, value) ->
+                val string: Element = document.createElement("string")
+                string.setAttribute("name", name)
+                string.textContent = value
+                resources.appendChild(string)
+            }
+        }
+    }
+}
 
 /** `AppAccount.toString()`: the account list that `SystemAccountsStorageImpl` returns holds this type. */
 internal object AppAccountToStringFingerprint : Fingerprint(
@@ -38,25 +63,18 @@ internal object SelectionAccountToStringFingerprint : Fingerprint(
     strings = listOf("Account(user=", ", isActive="),
 )
 
-/** `AccountSelectionComponent.onAccountClicked(Account)`, which switches to the tapped account. */
-internal object OnAccountClickedFingerprint : Fingerprint(
-    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
-    returnType = "V",
-    parameters = listOf("L"),
-    strings = listOf("account_switcher", "personal_user"),
-)
-
 @Suppress("unused")
 val accountOrderPatch = bytecodePatch(
     name = "NewX: Custom account order",
     description = "Lets you reorder your logged-in accounts in the account switcher, the side menu, " +
-        "and the post composer's account picker. Tap the current account in the account switcher to change the order.",
+        "and the post composer's account picker. Change the order in Piko Settings > Accounts. " +
+        "Requires Piko's NewX patches.",
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_NEW_X)
     category(CATEGORY_NEW_X)
 
-    dependsOn(extensionPatch)
+    dependsOn(extensionPatch, accountOrderStringsPatch)
 
     execute {
         // Every switcher reads one StateFlow that NewX sorts by numeric user id three times:
@@ -99,28 +117,18 @@ val accountOrderPatch = bytecodePatch(
         if (replaced != 3) {
             throw PatchException("Expected 3 account id comparisons, found $replaced")
         }
+    }
 
-        // Tapping the account you are already on only re-selects it; open the reorder dialog instead.
-        OnAccountClickedFingerprint.method.apply {
-            val accountType = parameterTypes.first().toString()
-            if (accountType !in accountTypes) {
-                throw PatchException("onAccountClicked takes $accountType, not the selection Account")
-            }
-            val isActiveField = classDefBy(accountType).fields.single { it.type == "Z" && !AccessFlags.STATIC.isSet(it.accessFlags) }
-            // p1 is above v15 in this method (12.43.0: v17), and iget-boolean only reaches v0-v15,
-            // so copy it to v0 first. The original code overwrites v0 before reading it.
-            addInstructionsWithLabels(
-                0,
-                """
-                    move-object/from16 v0, p1
-                    iget-boolean v0, v0, $accountType->${isActiveField.name}:Z
-                    if-eqz v0, :switch
-                    invoke-static {}, $EXTENSION_CLASS->showReorderDialog()V
-                    return-void
-                """,
-                ExternalLabel("switch", getInstruction(0)),
-            )
+    // Finalize runs after every patch has executed, so Piko's settings patch has merged and
+    // prepared SettingsRegistry by now, whichever bundle the patcher ran first.
+    finalize {
+        val registry = classDefByOrNull(PIKO_SETTINGS_REGISTRY)
+            ?: throw PatchException("Piko Settings not found. Apply Piko's NewX patches in the same run.")
+        val load = mutableClassDefBy(registry).methods.single {
+            it.name == "load" && it.parameterTypes.isEmpty() && it.returnType == "V"
         }
+        // registerSettings() returns early once the registry is loaded, so this needs no guard.
+        load.addInstruction(0, "invoke-static {}, $EXTENSION_CLASS->registerSettings()V")
     }
 }
 

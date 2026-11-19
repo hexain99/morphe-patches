@@ -22,6 +22,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import app.morphe.extension.crimera.settings.SettingsRegistry;
+
 /**
  * Keeps the logged-in accounts in the order the user chose. NewX sorts its account list by
  * numeric user id; the patch routes those comparisons through {@link #compareUserIds}.
@@ -31,6 +33,11 @@ public final class AccountOrderPatch {
     private static final String TAG = "hexain99";
     private static final String PREFS = "hexain99";
     private static final String KEY_ORDER = "account_order";
+
+    private static final String SETTINGS_CATEGORY_ID = "hexain99.accounts";
+    private static final String SETTINGS_ACTION_ID = "hexain99.accounts.order";
+    /** After Piko's own categories, whose orders run from 100 to 600. */
+    private static final int SETTINGS_CATEGORY_ORDER = 700;
 
     /** User id to position in the saved order. Ids the user has not placed sort after these. */
     private static volatile Map<Long, Integer> ranks;
@@ -54,10 +61,27 @@ public final class AccountOrderPatch {
     }
 
     /**
-     * Called when the user taps the account they are already on in the account switcher.
+     * Called by the patch at the start of Piko's {@code SettingsRegistry.load()}: adds an Accounts
+     * category with an "Account order" action to Piko Settings.
      */
-    public static void showReorderDialog() {
-        Activity activity = Utils.getResumedActivity();
+    public static void registerSettings() {
+        if (SettingsRegistry.isLoaded()) return;
+        SettingsRegistry.registerCategory(
+                SETTINGS_CATEGORY_ID,
+                "hexain99_accounts_category_title",
+                "hexain99_accounts_category_summary",
+                "ic_vector_accounts_stroke",
+                SETTINGS_CATEGORY_ORDER);
+        SettingsRegistry.registerAction(
+                SETTINGS_CATEGORY_ID,
+                SETTINGS_ACTION_ID,
+                "hexain99_account_order_title",
+                "hexain99_account_order_summary",
+                0);
+        SettingsRegistry.configureAction(SETTINGS_ACTION_ID, AccountOrderSettingsAction.DESCRIPTOR);
+    }
+
+    static void showReorderDialog(Activity activity) {
         if (activity == null) return;
         try {
             List<UserAccount> accounts = loadAccounts(activity);
@@ -167,21 +191,12 @@ public final class AccountOrderPatch {
             new AlertDialog.Builder(activity, theme)
                     .setTitle("Account order")
                     .setView(scroll)
-                    .setPositiveButton("Save", (dialog, which) -> {
-                        saveOrder(accounts);
-                        refresh();
-                    })
-                    .setNeutralButton("Reset", (dialog, which) -> {
-                        saveOrder(null);
-                        refresh();
-                    })
+                    // NewX reloads its account list when its main screen starts again, which
+                    // happens when the user leaves Piko Settings.
+                    .setPositiveButton("Save", (dialog, which) -> saveOrder(accounts))
+                    .setNeutralButton("Reset", (dialog, which) -> saveOrder(null))
                     .setNegativeButton(android.R.string.cancel, null)
                     .show();
-        }
-
-        /** NewX reloads its account list when its screens start again. */
-        private void refresh() {
-            activity.recreate();
         }
 
         private void render() {
