@@ -1,3 +1,9 @@
+## [1.2.2](https://github.com/hexain99/morphe-patches/compare/v1.2.1...v1.2.2) (2026-11-19)
+
+### 🐛 Bug Fixes
+
+* **NewX:** Move account order setting to Piko Settings ([e97dd12](https://github.com/hexain99/morphe-patches/commit/e97dd12435fdbd9c1adcaa9ced9b3f2ccdca5e6a))
+
 ## [1.2.1](https://github.com/hexain99/morphe-patches/compare/v1.2.0...v1.2.1) (2026-11-19)
 
 ### 🐛 Bug Fixes

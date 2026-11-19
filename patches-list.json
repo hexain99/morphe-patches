@@ -1,10 +1,10 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "patches": [
     {
       "name": "NewX: Custom account order",
-      "description": "Lets you reorder your logged-in accounts in the account switcher, the side menu, and the post composer's account picker. Tap the current account in the account switcher to change the order.",
+      "description": "Lets you reorder your logged-in accounts in the account switcher, the side menu, and the post composer's account picker. Change the order in Piko Settings > Accounts. Requires Piko's NewX patches.",
       "default": false,
       "category": "NewX patches",
       "compatiblePackages": [
