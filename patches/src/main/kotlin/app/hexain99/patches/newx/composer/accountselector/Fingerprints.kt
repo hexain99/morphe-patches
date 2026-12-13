@@ -6,10 +6,11 @@ import app.morphe.patcher.InstructionLocation.MatchAfterWithin
 import app.morphe.patcher.fieldAccess
 import app.morphe.patcher.methodCall
 import app.morphe.patcher.opcode
+import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 
 /**
- * The app-wide account store (`com.x.account.selection.h` in 12.43.0), whose account list feeds
+ * The app-wide account store (`com.x.account.selection.g` in 12.50.0), whose account list feeds
  * both the drawer account switcher and the composer's "Accounts" dialog. It is the only class of
  * `com.x.account.selection` (not its `api` subpackage) that the composer's selector code takes.
  */
@@ -17,7 +18,7 @@ private val accountStoreTypeRegex = Regex("Lcom/x/account/selection/[^/]+;")
 
 /**
  * Constructor of the composer's account selector component (`com.x.composer.accountselector.c`
- * in 12.43.0), the only constructor in its package that takes the account store.
+ * in 12.50.0), the only constructor in its package that takes the account store.
  * It seeds its state from the store and then only collects it; it never loads the store.
  */
 internal object ComposerAccountSelectorConstructorFingerprint : Fingerprint(
@@ -35,40 +36,37 @@ internal val accountStoreType: String
         .single { accountStoreTypeRegex.matches(it) }.toString()
 
 /**
- * The app's own "reload accounts" code, which the drawer account switcher runs when it is created
- * (`ai.x.grok.manageprojects.i` case 1 in 12.43.0) and the home shell runs once (`com.x.composer.b8`):
+ * The store's own "reload accounts" method (`com.x.account.selection.g.a()` in 12.50.0), which the
+ * drawer account switcher calls when it is created and the home shell calls once:
  *
  * ```
- * iget-object  job, store, store->loaderJob     # 0
- * if-eqz       job, :launch                     # 1
- * invoke-*     {job, null}, cancel(CancellationException)  # 2
+ * iget-object  job, this, loaderJob
+ * const/4      null, 0x0
+ * if-eqz       job, :launch
+ * invoke-*     {job, null}, cancel(CancellationException)
  * :launch
- * iget-object  scope, store, store->scope       # 3
  * new-instance loader, <SuspendLambda>
- * const/16     case, <loader case>
- * invoke-direct {loader, store, null, case}, <SuspendLambda>-><init>(Object, Continuation, B)  # 4
- * invoke-static {scope, null, null, loader, mask}, launch$default(...)Job  # 5
- * move-result-object job                        # 6
- * iput-object  job, store, store->loaderJob     # 7
+ * ...
+ * invoke-static {scope, null, null, loader, 3}, launch$default(...)Job
+ * move-result-object job
+ * iput-object  job, this, loaderJob
  * ```
  */
 internal object AccountStoreReloadFingerprint : Fingerprint(
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    returnType = "V",
+    parameters = listOf(),
     filters = listOf(
         fieldAccess(definingClass = { accountStoreType }, opcode = Opcode.IGET_OBJECT),
-        opcode(Opcode.IF_EQZ, MatchAfterImmediately()),
+        opcode(Opcode.IF_EQZ, MatchAfterWithin(1)),
         methodCall(
             parameters = listOf("Ljava/util/concurrent/CancellationException;"),
             returnType = "V",
             location = MatchAfterImmediately(),
         ),
-        fieldAccess(definingClass = { accountStoreType }, opcode = Opcode.IGET_OBJECT, location = MatchAfterImmediately()),
-        methodCall(
-            name = "<init>",
-            parameters = listOf("Ljava/lang/Object;", "Lkotlin/coroutines/Continuation;", "B"),
-            location = MatchAfterWithin(2),
-        ),
-        methodCall(opcode = Opcode.INVOKE_STATIC, location = MatchAfterImmediately()),
+        methodCall(opcode = Opcode.INVOKE_STATIC, location = MatchAfterWithin(8)),
         opcode(Opcode.MOVE_RESULT_OBJECT, MatchAfterImmediately()),
         fieldAccess(definingClass = { accountStoreType }, opcode = Opcode.IPUT_OBJECT, location = MatchAfterImmediately()),
     ),
+    custom = { _, classDef -> classDef.type == accountStoreType },
 )
