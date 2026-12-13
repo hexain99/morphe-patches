@@ -1,3 +1,9 @@
+## [1.2.3](https://github.com/hexain99/morphe-patches/compare/v1.2.2...v1.2.3) (2026-12-13)
+
+### 🚀 Updated App Support
+
+* **NewX:** Support 12.50.0-prod.01 ([0e4781d](https://github.com/hexain99/morphe-patches/commit/0e4781d93fb489c52ae4e696805e07e34cf43256))
+
 ## [1.2.2](https://github.com/hexain99/morphe-patches/compare/v1.2.1...v1.2.2) (2026-11-19)
 
 ### 🐛 Bug Fixes
