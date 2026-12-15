@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prepares a fresh Amp orb to build these patches: JDK 21, Android SDK,
-# npm release tooling, and a warm Gradle cache. Idempotent and non-interactive.
+# Changie, and a warm Gradle cache. Idempotent and non-interactive.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -95,8 +95,21 @@ write_agent_notes() {
 EOF
 }
 
-install_node_deps() {
-  npm ci --no-audit --no-fund --loglevel=error
+install_changie() {
+  # Keep in sync with CHANGIE_VERSION in .github/workflows/release.yml.
+  local version=1.27.0
+  local sha256=c913a4147606a1a4e692ae232b99af5b8c539416f5110d7e94cff431d0b3d685
+  if [[ "$(changie --version 2>/dev/null)" == "changie version v$version" ]]; then
+    echo "changie $version already installed"
+    return
+  fi
+  local tmp archive="changie_${version}_linux_amd64.tar.gz"
+  tmp="$(mktemp -d)"
+  curl -fsSLo "$tmp/$archive" "https://github.com/miniscruff/changie/releases/download/v$version/$archive"
+  echo "$sha256  $tmp/$archive" | sha256sum -c --quiet
+  tar -xzf "$tmp/$archive" -C "$tmp" changie
+  sudo install -m 755 "$tmp/changie" /usr/local/bin/changie
+  rm -rf "$tmp"
 }
 
 warm_gradle() {
@@ -114,5 +127,5 @@ step "Install JDK 21" install_jdk
 step "Install Android SDK" install_android_sdk
 step "Persist shell environment" persist_environment
 step "Write orb agent notes" write_agent_notes
-step "Install npm dependencies" install_node_deps
+step "Install Changie" install_changie
 step "Warm Gradle cache and build" warm_gradle
