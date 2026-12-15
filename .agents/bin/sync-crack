@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Merges the Crack patches from the repository they are developed in into the current branch (dev).
+#
+# Josh rewrites that repository's history with the filter in .agents/crack.josh: it keeps only
+# the paths this repository builds, moves them into this repository's layout, and replaces
+# every commit's author and committer. The same input always gives the same commits, so each
+# run merges only what the source gained since the last one.
+#
+#   CRACK_SOURCE_URL=<git URL> .agents/bin/sync-crack           fetch, filter, and merge
+#   CRACK_SOURCE_URL=<git URL> .agents/bin/sync-crack --check   fetch and filter, then list what a merge would bring
+#
+# CRACK_SOURCE_BRANCH names the branch to take (default main). CRACK_MERGE_MESSAGE sets the
+# merge commit's message, whose type decides the release semantic-release makes; without it
+# the type is feat when the merge adds a patch file and fix otherwise.
+#
+# The files the filter brings are owned by the source, so where one differs on both sides
+# the merge takes the source's version. The merge commit carries the pulled commits' identity.
+#
+# Exits 0 when the branch is up to date or the merge succeeded.
+set -euo pipefail
+
+source_url="${CRACK_SOURCE_URL:?Set CRACK_SOURCE_URL to the Git URL of the Crack patches repository}"
+source_branch="${CRACK_SOURCE_BRANCH:-main}"
+source_ref=refs/crack/source
+filtered_ref=refs/crack/filtered
+
+cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
+
+command -v josh-filter >/dev/null || { echo "josh-filter not found; run .agents/bin/install-josh" >&2; exit 2; }
+
+git fetch --quiet --no-tags "$source_url" "+refs/heads/$source_branch:$source_ref"
+# With --file the first argument, the filter, is ignored but must be there for the second, the input.
+josh_output="$(josh-filter --file .agents/crack.josh :/ "$source_ref" --update "$filtered_ref" 2>&1)" || {
+  echo "$josh_output" >&2
+  exit 2
+}
+git rev-parse --quiet --verify "$filtered_ref^{commit}" >/dev/null || {
+  echo "The filter in .agents/crack.josh matched nothing in the source." >&2
+  exit 2
+}
+
+# The filter must leave no trace of who wrote the source commits.
+identities="$(git log --format='%an <%ae>%n%cn <%ce>' "$filtered_ref" | sort -u)"
+expected="$(git log -1 --format='%an <%ae>' "$filtered_ref")"
+if [[ "$identities" != "$expected" ]]; then
+  echo "Filtered history has more than one identity; fix .agents/crack.josh:" >&2
+  echo "$identities" >&2
+  exit 2
+fi
+
+if git merge-base --is-ancestor "$filtered_ref" HEAD; then
+  echo "Up to date with source commit $(git rev-parse --short "$source_ref")."
+  exit 0
+fi
+
+echo "New commits from source commit $(git rev-parse --short "$source_ref"):"
+git log --reverse --format='  %h %s' "HEAD..$filtered_ref"
+
+if [[ "${1:-}" == --check ]]; then exit 0; fi
+
+if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+  echo "Working tree has changes; commit or stash them before merging." >&2
+  exit 2
+fi
+
+message="${CRACK_MERGE_MESSAGE:-}"
+if [[ -z "$message" ]]; then
+  new_patches="$(git diff --name-only --diff-filter=A HEAD "$filtered_ref" -- ':(glob)patches/src/main/kotlin/**/*Patch.kt')"
+  if [[ -n "$new_patches" ]]; then
+    message="feat(Crack): Merge new patches from upstream"
+  else
+    message="fix(Crack): Merge patch changes from upstream"
+  fi
+fi
+
+export GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
+GIT_AUTHOR_NAME="$(git log -1 --format=%an "$filtered_ref")"
+GIT_AUTHOR_EMAIL="$(git log -1 --format=%ae "$filtered_ref")"
+GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME"
+GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+
+git merge --no-ff --no-edit --allow-unrelated-histories -X theirs -m "$message" "$filtered_ref"

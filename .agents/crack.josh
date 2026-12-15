@@ -1,0 +1,12 @@
+:[
+    patches/src = :/crack/morphe-patches/patches/src
+    extensions = :/crack/morphe-patches/extensions
+    crack/plugins = :/crack/plugins:exclude[
+        ::*/test/**
+        ::test/
+        ::*/scripts/**
+        ::probe/
+        ::**/README.md
+        ::package-lock.json
+    ]
+]:unsign:author="hexain";"200218324+hexain99@users.noreply.github.com":committer="hexain";"200218324+hexain99@users.noreply.github.com":"";"(?m)^(Amp-Thread-ID|Co-authored-by|Signed-off-by):[^\n]*\n?"
