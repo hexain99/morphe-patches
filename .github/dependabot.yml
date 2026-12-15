@@ -21,6 +21,8 @@ updates:
       # @cleyrop-org/semantic-release-backmerge (imports a removed internal module)
       - dependency-name: "semantic-release"
         update-types: ["version-update:semver-major"]
+      # Pinned to the hermesc version the Crack plugins are checked with upstream
+      - dependency-name: "hermes-compiler"
 
   - package-ecosystem: gradle
     labels: []

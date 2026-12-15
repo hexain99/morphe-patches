@@ -1,7 +1,7 @@
 # 🧩 hexain99 Patches
 
 Morphe patches for NewX (X Lite, the Compose rewrite of X), designed to be applied alongside
-[Piko](https://github.com/crimera/piko)'s NewX patches.
+[Piko](https://github.com/crimera/piko)'s NewX patches, and for Crack (`com.wrtn.character`).
 
 ## ❓ About
 
@@ -62,6 +62,19 @@ java -jar morphe-cli.jar patch -p piko.mpp -e "NewX: Hide new posts pill" -p hex
 - The built patches .mpp file is found in `patches/build/libs/patches-*.mpp`
 - Patch the mpp file using [Morphe-Desktop](https://github.com/MorpheApp/morphe-desktop)
   like any other patch bundle.
+
+Building needs Node.js and `npm install` in the repository root. `crack/plugins` is an npm workspace
+of the root `package.json`, so that installs what the Crack plugins build with, and the `hermesc`
+that checks them.
+
+### 🔄 Crack patches
+
+The Crack patches are developed in another repository and merged into `dev` by
+`.agents/bin/sync-crack`, which rewrites that repository's history with
+[Josh](https://github.com/josh-project/josh) using the filter in `.agents/crack.josh`.
+The filter lists what comes from there (the `app/crack` patches, the `inject` extension, and
+`crack/plugins`). Do not edit those files here: change them
+upstream, or the next merge conflicts.
 
 See the [Morphe documentation](https://github.com/MorpheApp/morphe-documentation) for more information.
 
