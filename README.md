@@ -69,9 +69,11 @@ that checks them.
 
 ### 🔄 Crack patches
 
-The Crack patches are developed in another repository and merged into `dev` by
-`.agents/bin/sync-crack`, which rewrites that repository's history with
-[Josh](https://github.com/josh-project/josh) using the filter in `.agents/crack.josh`.
+The Crack patches are developed in another repository and merged into `dev` once a day by the
+`Sync Crack patches` workflow. It runs `.agents/bin/sync-crack`, which rewrites that repository's
+history with [Josh](https://github.com/josh-project/josh) using the filter in `.agents/crack.josh`,
+checks that the patches file builds, pushes `dev`, and starts the release. The workflow reads the
+repository's URL from the `CRACK_SOURCE_URL` secret.
 The filter lists what comes from there (the `app/crack` patches, the `inject` extension, and
 `crack/plugins`). Do not edit those files here: change them
 upstream, or the next merge conflicts.
