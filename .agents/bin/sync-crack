@@ -28,7 +28,11 @@ cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 
 command -v josh-filter >/dev/null || { echo "josh-filter not found; run .agents/bin/install-josh" >&2; exit 2; }
 
-git fetch --quiet --no-tags "$source_url" "+refs/heads/$source_branch:$source_ref"
+# Git names the URL when a fetch fails, without its credential, so a log would not mask it.
+git fetch --quiet --no-tags "$source_url" "+refs/heads/$source_branch:$source_ref" 2>/dev/null || {
+  echo "Could not fetch the Crack patches repository; check CRACK_SOURCE_URL and its credential." >&2
+  exit 2
+}
 # With --file the first argument, the filter, is ignored but must be there for the second, the input.
 josh_output="$(josh-filter --file .agents/crack.josh :/ "$source_ref" --update "$filtered_ref" 2>&1)" || {
   echo "$josh_output" >&2
