@@ -74,7 +74,8 @@ The Crack patches are developed in another repository and merged into `dev` once
 history with [Josh](https://github.com/josh-project/josh) using the filter in `.agents/crack.josh`,
 checks that the patches file builds, pushes `dev`, and starts the release. The workflow reads the
 repository's URL from the `CRACK_SOURCE_URL` secret.
-The filter lists what comes from there (the `app/crack` patches, the `inject` extension, and
+The filter lists what comes from there (the `app/crack` patches, the `inject` extension,
+the records in `crack/hot-updates`, and
 `crack/plugins`). Do not edit those files here: change them
 upstream, or the next merge conflicts.
 

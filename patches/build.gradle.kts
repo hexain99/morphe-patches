@@ -44,6 +44,8 @@ animalsniffer {
 
 // Builds the Crack plugins into resources of the patches file.
 apply(from = "crack-plugins.gradle.kts")
+// Packs the records of Crack's last-known-good bundles into the patches file.
+apply(from = "crack-hot-updates.gradle.kts")
 
 tasks {
     val patchesFile = jar.flatMap { it.archiveFile }

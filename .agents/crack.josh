@@ -3,6 +3,7 @@
         ::main/kotlin/app/crack/patches/lore/
     ]
     extensions = :/crack/morphe-patches/extensions
+    crack/hot-updates = :/crack/hot-updates::*/lkg.json
     crack/plugins = :/crack/plugins:exclude[
         ::*/test/**
         ::test/
