@@ -4,7 +4,7 @@
 
 Releases are built from change fragments: small YAML files in `.changes/unreleased`
 that you commit alongside your change. Each fragment becomes one line of the release
-notes, and its kind decides the next version.
+notes, under the section its kind names.
 
 Install [Changie](https://changie.dev/guide/installation/), then run this from the
 repository root and answer the prompts:
@@ -19,13 +19,13 @@ Or pass everything at once:
 changie new --kind fix --body '**NewX:** Load accounts when the composer account switcher opens'
 ```
 
-| Kind | Release notes section | Version bump |
-| --- | --- | --- |
-| `breaking` | ⚠ BREAKING CHANGES | major |
-| `feature` | ✨ New Features | minor |
-| `improvement` | 🔧 Improvements | patch |
-| `fix` | 🐛 Bug Fixes | patch |
-| `app-support` | 🚀 Updated App Support | patch |
+| Kind | Release notes section |
+| --- | --- |
+| `breaking` | ⚠ BREAKING CHANGES |
+| `feature` | ✨ New Features |
+| `improvement` | 🔧 Improvements |
+| `fix` | 🐛 Bug Fixes |
+| `app-support` | 🚀 Updated App Support |
 
 Start the body with the app the change affects, such as `**NewX:**`, and write it for
 people using the patches. A change users won't notice, such as a refactor or a CI fix,
@@ -38,5 +38,8 @@ checks that they are valid) until `dev` is merged into `main`. When fragments ar
 pending, that merge publishes a release: it adds them to `CHANGELOG.md` as one
 version, deletes them, and merges `main` back into `dev`.
 
-Preview the next version and its notes with `changie next auto` and
-`changie batch auto --dry-run`.
+Versions follow [CalVer](https://calver.org/) as `YYYY.MM.MICRO` in UTC: the year, the
+month without a leading zero, and a counter that starts at 0 each month, such as
+`v2026.12.0`, `v2026.12.1`, then `v2027.1.0`. The pending release notes appear in the
+log of every Release workflow run. To preview them locally, run
+`changie batch v2026.12.0 --dry-run` with any version.
