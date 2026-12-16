@@ -1,11 +1,14 @@
 :[
-    patches/src = :/crack/morphe-patches/patches/src
+    patches/src = :/crack/morphe-patches/patches/src:exclude[
+        ::main/kotlin/app/crack/patches/lore/
+    ]
     extensions = :/crack/morphe-patches/extensions
     crack/plugins = :/crack/plugins:exclude[
         ::*/test/**
         ::test/
         ::*/scripts/**
         ::probe/
+        ::lore-injector/
         ::**/README.md
         ::package-lock.json
     ]
