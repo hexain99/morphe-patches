@@ -31,7 +31,7 @@ tasks {
         mainClass.set("util.PatchListGeneratorKt")
     }
 
-    // Used by gradle-semantic-release-plugin.
+    // Run by .github/scripts/release.sh to build and sign the release.
     publish {
         dependsOn("generatePatchesList")
     }
