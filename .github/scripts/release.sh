@@ -10,6 +10,9 @@
 # Only main releases, and each release consumes the pending fragments. Other branches,
 # including dev, only validate the fragments, which stay pending until they reach main.
 #
+# Versions are CalVer, YYYY.MM.MICRO in UTC: the year, the month without a leading zero,
+# and a counter that starts at 0 each month, such as v2026.12.0, v2026.12.1, v2027.1.0.
+#
 # Needs changie, jq, git, python3, and GITHUB_REPOSITORY (owner/repo); publish also needs gh.
 set -euo pipefail
 shopt -s nullglob extglob
@@ -25,17 +28,22 @@ prepare() {
     return
   fi
 
+  # Each release leaves a version file, so they count this month's releases.
+  local month releases version
+  month="v$(date -u +%Y.%-m)"
+  releases=(".changes/$month".*.md)
+  version="$month.${#releases[@]}"
+
   # Renders the pending notes on every branch, which also rejects malformed fragments.
   echo "Pending release notes:"
-  changie batch auto --dry-run
+  changie batch "$version" --dry-run
 
   if [[ "$branch" != main ]]; then
     echo "Only main releases."
     return
   fi
 
-  local notes version
-  version="$(changie next auto)"
+  local notes
   changie batch "$version"
   changie merge
   notes="$(<".changes/$version.md")"

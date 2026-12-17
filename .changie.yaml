@@ -13,20 +13,15 @@ newlines:
   beforeKind: 1
   afterKind: 1
   endOfVersion: 2
-# The kind picks both the release notes section and the version bump.
+# The kind picks the release notes section.
 kinds:
   - key: breaking
     label: ⚠ BREAKING CHANGES
-    auto: major
   - key: feature
     label: ✨ New Features
-    auto: minor
   - key: improvement
     label: 🔧 Improvements
-    auto: patch
   - key: fix
     label: 🐛 Bug Fixes
-    auto: patch
   - key: app-support
     label: 🚀 Updated App Support
-    auto: patch
