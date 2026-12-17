@@ -4,11 +4,11 @@
 #   release.sh prepare  Decides whether this run releases. If it does, versions the
 #                       project, builds and signs the patches, and commits and tags the
 #                       release locally. Writes version and tag to $GITHUB_OUTPUT.
-#   release.sh publish  Pushes the release commit and tag, creates the GitHub release,
-#                       and merges main back into dev.
+#   release.sh publish  Pushes the release commit and tag to main and creates the
+#                       GitHub release.
 #
-# Only main releases, and each release consumes the pending fragments. Other branches,
-# including dev, only validate the fragments, which stay pending until they reach main.
+# Fragments pile up on main until someone runs the Release workflow on main by hand;
+# that release consumes all of them. Pushes and pull requests only validate fragments.
 #
 # Versions are CalVer, YYYY.MM.MICRO in UTC: the year, the month without a leading zero,
 # and a counter that starts at 0 each month, such as v2026.12.0, v2026.12.1, v2027.1.0.
@@ -38,8 +38,8 @@ prepare() {
   echo "Pending release notes:"
   changie batch "$version" --dry-run
 
-  if [[ "$branch" != main ]]; then
-    echo "Only main releases."
+  if [[ "$branch" != main || "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ]]; then
+    echo "Not releasing: run the Release workflow on main to release."
     return
   fi
 
@@ -99,13 +99,6 @@ publish() {
     exit 1
   fi
   git log -1 --format=%b | gh release create "$tag" --title "$tag" --notes-file - "${assets[@]}"
-
-  # Removes the released fragments from dev, so they stop showing as pending there,
-  # and gives dev the release's CHANGELOG.md and patches-bundle.json.
-  git fetch --quiet origin dev
-  git switch --quiet -C dev origin/dev
-  git merge --no-edit -m "chore: Merge $tag into dev [skip ci]" "$tag"
-  git push origin dev
 }
 
 "$1"

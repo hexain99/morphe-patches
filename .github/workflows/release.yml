@@ -1,10 +1,13 @@
 name: Release
 
-# Pushes to main release the pending change fragments. Every other run validates the
-# fragments and checks that the project compiles. See .github/scripts/release.sh.
+# Running this workflow on main releases the pending change fragments. Pushes to main,
+# pull requests, and runs on other branches validate the fragments and check that the
+# project compiles. See .github/scripts/release.sh.
 on:
   workflow_dispatch:
   push:
+    branches: [main]
+  pull_request:
 
 concurrency:
   group: release-${{ github.ref }}
@@ -66,7 +69,7 @@ jobs:
           subject-name: 'Morphe Patches ${{ steps.release.outputs.tag }}'
           subject-path: patches/build/libs/patches-*.mpp
 
-      # Covers dev and other branches, and main pushes without change fragments.
+      # Covers pushes, pull requests, and manual runs without change fragments.
       - name: Verify project compiles
         if: steps.release.outputs.tag == ''
         env:

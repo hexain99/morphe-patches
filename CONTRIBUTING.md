@@ -33,10 +33,11 @@ needs no fragment. Edit or delete a fragment file directly if you need to.
 
 ## How releases happen
 
-Only `main` releases. Fragments stay pending in `.changes/unreleased` on `dev` (CI
-checks that they are valid) until `dev` is merged into `main`. When fragments are
-pending, that merge publishes a release: it adds them to `CHANGELOG.md` as one
-version, deletes them, and merges `main` back into `dev`.
+Open pull requests against `main`. Merging one doesn't release anything: its fragments
+stay pending in `.changes/unreleased` (CI checks that they are valid) and pile up with
+others. A maintainer releases by running the Release workflow on `main` from the
+Actions tab. That run adds every pending fragment to `CHANGELOG.md` as one version,
+deletes them, and publishes the release. With no fragments pending, it releases nothing.
 
 Versions follow [CalVer](https://calver.org/) as `YYYY.MM.MICRO` in UTC: the year, the
 month without a leading zero, and a counter that starts at 0 each month, such as
