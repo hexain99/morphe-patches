@@ -65,7 +65,7 @@ java -jar morphe-cli.jar patch -p piko.mpp -e "NewX: Hide new posts pill" -p hex
 
 Building needs Node.js and `npm install` in the repository root. `crack/plugins` is an npm workspace
 of the root `package.json`, so that installs what the Crack plugins build with, and the `hermesc`
-that checks them.
+that compiles them to Hermes bytecode.
 
 ### 🔄 Crack patches
 
@@ -75,7 +75,7 @@ history with [Josh](https://github.com/josh-project/josh) using the filter in `.
 checks that the patches file builds, pushes `dev`, and starts the release. The workflow reads the
 repository's URL from the `CRACK_SOURCE_URL` secret.
 The filter lists what comes from there (the `app/crack` patches, the `inject` extension,
-the records in `crack/hot-updates`, and
+the record in `crack/hot-updates`, a copy of the license in `crack/morphe-patches`, and
 `crack/plugins`). Do not edit those files here: change them
 upstream, or the next merge conflicts.
 
