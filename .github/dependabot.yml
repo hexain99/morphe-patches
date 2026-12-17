@@ -11,6 +11,10 @@ updates:
     labels: []
     directory: /
     target-branch: dev
+    # crack/plugins is a workspace whose package.json comes from the Crack sync.
+    # A change to it here would be overwritten by the next merge.
+    exclude-paths:
+      - "crack/plugins/**"
     schedule:
       interval: monthly
     ignore:
