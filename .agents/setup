@@ -130,6 +130,7 @@ warm_gradle() {
 
 step "Install JDK 21" install_jdk
 step "Install Android SDK" install_android_sdk
+step "Install josh-filter" .agents/bin/install-josh
 step "Install the Crack native toolchain" env ANDROID_HOME="$android_home" .agents/bin/install-crack-toolchain
 step "Persist shell environment" persist_environment
 step "Write orb agent notes" write_agent_notes
