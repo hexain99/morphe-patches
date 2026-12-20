@@ -122,6 +122,13 @@ jobs:
         with:
           node-version: 'lts/*'
 
+      - name: Setup Rust
+        if: steps.merge.outputs.merged == 'true'
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache: false
+          build-warnings: ''
+
       - name: Install the native toolchain
         if: steps.merge.outputs.merged == 'true'
         run: |

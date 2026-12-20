@@ -1,17 +1,14 @@
 #!/usr/bin/env bash
-# Installs what the Crack patches' Inject extension builds its native libraries with: the NDK and
-# CMake for libpalace.so, into the Android SDK at $ANDROID_HOME, and a Rust toolchain with the
-# Android target for libpalace_embed.so. Orb setup and the workflows share it.
+# Installs the NDK and CMake that the Crack patches' Inject extension builds libpalace.so with, into
+# the Android SDK at $ANDROID_HOME. Orb setup and the workflows share it. The Rust toolchain for
+# libpalace_embed.so is pinned in rust-toolchain.toml instead.
 #
 # The extension's build file, which arrives with the Crack patches, names the NDK and CMake
-# versions, and its build calls the cargo on PATH, so this makes the Rust version the default.
-# Keep the versions in step with the source when a sync stops building.
+# versions. Keep these in step with the source when a sync stops building.
 set -euo pipefail
 
 ndk_version=27.1.12297006
 cmake_version=3.22.1
-rust_version=1.100.1
-rust_targets=(aarch64-linux-android)
 
 android_home="${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK}"
 missing=()
@@ -22,24 +19,4 @@ if ((${#missing[@]})); then
   (yes || true) | "$android_home/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$android_home" "${missing[@]}" >/dev/null
 fi
 
-export PATH="$HOME/.cargo/bin:$PATH"
-if ! command -v rustup >/dev/null; then
-  curl -fsSL --compressed --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none >/dev/null
-fi
-if ! rustup toolchain list 2>/dev/null | grep -q "^${rust_version}-"; then
-  rustup toolchain install "$rust_version" --profile minimal --target "${rust_targets[@]}" >/dev/null
-else
-  installed_targets="$(rustup target list --installed --toolchain "$rust_version" 2>/dev/null || true)"
-  missing_targets=()
-  for target in "${rust_targets[@]}"; do
-    grep -qx "$target" <<<"$installed_targets" || missing_targets+=("$target")
-  done
-  if ((${#missing_targets[@]})); then
-    rustup target add --toolchain "$rust_version" "${missing_targets[@]}" >/dev/null
-  fi
-fi
-if ! rustup show active-toolchain 2>/dev/null | grep -q "^${rust_version}-"; then
-  rustup default "$rust_version" >/dev/null
-fi
-
-echo "NDK $ndk_version, CMake $cmake_version, Rust $rust_version (${rust_targets[*]})"
+echo "NDK $ndk_version, CMake $cmake_version"

@@ -43,7 +43,15 @@ jobs:
         with:
           node-version: 'lts/*'
 
-      # The Inject extension of the Crack patches builds native libraries with the NDK, CMake and Rust.
+      # The Inject extension of the Crack patches builds native libraries with the NDK, CMake and the
+      # Rust toolchain pinned in rust-toolchain.toml.
+      - name: Setup Rust
+        if: hashFiles('extensions/inject/src/main/cpp/CMakeLists.txt') != ''
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache: false
+          build-warnings: ''
+
       - name: Install the native toolchain
         if: hashFiles('extensions/inject/src/main/cpp/CMakeLists.txt') != ''
         run: |

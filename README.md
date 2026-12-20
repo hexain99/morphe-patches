@@ -167,8 +167,8 @@ Requirements:
 - JDK 21
 - Android SDK (`platforms;android-36` and `build-tools;36.0.0`)
 - Node.js
-- NDK `27.1.12297006`, CMake `3.22.1`, and Rust `1.100.1` (`aarch64-linux-android`), installed by
-  `.agents/bin/install-crack-toolchain`, to build the Inject extension's native libraries
+- NDK `27.1.12297006` and CMake `3.22.1`, installed by `.agents/bin/install-crack-toolchain`, and
+  the Rust toolchain pinned in `rust-toolchain.toml`, to build the Inject extension's native libraries
 
 Build command:
 

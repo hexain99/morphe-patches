@@ -57,6 +57,14 @@ install_android_sdk() {
   fi
 }
 
+install_rust() {
+  export PATH="$HOME/.cargo/bin:$PATH"
+  if ! command -v rustup >/dev/null; then
+    curl -fsSL --compressed --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none >/dev/null
+  fi
+  rustup toolchain install
+}
+
 persist_environment() {
   local marker="# morphe-patches orb environment"
   if grep -Fqx "$marker" "$HOME/.bash_profile" 2>/dev/null; then
@@ -138,6 +146,7 @@ warm_gradle() {
 step "Install JDK 21" install_jdk
 step "Install Android SDK" install_android_sdk
 step "Install the Crack native toolchain" env ANDROID_HOME="$android_home" .agents/bin/install-crack-toolchain
+step "Install Rust" install_rust
 step "Persist shell environment" persist_environment
 step "Write orb agent notes" write_agent_notes
 step "Install Changie" install_changie
