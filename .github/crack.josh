@@ -6,7 +6,6 @@
         ::lkg.json
         ::*/lkg.json
     ]
-    ::crack/morphe-patches/LICENSE
     crack/plugins = :/crack/plugins:exclude[
         ::*/test/**
         ::test/

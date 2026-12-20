@@ -42,12 +42,11 @@ animalsniffer {
     sourceSets = emptyList()
 }
 
-// Builds the Crack plugins into resources of the patches file.
+// Builds the Crack plugins, the Palace runtime and the record of Crack's last-known-good bundle into
+// resources of the patches file.
 if (rootProject.file("crack/plugins/build.mjs").exists()) {
     apply(from = "crack-plugins.gradle.kts")
 }
-// Packs the records of Crack's last-known-good bundles into the patches file.
-apply(from = "crack-hot-updates.gradle.kts")
 
 tasks {
     val patchesFile = jar.flatMap { it.archiveFile }

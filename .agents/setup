@@ -112,11 +112,6 @@ install_changie() {
   rm -rf "$tmp"
 }
 
-install_node_deps() {
-  # Installs hermesc, which compiles the Crack plugins; see patches/crack-plugins.gradle.kts.
-  npm ci --no-audit --no-fund --loglevel=error
-}
-
 warm_gradle() {
   local token="${GITHUB_TOKEN:-${GITHUB_PACKAGES_TOKEN:-}}"
   if [[ -z "$token" ]]; then
@@ -135,5 +130,4 @@ step "Install the Crack native toolchain" env ANDROID_HOME="$android_home" .agen
 step "Persist shell environment" persist_environment
 step "Write orb agent notes" write_agent_notes
 step "Install Changie" install_changie
-step "Install npm dependencies" install_node_deps
 step "Warm Gradle cache and build" warm_gradle

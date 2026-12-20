@@ -37,15 +37,11 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      # Installs hermesc, which compiles the Crack plugins; see patches/crack-plugins.gradle.kts.
+      # The Gradle build installs the Crack plugins' packages and builds the plugins with Node.js.
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 'lts/*'
-          cache: 'npm'
-
-      - name: Install npm dependencies
-        run: npm ci
 
       # The Inject extension of the Crack patches builds native libraries with the NDK, CMake and Rust.
       - name: Install the native toolchain

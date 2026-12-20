@@ -117,16 +117,10 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 'lts/*'
-          cache: 'npm'
 
       - name: Install the native toolchain
         if: steps.merge.outputs.merged == 'true'
         run: .agents/bin/install-crack-toolchain
-
-      # Installs hermesc, which compiles the Crack plugins. The Gradle build installs the plugins' own packages.
-      - name: Install npm dependencies
-        if: steps.merge.outputs.merged == 'true'
-        run: npm ci
 
       # A sync that does not build is not pushed. The run fails, and the next run tries again.
       - name: Verify project compiles

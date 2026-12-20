@@ -16,6 +16,14 @@ apply<app.crack.gradle.PalacePluginsPlugin>()
 
 configure<app.crack.gradle.PalacePluginsExtension> {
     source = rootProject.layout.projectDirectory.dir("crack/plugins")
+    // The Palace runtime, src/main/palace/NN-*.js, ships as one bytecode file compiled as the plugins
+    // are, the resource crack-inject/palace.hbc of the patches file, where embedPalace finds it.
+    palace = layout.projectDirectory.dir("src/main/palace")
+    // The record of the last-known-good bundle is the resource crack-hot-updates/lkg.json of the
+    // patches file, which the Pin last-known-good bundle patch reads when its option is empty.
+    lastKnownGood = rootProject.layout.projectDirectory.file("crack/hot-updates/lkg.json")
+    // The license the about plugin shows for Palace and the patches.
+    license = rootProject.layout.projectDirectory.file("LICENSE")
 }
 
 dependencies {
@@ -23,42 +31,3 @@ dependencies {
     // its native libraries.
     "palaceExtensions"(project(":extensions:inject"))
 }
-
-// "npm ci" in the repository root installs the hermesc that compiles the plugins and the Palace
-// runtime to bytecode. HERMESC overrides it. Without either, build.mjs takes hermesc from PATH.
-val hermesc = rootProject.layout.projectDirectory.file("node_modules/hermes-compiler/hermesc/linux64-bin/hermesc")
-
-fun Exec.useInstalledHermesc() {
-    if (System.getenv("HERMESC") == null && hermesc.asFile.exists()) {
-        environment("HERMESC", hermesc.asFile.absolutePath)
-    }
-}
-
-tasks.named<Exec>("buildPlugins") {
-    // build.mjs reads this LICENSE, a copy of the one the patches come with, for the about plugin.
-    inputs.file(rootProject.layout.projectDirectory.file("crack/morphe-patches/LICENSE"))
-    useInstalledHermesc()
-}
-
-// The Palace runtime, src/main/palace/NN-*.js, ships as one bytecode file compiled as the plugins
-// are, the resource crack-inject/palace.hbc of the patches file, where embedPalace finds it.
-val pluginsProject = rootProject.layout.projectDirectory.dir("crack/plugins")
-val palaceSource = layout.projectDirectory.dir("src/main/palace")
-val palaceResources = layout.buildDirectory.dir("generated/palace")
-
-val buildPalace = tasks.register<Exec>("buildPalace") {
-    description = "Compiles the Palace runtime to Hermes bytecode."
-    dependsOn("installPluginDependencies")
-    val output = palaceResources.map { it.dir("crack-inject") }
-    workingDir(pluginsProject)
-    inputs.dir(palaceSource)
-    inputs.file(pluginsProject.file("build.mjs"))
-    outputs.dir(palaceResources)
-    useInstalledHermesc()
-    doFirst {
-        delete(palaceResources)
-        commandLine("node", "build.mjs", "--palace", palaceSource.asFile.absolutePath, "--out-dir", output.get().asFile.absolutePath)
-    }
-}
-
-the<SourceSetContainer>()["main"].resources.srcDir(files(palaceResources).builtBy(buildPalace))

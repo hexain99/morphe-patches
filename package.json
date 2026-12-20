@@ -1,6 +1,0 @@
-{
-  "private": true,
-  "devDependencies": {
-    "hermes-compiler": "0.14.1"
-  }
-}

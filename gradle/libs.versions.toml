@@ -5,18 +5,9 @@ smali = "a68ae1212f"
 gson = "2.15.0"
 animalsniffer = "2.0.1"
 gummy-bears = "0.16.0"
-androidx-sqlite = "2.7.1"
-# The React Native that Crack ships. The Inject extension's libpalace.so links against its libraries,
-# which have no stable ABI, so this moves with Crack.
-react-native = "0.83.5"
-fbjni = "0.7.0"
 
 [libraries]
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
-# The Inject extension, which arrives with the Crack patches, uses the next three.
-androidx-sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled-android", version.ref = "androidx-sqlite" }
-react-android = { module = "com.facebook.react:react-android", version.ref = "react-native" }
-fbjni = { module = "com.facebook.fbjni:fbjni", version.ref = "fbjni" }
 android-api-signature = { module = "com.toasttab.android:gummy-bears-api-26", version.ref = "gummy-bears" }
 # Gradle plugins adds the dependency during build, this declaration is here only for dependabot to provide updates.
 #noinspection UnusedVersionCatalogEntry
