@@ -1,0 +1,3 @@
+kind: feature
+body: '**Crack:** Add Install plugins from URLs patch with a 플러그인 관리 screen in settings that installs a plugin from its manifest URL and updates it at every launch'
+time: 2026-12-20T09:22:07.866507357Z

@@ -1,0 +1,3 @@
+kind: improvement
+body: '**Crack:** Make the Lore injector wait less before a message goes out by preparing the chat log and fuzzy trigger matches ahead of the send'
+time: 2026-12-20T09:21:58.718025063Z
