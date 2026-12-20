@@ -1,0 +1,3 @@
+kind: improvement
+body: '**Crack:** Stop the lore injector from calling another connection in place of a removed or mismatched one, and show the reason in API 및 모델'
+time: 2026-12-20T23:52:38.372274065Z

@@ -1,0 +1,3 @@
+kind: improvement
+body: '**Crack:** Stop User note AI from asking another connection in place of a removed one, and show that the chosen connection was removed while keeping it chosen'
+time: 2026-12-20T23:52:40.396704806Z

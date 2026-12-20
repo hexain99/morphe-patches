@@ -1,0 +1,3 @@
+kind: improvement
+body: '**Crack:** Stop Footer fill from writing or judging with another connection in place of a removed one, and show that the chosen connection was removed'
+time: 2026-12-20T23:52:39.384314993Z

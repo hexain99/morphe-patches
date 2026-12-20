@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** End a Gemini call at once when its key is rejected instead of sending it again'
+time: 2026-12-20T23:52:50.517856579Z
