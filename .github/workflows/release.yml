@@ -37,6 +37,21 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      # Installs hermesc, which compiles the Crack plugins; see patches/crack-plugins.gradle.kts.
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      # The Inject extension of the Crack patches builds native libraries with the NDK, CMake and Rust.
+      - name: Install the native toolchain
+        if: hashFiles('extensions/inject/src/main/cpp/CMakeLists.txt') != ''
+        run: .agents/bin/install-crack-toolchain
+
       - name: Install Changie
         run: |
           archive="changie_${CHANGIE_VERSION}_linux_amd64.tar.gz"

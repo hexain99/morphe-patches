@@ -63,6 +63,11 @@ java -jar morphe-cli.jar patch -p piko.mpp -e "NewX: Hide new posts pill" -p hex
 - Patch the mpp file using [Morphe-Desktop](https://github.com/MorpheApp/morphe-desktop)
   like any other patch bundle.
 
+Building needs Node.js and `npm ci` in the repository root, which installs the `hermesc` that compiles
+the Crack plugins to Hermes bytecode, and the NDK, CMake and Rust toolchain that
+`.agents/bin/install-crack-toolchain` installs, which build the Inject extension's native libraries. The Gradle plugin in `palace-gradle-plugin`, which comes with the
+Crack patches, installs the plugins' own packages from `crack/plugins/package-lock.json` and builds them.
+
 See the [Morphe documentation](https://github.com/MorpheApp/morphe-documentation) for more information.
 
 ## 📜 License
