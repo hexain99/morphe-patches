@@ -15,8 +15,7 @@ import app.morphe.patcher.patch.patch
 @Suppress("unused")
 val chatTextExtractorPatch = patch(
     name = "Extract chat text",
-    description = "Adds \"대화 텍스트 추출\" to a story chat's settings: saves the last turns, a range of turns " +
-        "or messages, or the whole chat as txt files in the Download folder.",
+    description = "Adds \"대화 텍스트 추출\" to story chat settings to save chats as txt files.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)

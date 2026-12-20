@@ -15,8 +15,7 @@ import org.w3c.dom.Element
 @Suppress("unused")
 val extractNativeLibrariesPatch = patch(
     name = "Extract native libraries",
-    description = "Makes Android unpack Crack's native libraries at install. " +
-        "Needed to run the app on x86_64 emulators that translate arm64. Not needed on phones.",
+    description = "Unpacks native libraries at install for arm64-translating x86_64 emulators.",
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)

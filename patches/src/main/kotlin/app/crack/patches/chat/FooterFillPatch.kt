@@ -17,9 +17,7 @@ import app.morphe.patcher.patch.patch
 @Suppress("unused")
 val footerFillPatch = patch(
     name = "Fill cut-off footers",
-    description = "Completes the footer of a story's reply, such as a status panel, when the reply's length limit " +
-        "cut it off: a decision model of your AI connection judges each reply against the ones before it, and a " +
-        "text model writes the missing part. Off in every chat until you turn it on in the chat's settings.",
+    description = "Uses your AI connection to finish cut-off reply footers, such as status panels. Off by default per chat.",
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)

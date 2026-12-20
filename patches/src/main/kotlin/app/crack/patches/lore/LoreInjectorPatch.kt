@@ -16,9 +16,7 @@ import app.morphe.patcher.patch.patch
 @Suppress("unused")
 val loreInjectorPatch = patch(
     name = "Lore injector",
-    description = "Adds a lorebook that is injected into chat messages, extracted from chats with your own " +
-        "Gemini, DeepSeek, OpenAI-compatible, or Firebase AI Logic key, and synced with the " +
-        "에리의 크랙 로어 인젝터 userscript's cloud saves. Open it from the app's settings or a chat's settings.",
+    description = "Adds an AI-extracted lorebook injected into chat messages, synced with 에리의 크랙 로어 인젝터.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)

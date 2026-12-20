@@ -16,8 +16,7 @@ import app.morphe.patcher.patch.patch
 @Suppress("unused")
 val noSeasonalIconsPatch = patch(
     name = "No seasonal app icons",
-    description = "Keeps Crack's usual launcher icon instead of seasonal icons such as Christmas and " +
-        "Halloween, and puts the usual icon back on a phone that already shows a seasonal one.",
+    description = "Keeps the default launcher icon and restores it if a seasonal one is active.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)

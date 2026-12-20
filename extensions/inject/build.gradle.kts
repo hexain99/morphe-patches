@@ -39,7 +39,7 @@ android {
         // React Native's libraries are built for Android 7 and later, as is Crack.
         minSdk = 24
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
         externalNativeBuild {
             cmake {
@@ -58,6 +58,8 @@ android {
     packaging {
         // The app has these already. libpalace.so only links against them.
         jniLibs.excludes += listOf("**/libNitroModules.so", "**/libjsi.so", "**/libreactnative.so", "**/libfbjni.so", "**/libhermestooling.so", "**/libc++_shared.so")
+        // Crack ships native libraries for ARM only, and abiFilters leaves those of dependencies such as Bundled SQLite.
+        jniLibs.excludes += listOf("lib/x86/**", "lib/x86_64/**")
     }
 
     externalNativeBuild {

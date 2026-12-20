@@ -15,7 +15,7 @@ import app.morphe.patcher.patch.patch
 @Suppress("unused")
 val developerToolsPatch = patch(
     name = "Show developer tools",
-    description = "Adds Crack's internal \"개발자 도구\" row to Settings, with Storybook and its example screens.",
+    description = "Adds the internal \"개발자 도구\" menu and Storybook to Settings.",
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)

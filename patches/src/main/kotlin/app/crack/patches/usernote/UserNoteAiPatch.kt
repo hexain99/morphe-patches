@@ -17,9 +17,7 @@ import app.morphe.patcher.patch.patch
 @Suppress("unused")
 val userNoteAiPatch = patch(
     name = "User note AI",
-    description = "Adds a section under the user note that compresses and reviews the note with your own " +
-        "Gemini, DeepSeek, OpenAI-compatible, or Firebase AI Logic key, ported from the userscript " +
-        "Crack 유저노트 AI 정리·압축기.",
+    description = "Adds AI compression and review under the user note using your own API key.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)

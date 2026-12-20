@@ -17,10 +17,7 @@ import app.morphe.patcher.patch.patch
 @Suppress("unused")
 val urlPluginsPatch = patch(
     name = "Install plugins from URLs",
-    description = "Adds \"플러그인 관리\" to the app's settings, where you install a Palace plugin by the URL of its " +
-        "manifest. A plugin runs as soon as you approve it and at every launch, updates itself from that URL " +
-        "without asking, and can do everything the app can, so install only plugins whose author you trust. " +
-        "Changes nothing until you install one.",
+    description = "Adds \"플러그인 관리\" to Settings to install auto-updating plugins from URLs. Only install trusted ones.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)
