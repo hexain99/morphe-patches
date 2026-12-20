@@ -1,7 +1,7 @@
 # 🧩 hexain99 Patches
 
 Morphe patches for NewX (X Lite, the Compose rewrite of X), designed to be applied alongside
-[Piko](https://github.com/crimera/piko)'s NewX patches.
+[Piko](https://github.com/crimera/piko)'s NewX patches, and for Crack (`com.wrtn.character`).
 
 ## ❓ About
 
@@ -62,6 +62,29 @@ java -jar morphe-cli.jar patch -p piko.mpp -e "NewX: Hide new posts pill" -p hex
 - The built patches .mpp file is found in `patches/build/libs/patches-*.mpp`
 - Patch the mpp file using [Morphe-Desktop](https://github.com/MorpheApp/morphe-desktop)
   like any other patch bundle.
+
+Building needs Node.js, and the NDK, CMake and Rust toolchain that `.agents/bin/install-crack-toolchain`
+installs, which build the Inject extension's native libraries. The Gradle plugin in `palace-gradle-plugin`,
+which comes with the Crack patches, installs the plugins' packages from `crack/plugins/package-lock.json`,
+among them the `hermesc` that compiles the plugins to Hermes bytecode, and builds them.
+
+### 🔄 Crack patches
+
+The Crack patches are developed in another repository and brought into this repository once a day by the
+`Sync Crack patches` workflow. It runs `.github/scripts/sync-crack`, which rewrites that repository's
+history with [Josh](https://github.com/josh-project/josh) using the filter in `.github/crack.josh`
+and commits what the result gained since the last sync as one commit. `.github/crack.HEAD` records
+the upstream commit that sync brought. The workflow then checks that the patches file builds, and
+opens a pull request to `main` from `sync/crack`, or adds the commit to the one already open, and
+starts the Release workflow on that branch, which only checks it there. Once
+it is merged, the synced patches ship with the next release, which someone starts by running the
+Release workflow. For the release notes, `.github/scripts/crack-change-fragments` has a model write
+change fragments from the upstream commits' messages. The workflow reads the repository's URL from
+the `CRACK_SOURCE_URL` secret and the model's OpenRouter key from `OPENROUTER_API_KEY`.
+The filter lists what comes from there (the `app/crack` patches, the `inject` extension, `palace-gradle-plugin`,
+the record in `crack/hot-updates`, a copy of the license in `crack/morphe-patches`, and
+`crack/plugins`). Do not edit those files here: change them
+upstream, or the next sync overwrites the change.
 
 See the [Morphe documentation](https://github.com/MorpheApp/morphe-documentation) for more information.
 

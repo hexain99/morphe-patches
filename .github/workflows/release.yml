@@ -37,6 +37,17 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      # The Gradle build installs the Crack plugins' packages and builds the plugins with Node.js.
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+
+      # The Inject extension of the Crack patches builds native libraries with the NDK, CMake and Rust.
+      - name: Install the native toolchain
+        if: hashFiles('extensions/inject/src/main/cpp/CMakeLists.txt') != ''
+        run: .agents/bin/install-crack-toolchain
+
       - name: Install Changie
         run: |
           archive="changie_${CHANGIE_VERSION}_linux_amd64.tar.gz"
