@@ -13,6 +13,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write
 
 concurrency:
   group: sync-crack
@@ -132,10 +133,11 @@ jobs:
         if: steps.merge.outputs.merged == 'true'
         run: ./gradlew :patches:buildAndroid --no-daemon
 
-      # A pull request opened with this workflow's token starts no workflows, so it shows no checks;
-      # the build above is its check. Nothing is released: once merged, the fragments wait on main
-      # until someone runs the Release workflow.
-      - name: Push and open the pull request
+      # A push or pull request made with this workflow's token starts no workflows, so the Release
+      # workflow is started by hand on the branch. Off main it only checks the fragments and the build,
+      # and its result shows as a check on the pull request. Nothing is released: once merged, the
+      # fragments wait on main until someone runs the Release workflow there.
+      - name: Push, open the pull request, and check it
         if: steps.merge.outputs.merged == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -148,3 +150,4 @@ jobs:
 
           A model wrote the change fragments in .changes/unreleased from the upstream commit messages, without reading the code. Check them before merging: edit or delete any on this branch."
           fi
+          gh workflow run release.yml --ref "$SYNC_BRANCH"
