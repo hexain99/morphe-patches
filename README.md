@@ -6,9 +6,7 @@ Patches for use with [Morphe](https://github.com/MorpheApp/morphe-documentation)
 > **Current status:** The latest published release is **[v2026.12.0](https://github.com/hexain99/morphe-patches/releases/tag/v2026.12.0)**,
 > the first CalVer (`YYYY.MM.MICRO` in UTC) release and the first public release containing the
 > **Crack** patches (17 selectable patches plus 3 automatic base patches) alongside the 3 **NewX**
-> patches. Pending updates in `.changes/unreleased` on `main` enable `Hyperthymesia` by default,
-> default its encoder packs URL to `https://assets.hyperthymesia.cc/models`, and shorten Crack patch
-> descriptions.
+> patches.
 
 ## ❓ About
 
@@ -136,17 +134,14 @@ java -jar morphe-cli.jar patch -p piko.mpp -e "NewX: Hide new posts pill" -p hex
 <!-- PATCHES_END -->
 
 The block above is generated from `patches-list.json` when a release runs, so it reflects
-**[v2026.12.0](https://github.com/hexain99/morphe-patches/releases/tag/v2026.12.0)**. Pending
-changes on `main` shorten Crack patch descriptions and change `Hyperthymesia` to default on with
-`encoderPacksUrl` set to `https://assets.hyperthymesia.cc/models`; they will enter the generated
-table on the next release. The generated table also omits patch defaults, categories, and Crack's
-experimental target for other versions:
+**[v2026.12.0](https://github.com/hexain99/morphe-patches/releases/tag/v2026.12.0)**. The
+generated table omits patch defaults, categories, and Crack's experimental target for other
+versions:
 
-- Crack supports `2.2.12` and experimentally supports other versions. On `main`, four selectable
-  patches are off by default (`Extract native libraries`, `Fill cut-off footers`,
-  `Inject JavaScript`, and `Show developer tools`), and the other 13 are on by default
-  (`Hyperthymesia` was off in `v2026.12.0`). `Disable hot updates` and `Pin last-known-good bundle`
-  are in the `Hot updates` category.
+- Crack supports `2.2.12` and experimentally supports other versions. Five selectable patches are
+  off by default (`Extract native libraries`, `Fill cut-off footers`, `Hyperthymesia`,
+  `Inject JavaScript`, and `Show developer tools`), and the other 12 are on by default.
+  `Disable hot updates` and `Pin last-known-good bundle` are in the `Hot updates` category.
 - NewX enables `NewX: Fix composer account switcher` by default, while `NewX: Custom account order`
   and `NewX: Example patch` are off by default.
 
