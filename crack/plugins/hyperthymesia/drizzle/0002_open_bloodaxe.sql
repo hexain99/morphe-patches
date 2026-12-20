@@ -1,0 +1,1 @@
+ALTER TABLE `learn_consent` ADD `turns` integer DEFAULT 4 NOT NULL;

@@ -1,0 +1,400 @@
+// Learns from a chat's completed turns in the background: one request to a model for every few
+// turns, four unless the room chose otherwise, on the AI connection and model the player chose for
+// every room. Nothing here runs while a message is typed or sent. A wake, at room entry and after
+// each reply, reads the chat's newest messages, and when as many turns as the room chose, settled by
+// a later message, are waiting, asks the model about them (contract.ts)
+// and commits what the answer supports as one checkpoint (store/facts.ts). A wake makes at most one
+// request, so a chat with many turns waiting catches up one batch a reply. A room whose player turned
+// automatic learning off asks nothing on a wake. `all`, the player's own run, learns everything that
+// is waiting, the newest turn included, less the newest turns the room holds back for it.
+//
+// Before it learns, a wake puts the room's chain in line with the chat. When the player deleted
+// messages it had learned from, and the chat reads as before without them, the room takes out what
+// only they supported and keeps the rest, asking nothing. Otherwise a learned batch that the chat no
+// longer matches means a message it read was edited, deleted, or replaced by a reroll: the room's
+// chain starts again from the last checkpoint the chat still matches, and the turns after it wait to
+// be learned again. A fork that learned nothing yet starts from the newest checkpoint, of the
+// chats its copied messages are from, that matches those messages and ends at or before the last of
+// them. Either way the room only gets a new head: no row is copied or changed, and no other room moves.
+import type { Ai } from '../../../ai/src/api.ts';
+import type { HistoryReader } from '../platform/history.ts';
+import type { LearnChoice } from '../room/learning.ts';
+import type { Facts } from '../store/facts.ts';
+import { type Graph, isStaleHead, newId, type RoomHead } from '../store/graph.ts';
+import type { Known } from '../store/view.ts';
+import { buildRequest, CONTRACT, readAnswer } from './contract.ts';
+import { chainHash, completedTurns, copiedPrefix, type Coverage, coverage, cutShort, hashText, type Line, selectHistory, type StoredMessage } from './history.ts';
+import { errorMessage } from '../../../lib/util.ts';
+
+/** How many completed turns one request reads: a run the player asks for always, an automatic one unless the room chose otherwise. */
+export const BATCH_TURNS = 4;
+/** The most text one request reads, in code points. A batch over it takes fewer turns. */
+export const INPUT_LIMIT = 12000;
+/** How many of the newest messages a wake reads again. */
+const WINDOW = 12;
+/** After this many requests in a row that gave nothing usable, the room waits for the player. */
+const FAILURES = 2;
+
+export interface LearnStatus {
+  /**
+   * 'off' without permission or a model, 'idle' with nothing to ask yet, 'working' while a request
+   * is out, 'paused' after repeated failures or without the connection, and 'blocked' when one turn
+   * is too long to ask about.
+   */
+  state: 'off' | 'idle' | 'working' | 'paused' | 'blocked';
+  /** The last message position learned. */
+  through: number;
+  /** How many completed turns wait. */
+  waiting: number;
+  /** How many requests this room made since the app started. */
+  requests: number;
+  /** Why the room is paused, for the player. */
+  note: string;
+}
+
+/** What a run the player asked for did. */
+export interface LearnReport {
+  /** How many batches it committed. */
+  batches: number;
+  /** How many revisions those batches stored. */
+  stored: number;
+  seconds: number;
+}
+
+export interface Learner {
+  /** The chat's composer shows: wakes the room once. */
+  enter(chatId: string): void;
+  /** Something may be waiting: a reply finished, or the permission changed. Resolves when the wake's work is done. */
+  wake(chatId: string): Promise<void>;
+  /**
+   * The player edited a stored message, which may be older than a wake reads again: the room holds
+   * the new text and wakes. Resolves when the wake's work is done.
+   */
+  edited(chatId: string, messageId: string, content: string): Promise<void>;
+  /**
+   * The player deleted a stored message, which may be older than a wake reads again: the room takes
+   * out what only the deleted messages supported and wakes. Resolves when the wake's work is done.
+   */
+  deleted(chatId: string, messageId: string): Promise<void>;
+  /** Learns everything that waits, the newest turn too unless the room holds turns back. Resolves to what the run did. */
+  all(chatId: string): Promise<LearnReport>;
+  /** The texts of the messages not learned yet, as last read. */
+  tail(chatId: string): readonly string[];
+  status(chatId: string): LearnStatus;
+  onChange(listener: () => void): () => void;
+  /** Drops what is held of the chat and cancels its request. */
+  close(chatId: string): void;
+  /** What rooms learn with changed: cancels the request of every room held and wakes it again. */
+  restart(): void;
+}
+
+export interface LearnerDeps {
+  /** Resolves once the database can be used. */
+  ready: Promise<void>;
+  /** A check that stays true while the room has used this plugin without a break. */
+  claim(chatId: string): () => boolean;
+  choice(chatId: string): LearnChoice | undefined;
+  ai?: Pick<Ai, 'ready' | 'credentials' | 'generate'>;
+  history?: HistoryReader;
+  facts: Facts;
+  graph: Pick<Graph, 'room' | 'rebase'>;
+  /** The exact text this plugin added to the messages of a room, by message ID. Also asked for the rooms a fork's messages are from. */
+  additions(chatId: string): Promise<ReadonlyMap<string, string>>;
+  /** What the player typed for a message that holds an addition being edited on or off now, or undefined. */
+  typed(messageId: string, content: string): string | undefined;
+  /** What the room learned and may show. */
+  known(chatId: string): Promise<readonly Known[]>;
+  /** A batch was committed, or the room's chain started again from an earlier checkpoint. */
+  committed(chatId: string): void;
+  warn(message: string): void;
+  /** Records what a request took and what was left out of its answer. */
+  log(message: string): void;
+}
+
+const OFF: LearnStatus = { state: 'off', through: 0, waiting: 0, requests: 0, note: '' };
+
+interface Room {
+  messages: StoredMessage[] | null;
+  /** The selected history as last put in line with the room's chain. */
+  lines: readonly Line[] | null;
+  /** The IDs of the messages the player deleted since. */
+  deleted: Set<string>;
+  tail: readonly string[];
+  running: Promise<void> | null;
+  again: boolean;
+  everything: boolean;
+  /** What the player's run committed so far, while one runs. */
+  run: { batches: number; stored: number } | null;
+  failures: number;
+  cancel: (() => void) | null;
+  status: LearnStatus;
+}
+
+const sizeOf = (lines: readonly Line[]) => lines.reduce((sum, line) => sum + Array.from(line.text).length, 0);
+
+export function createLearner(deps: LearnerDeps): Learner {
+  const rooms = new Map<string, Room>();
+  const listeners = new Set<() => void>();
+
+  function room(chatId: string): Room {
+    let held = rooms.get(chatId);
+    if (!held) {
+      held = { messages: null, lines: null, deleted: new Set(), tail: [], running: null, again: false, everything: false, run: null, failures: 0, cancel: null, status: OFF };
+      rooms.set(chatId, held);
+    }
+    return held;
+  }
+
+  function report(held: Room, status: Partial<LearnStatus>): void {
+    held.status = { ...held.status, note: '', ...status };
+    listeners.forEach((listener) => listener());
+  }
+
+  /** The chat's selected history: all of it the first time, then the newest messages read again. */
+  async function read(chatId: string, held: Room, history: HistoryReader): Promise<Line[]> {
+    const cached = held.messages;
+    const anchor = cached && cached.length > WINDOW ? cached[cached.length - WINDOW].id : undefined;
+    const fresh = await history.read(chatId, anchor === undefined ? undefined : (id) => id === anchor);
+    held.messages = fresh.whole || !cached ? fresh.messages : cached.slice(0, cached.length - WINDOW).concat(fresh.messages);
+    const additions = new Map<string, string>();
+    for (const origin of new Set(held.messages.map((message) => message.origin).concat(chatId))) (await deps.additions(origin)).forEach((addition, id) => additions.set(id, addition));
+    return selectHistory(held.messages, additions, (id, content) => deps.typed(id, content));
+  }
+
+  /** The newest checkpoint, of the chats a fork's copied messages are from, that matches those messages and ends within them. */
+  async function shared(chatId: string, lines: readonly Line[]): Promise<Coverage | null> {
+    const copied = copiedPrefix(lines, chatId);
+    if (!copied) return null;
+    let best: Coverage | null = null;
+    for (const origin of new Set(lines.slice(0, copied).map((line) => line.origin))) {
+      const match = coverage(lines, await deps.facts.learned(origin), copied);
+      if (match.checkpoint !== null && (!best || match.through > best.through)) best = match;
+    }
+    return best;
+  }
+
+  /**
+   * When the chat reads as it did before but for messages the player deleted, takes out what only
+   * those supported. Resolves to the room's new head and how far it has learned, or to null when
+   * the chat changed otherwise.
+   */
+  async function forget(chatId: string, held: Room, head: RoomHead, lines: readonly Line[]): Promise<{ head: RoomHead; covered: Coverage } | null> {
+    const before = held.lines;
+    const deleted = new Set(held.deleted);
+    held.deleted.clear();
+    if (!before || !deleted.size) return null;
+    const was = coverage(before, await deps.facts.learned(chatId));
+    if (!was.whole) return null;
+    const read = before.slice(0, was.through);
+    const kept = read.filter((line) => !deleted.has(line.id));
+    if (kept.length === read.length || kept.some((line, index) => lines[index]?.hash !== line.hash)) return null;
+    const through = kept.length;
+    const hash = chainHash('', lines.slice(0, through));
+    let next: RoomHead;
+    try {
+      next = await deps.facts.forget(chatId, head, kept.map((line) => line.hash), { through, inputHash: hash });
+    } catch (error) {
+      if (isStaleHead(error)) return null;
+      throw error;
+    }
+    deps.log(`Chat ${chatId} lost ${read.length - through} learned messages, so what only they supported is taken out`);
+    deps.committed(chatId);
+    return { head: next, covered: { through, hash, checkpoint: next.head, whole: true } };
+  }
+
+  /**
+   * Puts the room's chain in line with the chat's selected history. Resolves to the room's head and
+   * how far it has learned, or to null when the chat cannot be told from what was read yet.
+   */
+  async function reconcile(chatId: string, held: Room, lines: readonly Line[]): Promise<{ head: RoomHead; covered: Coverage } | null> {
+    const { facts, graph } = deps;
+    const head = await graph.room(chatId);
+    const learned = await facts.learned(chatId);
+    const own = coverage(lines, learned);
+    if (head && own.whole && own.checkpoint !== null) return { head, covered: own };
+    const forgotten = head && !own.whole ? await forget(chatId, held, head, lines) : null;
+    if (forgotten) return forgotten;
+    // A reply still being written hides what follows it, which is no sign that it is gone.
+    if (!own.whole && held.messages && cutShort(held.messages) && learned.some((batch) => batch.through > lines.length)) return null;
+    const covered = own.checkpoint === null ? ((await shared(chatId, lines)) ?? own) : own;
+    if (head && own.whole && covered.checkpoint === null) return { head, covered: own };
+    let next: RoomHead;
+    try {
+      next = await graph.rebase(chatId, head, covered.checkpoint, !own.whole);
+    } catch (error) {
+      if (isStaleHead(error)) return null;
+      throw error;
+    }
+    if (!own.whole) deps.log(`Chat ${chatId} no longer matches what was learned from it, so it learns again from message ${covered.through + 1}`);
+    else if (covered.checkpoint !== null) deps.log(`Chat ${chatId} starts from what was learned of its first ${covered.through} copied messages`);
+    deps.committed(chatId);
+    return { head: next, covered: { ...covered, whole: true } };
+  }
+
+  /** One wake's work. Resolves to whether a batch was committed. */
+  async function pass(chatId: string, held: Room, everything: boolean): Promise<boolean> {
+    const { ai, history, facts } = deps;
+    const ours = deps.claim(chatId);
+    const choice = deps.choice(chatId);
+    if (!ours() || !choice || !ai || !history) {
+      report(held, { state: 'off' });
+      return false;
+    }
+    if (held.failures >= FAILURES) return false;
+    await deps.ready;
+    await ai.ready;
+    if (!ai.credentials().some((credential) => credential.id === choice.credential)) {
+      report(held, { state: 'paused', note: '고른 AI 연결이 없습니다.' });
+      return false;
+    }
+    const lines = await read(chatId, held, history);
+    const reconciled = await reconcile(chatId, held, lines);
+    if (reconciled) held.lines = lines;
+    if (!reconciled || !ours()) {
+      report(held, { state: 'idle' });
+      return false;
+    }
+    const { head, covered } = reconciled;
+    const turns = completedTurns(lines.slice(covered.through));
+    held.tail = lines.slice(covered.through).map((line) => line.text);
+    const waiting = everything ? turns.slice(0, Math.max(0, turns.length - choice.holdBack)) : choice.auto ? turns.filter((turn) => turn.settled) : [];
+    const size = everything ? BATCH_TURNS : choice.turns;
+    if (waiting.length < (everything ? 1 : size)) {
+      report(held, { state: 'idle', through: covered.through, waiting: turns.length });
+      return false;
+    }
+    const taken = waiting.slice(0, size);
+    while (taken.length > 1 && sizeOf(taken.flatMap((turn) => turn.lines)) > INPUT_LIMIT) taken.pop();
+    const batch = taken.flatMap((turn) => turn.lines);
+    if (sizeOf(batch) > INPUT_LIMIT) {
+      report(held, { state: 'blocked', through: covered.through, waiting: turns.length, note: '한 턴이 너무 길어 배우지 못했습니다.' });
+      return false;
+    }
+    const through = batch[batch.length - 1].pos;
+    const before = completedTurns(lines.slice(0, covered.through));
+    const context = before.length ? before[before.length - 1].lines : [];
+    const work = { ticket: newId(), batchKey: hashText([head.head, head.historyRev, CONTRACT, choice.credential, choice.model, ...batch.map((line) => line.hash)].join('\n')) };
+    await facts.begin(chatId, through, work.ticket, work.batchKey);
+    const known = await deps.known(chatId);
+    const request = new AbortController();
+    const { signal } = request;
+    held.cancel = () => request.abort();
+    report(held, { state: 'working', through: covered.through, waiting: turns.length, requests: held.status.requests + 1 });
+    const failed = (why: string): false => {
+      held.failures++;
+      deps.warn(`Learning from chat ${chatId} failed: ${why}`);
+      report(held, held.failures >= FAILURES ? { state: 'paused', note: `AI 응답을 쓰지 못했습니다: ${why.slice(0, 120)}` } : { state: 'idle' });
+      return false;
+    };
+    const answer = await ai.generate(buildRequest(known, context, batch), {
+      credential: choice.credential,
+      ...(choice.model ? { model: choice.model } : {}),
+      responseMimeType: 'application/json',
+      scope: `hyperthymesia:${chatId}:${head.historyRev}`,
+      signal,
+    });
+    held.cancel = null;
+    if (signal.aborted || !ours() || rooms.get(chatId) !== held) return false;
+    for (const usage of answer.usage) deps.log(`Learning request for chat ${chatId}: ${usage.model} ${usage.inTok} in, ${usage.outTok} out`);
+    if (answer.text == null) return failed(answer.error || 'no answer');
+    const reading = readAnswer(answer.text, batch, known, newId);
+    if ('error' in reading) return failed(reading.error);
+    reading.dropped.forEach((why) => deps.log(`Left out of chat ${chatId}: ${why}`));
+    const now = deps.choice(chatId);
+    if (!now || now.credential !== choice.credential || now.model !== choice.model) return false;
+    const again = await read(chatId, held, history);
+    if (batch.some((line) => again[line.pos - 1]?.hash !== line.hash) || !coverage(again, await facts.learned(chatId)).whole) {
+      report(held, { state: 'idle' });
+      return false;
+    }
+    try {
+      await facts.commit(chatId, head, work, { through, inputHash: chainHash(covered.hash, batch), changes: reading.changes, manual: everything });
+    } catch (error) {
+      if (isStaleHead(error)) return failed('the room changed while the model answered');
+      throw error;
+    }
+    held.failures = 0;
+    if (everything && held.run) {
+      held.run.batches++;
+      held.run.stored += reading.changes.length;
+    }
+    held.tail = again.slice(through).map((line) => line.text);
+    report(held, { state: 'idle', through, waiting: turns.length - taken.length });
+    deps.committed(chatId);
+    return true;
+  }
+
+  function close(chatId: string): void {
+    rooms.get(chatId)?.cancel?.();
+    if (rooms.delete(chatId)) listeners.forEach((listener) => listener());
+  }
+
+  function run(chatId: string, everything: boolean): Promise<void> {
+    const held = room(chatId);
+    held.everything ||= everything;
+    if (held.running) {
+      held.again = true;
+      return held.running;
+    }
+    const asked = () => held.again && rooms.get(chatId) === held;
+    const work = async () => {
+      do {
+        held.again = false;
+        const all = held.everything;
+        held.everything = false;
+        let more = await pass(chatId, held, all);
+        while (more && all) more = await pass(chatId, held, true);
+      } while (asked());
+    };
+    held.running = work()
+      .catch((error: unknown) => {
+        deps.warn(`Learning from chat ${chatId} stopped: ${errorMessage(error)}`);
+        report(held, { state: 'idle' });
+      })
+      .then(() => {
+        held.running = null;
+      });
+    return held.running;
+  }
+
+  return {
+    enter(chatId) {
+      if (!rooms.has(chatId)) void run(chatId, false);
+    },
+    wake: (chatId) => run(chatId, false),
+    edited(chatId, messageId, content) {
+      const message = rooms.get(chatId)?.messages?.find((each) => each.id === messageId);
+      if (message) message.content = content;
+      return run(chatId, false);
+    },
+    deleted(chatId, messageId) {
+      const held = rooms.get(chatId);
+      if (held?.messages) held.messages = held.messages.filter((each) => each.id !== messageId);
+      held?.deleted.add(messageId);
+      return run(chatId, false);
+    },
+    async all(chatId) {
+      const held = room(chatId);
+      const started = Date.now();
+      held.failures = 0;
+      held.run = { batches: 0, stored: 0 };
+      await run(chatId, true);
+      const done = held.run;
+      held.run = null;
+      return { ...done, seconds: Math.round((Date.now() - started) / 1000) };
+    },
+    tail: (chatId) => rooms.get(chatId)?.tail || [],
+    status: (chatId) => rooms.get(chatId)?.status || OFF,
+    onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    close,
+    restart() {
+      for (const chatId of [...rooms.keys()]) {
+        close(chatId);
+        void run(chatId, false);
+      }
+    },
+  };
+}
