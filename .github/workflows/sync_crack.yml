@@ -54,23 +54,18 @@ jobs:
           fi
           echo "pr=$pr" >> "$GITHUB_OUTPUT"
 
+      # The toolchain in rust-toolchain.toml, which builds both josh-filter and the Inject extension.
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache: false
+          build-warnings: ''
+
       - name: Cache josh-filter
-        id: josh-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/bin/josh-filter
-          key: josh-filter-${{ runner.os }}-${{ hashFiles('.agents/bin/install-josh') }}
-
-      # The Rust version josh pins, josh_rust in .agents/bin/install-josh. No override, so the build
-      # below still uses the toolchain in rust-toolchain.toml.
-      - name: Setup Rust for josh-filter
-        if: steps.josh-cache.outputs.cache-hit != 'true'
-        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
-        with:
-          toolchain: 1.95.0
-          override: false
-          cache: false
-          build-warnings: ''
+          key: josh-filter-${{ runner.os }}-${{ hashFiles('.agents/bin/install-josh', 'rust-toolchain.toml') }}
 
       - name: Install josh-filter
         run: |
@@ -133,13 +128,6 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 'lts/*'
-
-      - name: Setup Rust
-        if: steps.merge.outputs.merged == 'true'
-        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
-        with:
-          cache: false
-          build-warnings: ''
 
       - name: Install the native toolchain
         if: steps.merge.outputs.merged == 'true'
