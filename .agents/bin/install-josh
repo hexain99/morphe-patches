@@ -13,8 +13,9 @@ if [[ "$("$HOME/.local/bin/josh-filter" --version 2>/dev/null)" == "Version: ${j
   exit 0
 fi
 if [[ ! -x "$HOME/.cargo/bin/cargo" ]]; then
-  curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$josh_rust" >/dev/null
+  curl -fsSL --compressed --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$josh_rust" >/dev/null
+elif ! "$HOME/.cargo/bin/rustup" toolchain list 2>/dev/null | grep -q "^${josh_rust}-"; then
+  "$HOME/.cargo/bin/rustup" toolchain install "$josh_rust" --profile minimal >/dev/null
 fi
-"$HOME/.cargo/bin/rustup" toolchain install "$josh_rust" --profile minimal >/dev/null
 "$HOME/.cargo/bin/cargo" "+$josh_rust" install --quiet --locked --root "$HOME/.local" \
   --git https://github.com/josh-project/josh.git --rev "$josh_rev" josh-cli --bin josh-filter

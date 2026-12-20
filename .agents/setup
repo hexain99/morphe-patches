@@ -67,12 +67,7 @@ persist_environment() {
 
 # morphe-patches orb environment
 export ANDROID_HOME="$HOME/android-sdk"
-export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-# settings.gradle.kts reads GitHub Packages credentials from GITHUB_ACTOR/GITHUB_TOKEN.
-if [[ -z "${GITHUB_TOKEN:-}" && -n "${GITHUB_PACKAGES_TOKEN:-}" ]]; then
-  export GITHUB_TOKEN="$GITHUB_PACKAGES_TOKEN"
-  export GITHUB_ACTOR="${GITHUB_ACTOR:-amp-orb}"
-fi
+export PATH="$HOME/.cargo/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
 EOF
 }
 
@@ -87,10 +82,9 @@ write_agent_notes() {
 
 ## morphe-patches orb toolchain
 
-- JDK 21 (apt) and the Android SDK at `~/android-sdk` are installed by `.agents/setup`.
-- Gradle resolves the Morphe plugin from GitHub Packages using `GITHUB_ACTOR`/`GITHUB_TOKEN`.
-  Login shells set them from the `GITHUB_PACKAGES_TOKEN` secret. If a shell lacks them, run:
-  `export ANDROID_HOME=~/android-sdk GITHUB_ACTOR=amp-orb GITHUB_TOKEN="$GITHUB_PACKAGES_TOKEN"`
+- JDK 21 (apt), the Android SDK/NDK/CMake at `~/android-sdk`, Rust (`~/.cargo/bin`), and Changie are installed by `.agents/setup`.
+- Setup warms Gradle, npm, and patched Rust crates without compiling the native C++/Rust libraries.
+- `josh-filter` is only needed for `.github/scripts/sync-crack`; install it on demand with `.agents/bin/install-josh`.
 - Build: `./gradlew :patches:buildAndroid` (output: `patches/build/libs/patches-*.mpp`).
 EOF
 }
@@ -113,21 +107,38 @@ install_changie() {
 }
 
 warm_gradle() {
-  local token="${GITHUB_TOKEN:-${GITHUB_PACKAGES_TOKEN:-}}"
-  if [[ -z "$token" ]]; then
-    echo "No GITHUB_TOKEN or GITHUB_PACKAGES_TOKEN; skipping Gradle warm-up"
-    return
+  local tasks=(
+    :patches:compileKotlin
+    :extensions:newx:compileReleaseJavaWithJavac
+  )
+  if [[ -d "$repo_root/crack/plugins" ]]; then
+    tasks+=(
+      :patches:installPluginDependencies
+      :patches:buildPalace
+      :patches:buildPlugins
+      :patches:packLastKnownGood
+    )
   fi
-  # Credentials stay in this process's environment only; nothing is written to disk.
-  ANDROID_HOME="$android_home" GITHUB_ACTOR="${GITHUB_ACTOR:-amp-orb}" GITHUB_TOKEN="$token" \
-    ./gradlew :patches:buildAndroid --no-daemon --console=plain --quiet
+  if [[ -d "$repo_root/extensions/inject" ]]; then
+    tasks+=(
+      :extensions:inject:compileReleaseJavaWithJavac
+      :extensions:inject:installNitroModules
+      :extensions:inject:patchRustCrates
+    )
+  fi
+  ANDROID_HOME="$android_home" PATH="$HOME/.cargo/bin:$PATH" \
+    ./gradlew "${tasks[@]}" --no-daemon --console=plain
+
+  local rust_crate="$repo_root/extensions/inject/src/main/rust/embed"
+  if [[ -f "$rust_crate/Cargo.toml" && -x "$HOME/.cargo/bin/cargo" ]]; then
+    "$HOME/.cargo/bin/cargo" fetch --locked --manifest-path "$rust_crate/Cargo.toml" --target aarch64-linux-android
+  fi
 }
 
 step "Install JDK 21" install_jdk
 step "Install Android SDK" install_android_sdk
-step "Install josh-filter" .agents/bin/install-josh
 step "Install the Crack native toolchain" env ANDROID_HOME="$android_home" .agents/bin/install-crack-toolchain
 step "Persist shell environment" persist_environment
 step "Write orb agent notes" write_agent_notes
 step "Install Changie" install_changie
-step "Warm Gradle cache and build" warm_gradle
+step "Warm Gradle, npm, and Cargo caches" warm_gradle

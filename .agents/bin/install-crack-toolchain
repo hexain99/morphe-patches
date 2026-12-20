@@ -24,9 +24,22 @@ fi
 
 export PATH="$HOME/.cargo/bin:$PATH"
 if ! command -v rustup >/dev/null; then
-  curl -fsSL --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none >/dev/null
+  curl -fsSL --compressed --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none >/dev/null
 fi
-rustup toolchain install "$rust_version" --profile minimal --target "${rust_targets[@]}" >/dev/null
-rustup default "$rust_version" >/dev/null
+if ! rustup toolchain list 2>/dev/null | grep -q "^${rust_version}-"; then
+  rustup toolchain install "$rust_version" --profile minimal --target "${rust_targets[@]}" >/dev/null
+else
+  installed_targets="$(rustup target list --installed --toolchain "$rust_version" 2>/dev/null || true)"
+  missing_targets=()
+  for target in "${rust_targets[@]}"; do
+    grep -qx "$target" <<<"$installed_targets" || missing_targets+=("$target")
+  done
+  if ((${#missing_targets[@]})); then
+    rustup target add --toolchain "$rust_version" "${missing_targets[@]}" >/dev/null
+  fi
+fi
+if ! rustup show active-toolchain 2>/dev/null | grep -q "^${rust_version}-"; then
+  rustup default "$rust_version" >/dev/null
+fi
 
 echo "NDK $ndk_version, CMake $cmake_version, Rust $rust_version (${rust_targets[*]})"
