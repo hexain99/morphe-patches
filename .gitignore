@@ -139,3 +139,6 @@ local.properties
 ### Crack patches
 # CMake output of the Inject extension's native build
 .cxx/
+# Cargo output and the Tract crates patch-tract writes, a symlink when CARGO_TARGET_DIR is set
+extensions/inject/src/main/rust/embed/target/
+extensions/inject/src/main/rust/embed/patched
