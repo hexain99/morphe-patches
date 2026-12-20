@@ -135,3 +135,7 @@ local.properties
 
 # Amp orb portal registrations
 .amp/portals/*
+
+### Crack patches
+# CMake output of the Inject extension's native build
+.cxx/

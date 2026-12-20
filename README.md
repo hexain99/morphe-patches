@@ -1,7 +1,7 @@
 # 🧩 hexain99 Patches
 
 Morphe patches for NewX (X Lite, the Compose rewrite of X), designed to be applied alongside
-[Piko](https://github.com/crimera/piko)'s NewX patches.
+[Piko](https://github.com/crimera/piko)'s NewX patches, and for Crack (`com.wrtn.character`).
 
 ## ❓ About
 

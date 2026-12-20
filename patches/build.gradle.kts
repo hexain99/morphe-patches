@@ -15,7 +15,7 @@ group = "app.hexain99"
 patches {
     about {
         name = "hexain99 Patches"
-        description = "Patches for NewX (X Lite, the Compose rewrite of X), designed to be applied alongside Piko"
+        description = "Patches by hexain99 for use with Morphe"
         source = "git@github.com:hexain99/morphe-patches.git"
         author = "hexain99"
         contact = "na"
@@ -42,6 +42,13 @@ animalsniffer {
     sourceSets = emptyList()
 }
 
+// Builds the Crack plugins into resources of the patches file.
+if (rootProject.file("crack/plugins/build.mjs").exists()) {
+    apply(from = "crack-plugins.gradle.kts")
+}
+// Packs the records of Crack's last-known-good bundles into the patches file.
+apply(from = "crack-hot-updates.gradle.kts")
+
 tasks {
     val patchesFile = jar.flatMap { it.archiveFile }
 
@@ -52,6 +59,9 @@ tasks {
 
         classpath = sourceSets["main"].runtimeClasspath + patchListGeneratorClasspath
         mainClass.set("util.PatchListGeneratorKt")
+        argumentProviders.add(CommandLineArgumentProvider {
+            listOf(patchesFile.get().asFile.absolutePath)
+        })
     }
 
     // Runs D8 on every class in the patches file (the patches and all bundled dependencies)
