@@ -14,7 +14,7 @@ import app.morphe.patcher.patch.patch
 @Suppress("unused")
 val myContentTabPatch = patch(
     name = "My works tab instead of Kuji",
-    description = "Removes the 쿠지 tab from the bottom bar and adds a 내 작품 tab in its place.",
+    description = "Replaces the 쿠지 bottom tab with 내 작품.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)

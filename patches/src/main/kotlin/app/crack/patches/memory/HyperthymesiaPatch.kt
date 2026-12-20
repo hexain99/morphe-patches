@@ -21,11 +21,8 @@ import app.morphe.patcher.patch.stringOption
 @Suppress("unused")
 val hyperthymesiaPatch = patch(
     name = "Hyperthymesia",
-    description = "Adds a memory plugin that a story chat can choose in place of the lore injector, from the " +
-        "chat's settings, or that every story chat uses when Lore injector is not applied. A chat can opt in, " +
-        "keep rules, preview and send them as reminders, and let a model of an AI " +
-        "connection learn from its completed turns in the background; each of these is off until the chat turns it on.",
-    default = false,
+    description = "Adds a memory plugin with rules, reminders, and background AI learning. Opt-in per chat.",
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)
 
@@ -33,9 +30,9 @@ val hyperthymesiaPatch = patch(
 
     val encoderPacksUrl by stringOption(
         key = "encoderPacksUrl",
+        default = "https://assets.hyperthymesia.cc/models",
         title = "Encoder packs URL",
-        description = "HTTPS URL of the directory the plugin downloads its on-device encoder models from, as " +
-            "<URL>/<pack>/<file>, when the player asks for one in the chat's settings. Leave empty to offer no download.",
+        description = "Base HTTPS URL for downloading on-device encoder models. Leave empty to disable downloads.",
         validator = { it.isNullOrEmpty() || it.startsWith("https://") },
     )
 

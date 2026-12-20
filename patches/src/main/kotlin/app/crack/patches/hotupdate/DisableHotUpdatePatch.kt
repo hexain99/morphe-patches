@@ -42,9 +42,7 @@ private val Instruction.calledMethod
 @Suppress("unused")
 val disableHotUpdatePatch = patch(
     name = "Disable hot updates",
-    description = "Stops Crack from downloading JavaScript updates over the air and runs the bundle in the " +
-        "APK, so an update the patches were not checked against never runs. With Pin last-known-good " +
-        "bundle, Crack runs that one bundle instead.",
+    description = "Blocks over-the-air JS updates and runs the APK bundle (or the pinned one).",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)

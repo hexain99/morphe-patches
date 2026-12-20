@@ -15,7 +15,7 @@ import app.morphe.patcher.patch.stringOption
 @Suppress("unused")
 val crackerShopWebPatch = patch(
     name = "Redirect Cracker shop to web",
-    description = "Disables the in-app Cracker shop and purchase sheet, and opens the web shop in the browser instead.",
+    description = "Replaces the in-app Cracker shop with the web shop in the browser.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)

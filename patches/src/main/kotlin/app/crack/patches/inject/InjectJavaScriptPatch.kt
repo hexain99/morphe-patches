@@ -15,10 +15,7 @@ private const val ASSET_BUNDLE = "assets/crack-inject/bundle.js"
 @Suppress("unused")
 val injectJavaScriptPatch = patch(
     name = "Inject JavaScript",
-    description = "Runs a bundle of your own, such as a Palace plugin that is not part of these patches, " +
-        "in Crack's React Native runtime before Crack's bundle: the bundle downloaded from the bundle URL, " +
-        "or else the embedded bundle file. Scripts are written against the Palace runtime, globalThis.palace, " +
-        "which finds and hooks Crack's modules and calls Java. Not needed for this file's own features.",
+    description = "Runs a custom JS or Hermes bundle from a URL or file before Crack's bundle.",
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)
@@ -29,17 +26,14 @@ val injectJavaScriptPatch = patch(
     val bundleUrl by stringOption(
         key = "bundleUrl",
         title = "Bundle URL",
-        description = "URL of a JavaScript or Hermes bytecode bundle to download at every launch and run " +
-            "before Crack's bundle, instead of the embedded bundle file when the download succeeds.",
+        description = "Bundle URL to fetch and run on launch, overriding the embedded file.",
         validator = { it.isNullOrEmpty() || it.startsWith("https://") || it.startsWith("http://") },
     )
 
     val bundleFile by stringOption(
         key = "bundleFile",
         title = "Embedded bundle file",
-        description = "Path, on the device or computer doing the patching, of a JavaScript or Hermes " +
-            "bytecode file to embed in the app. It runs when no downloaded bundle exists. " +
-            "Set this, the bundle URL, or both.",
+        description = "Local JS or Hermes bundle file to embed as a fallback.",
     )
 
     execute {

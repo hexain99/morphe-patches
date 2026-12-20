@@ -15,8 +15,7 @@ import app.morphe.patcher.patch.patch
 @Suppress("unused")
 val hideAdultRecentsPatch = patch(
     name = "Hide adult story chats in Recents",
-    description = "Adds \"성인 스토리 최근 앱 화면 가리기\" to 채팅방 설정 → 전체 설정. When it is on, the app shows " +
-        "blank in the Recents list while an adult story chat is open, and screenshots still work.",
+    description = "Adds \"성인 스토리 최근 앱 화면 가리기\" to blank adult story chats in Recents; screenshots still work.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)

@@ -111,8 +111,7 @@ private fun MutableMethod.reportCrackPackageName(): Int {
 @Suppress("unused")
 val spoofPackageNamePatch = patch(
     name = "Spoof package name",
-    description = "Reports Crack's own package name, com.wrtn.character, to servers even when the app " +
-        "is installed under another package name, such as a build with Clone app.",
+    description = "Reports com.wrtn.character to servers even when installed under another package name.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)

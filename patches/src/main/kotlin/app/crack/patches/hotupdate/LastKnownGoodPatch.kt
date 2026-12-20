@@ -53,9 +53,7 @@ private fun hermesBytecodeVersion(header: ByteArray): Long =
 @Suppress("unused")
 val lastKnownGoodPatch = patch(
     name = "Pin last-known-good bundle",
-    description = "Keeps Crack on the last-known-good hot update bundle of its version, the newest JavaScript " +
-        "the patches were checked against. Whenever Crack runs any other bundle, it downloads that bundle " +
-        "from Wrtn's server and restarts into it.",
+    description = "Pins Crack to the latest verified hot update bundle for its version.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)
@@ -67,9 +65,7 @@ val lastKnownGoodPatch = patch(
     val lastKnownGood by stringOption(
         key = "lastKnownGood",
         title = "Last-known-good bundle",
-        description = "Path of an lkg.json or of its directory, such as crack/hot-updates in the patches " +
-            "repository. It must be for the APK's version. Leave empty to use the one this patches file " +
-            "carries when it is for the APK's version; otherwise Crack runs the bundle in the APK.",
+        description = "Path to lkg.json or its directory. Leave empty to use the bundled record or fall back to the APK.",
     )
 
     execute {
