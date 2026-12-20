@@ -3,10 +3,12 @@
 Patches for use with [Morphe](https://github.com/MorpheApp/morphe-documentation), targeting
 **Crack** (`com.wrtn.character`) and **NewX** (`com.twitter.android`).
 
-> **Current status:** The latest published release is **[v1.2.3](https://github.com/hexain99/morphe-patches/releases/tag/v1.2.3)**,
-> which contains only the 3 NewX patches. The **Crack** patches (17 selectable patches plus 3
-> automatic base patches) are on `main` and waiting for their first public release in
-> `.changes/unreleased`. Future releases use CalVer (`YYYY.MM.MICRO` in UTC).
+> **Current status:** The latest published release is **[v2026.12.0](https://github.com/hexain99/morphe-patches/releases/tag/v2026.12.0)**,
+> the first CalVer (`YYYY.MM.MICRO` in UTC) release and the first public release containing the
+> **Crack** patches (17 selectable patches plus 3 automatic base patches) alongside the 3 **NewX**
+> patches. Pending updates in `.changes/unreleased` on `main` enable `Hyperthymesia` by default,
+> default its encoder packs URL to `https://assets.hyperthymesia.cc/models`, and shorten Crack patch
+> descriptions.
 
 ## ❓ About
 
@@ -50,9 +52,12 @@ Add this repository as a patch source in Morphe Manager, or use the URL
 
 #### Crack
 
-Until the first release containing Crack patches is published, build the `.mpp` file locally (see
-**Building locally** below) and patch a Crack APKM with Morphe CLI or
-[Morphe Desktop](https://github.com/MorpheApp/morphe-desktop). No Piko bundle is required:
+1. Add this repository as a patch source in Morphe Manager (no Piko bundle is required).
+2. Patch the original Crack APKM (`2.2.12`, or another version experimentally).
+
+With Morphe CLI or [Morphe Desktop](https://github.com/MorpheApp/morphe-desktop), use the `.mpp`
+file from the [latest release](https://github.com/hexain99/morphe-patches/releases/latest) (or build
+one locally; see **Building locally** below):
 
 ```sh
 java -jar morphe-cli.jar patch -p hexain99.mpp Crack.apkm
@@ -130,35 +135,20 @@ java -jar morphe-cli.jar patch -p piko.mpp -e "NewX: Hide new posts pill" -p hex
 
 <!-- PATCHES_END -->
 
-The block above is generated from `patches-list.json` when a release runs, so it reflects the latest
-published release (`v1.2.3`). The Crack patches below are on `main` and will move into the generated
-list when the next release ships.
+The block above is generated from `patches-list.json` when a release runs, so it reflects
+**[v2026.12.0](https://github.com/hexain99/morphe-patches/releases/tag/v2026.12.0)**. Pending
+changes on `main` shorten Crack patch descriptions and change `Hyperthymesia` to default on with
+`encoderPacksUrl` set to `https://assets.hyperthymesia.cc/models`; they will enter the generated
+table on the next release. The generated table also omits patch defaults, categories, and Crack's
+experimental target for other versions:
 
-### Crack (unreleased on `main`)
-
-**Package name:** `com.wrtn.character`
-
-**🎯 Supported versions:** `2.2.12` (plus 🧪 experimental support for other versions)
-
-| 💊&nbsp;Patch | Default | 📜&nbsp;Description | ⚙️&nbsp;Options |
-|---------------|:-------:|---------------------|----------------|
-| Disable hot updates | On | Stops Crack from downloading JavaScript updates over the air and runs the APK bundle (or the pinned bundle with `Pin last-known-good bundle`). Category: `Hot updates`. | |
-| Extract chat text | On | Adds `대화 텍스트 추출` to a story chat's settings to save turns, messages, or the whole chat as `.txt` files in `Download`. | |
-| Extract native libraries | Off | Sets `android:extractNativeLibs="true"` so x86_64 emulators that translate arm64 can load Crack's native libraries. Not needed on phones. | |
-| Fill cut-off footers | Off | Uses a decision model and text model from `AI 연결 설정` to complete a story reply's footer when cut off by the length limit. Off in each chat until enabled. | |
-| Hide adult story chats in Recents | On | Adds `성인 스토리 최근 앱 화면 가리기` to 채팅방 설정 → 전체 설정 to blank open adult story chats in Recents while keeping screenshots working. | |
-| Hyperthymesia | Off | Per-chat memory plugin (usable in place of Lore injector) with rules, reminders, background learning, semantic search, changelog, continuity checks, and encrypted backup. | • Encoder packs URL |
-| Inject JavaScript | Off | Runs a custom JavaScript or Hermes bytecode bundle on the Palace runtime (`globalThis.palace`) before Crack's bundle. | • Bundle URL<br>• Embedded bundle file |
-| Install plugins from URLs | On | Adds `플러그인 관리` to Settings to install Palace plugins from a manifest URL with SHA-256 verification and automatic updates on launch. | |
-| Lore injector | On | Device-local lorebook injected into chat messages, with extraction, response refiner, backups, and cloud-save sync with 에리의 크랙 로어 인젝터. | |
-| My works tab instead of Kuji | On | Replaces the `쿠지` tab in the bottom bar with a `내 작품` tab. | |
-| No seasonal app icons | On | Keeps Crack's usual launcher icon instead of seasonal icons (such as Christmas or Halloween) and restores it if already switched. | |
-| Number chat turns | On | Shows the turn number (`N턴`) below each story reply in story chats. | |
-| Pin last-known-good bundle | On | Keeps Crack on the pinned hot update bundle (`crack/hot-updates/lkg.json` by default) and restarts into it if another bundle runs. Category: `Hot updates`. | • Last-known-good bundle |
-| Redirect Cracker shop to web | On | Disables the in-app Cracker shop and purchase sheet, opening the web shop in the browser instead. | • Shop URL |
-| Show developer tools | Off | Adds Crack's internal `개발자 도구` row to Settings, including Storybook and its example screens. | |
-| Spoof package name | On | Reports `com.wrtn.character` to servers (WebView bridge, Salut, Airbridge, Channel Talk, Firebase Installations) even when installed under another package name. | |
-| User note AI | On | Adds a folding section under the user note to compress and review notes with a configured AI connection. | |
+- Crack supports `2.2.12` and experimentally supports other versions. On `main`, four selectable
+  patches are off by default (`Extract native libraries`, `Fill cut-off footers`,
+  `Inject JavaScript`, and `Show developer tools`), and the other 13 are on by default
+  (`Hyperthymesia` was off in `v2026.12.0`). `Disable hot updates` and `Pin last-known-good bundle`
+  are in the `Hot updates` category.
+- NewX enables `NewX: Fix composer account switcher` by default, while `NewX: Custom account order`
+  and `NewX: Example patch` are off by default.
 
 ### 🛠️ Building locally
 
