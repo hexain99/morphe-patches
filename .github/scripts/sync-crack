@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Brings the Crack patches from the repository they are developed in into the current branch (main),
+# Brings the Crack patches from the repository they are developed in into the current branch,
 # as one commit for everything the source gained since the last sync.
 #
 # Josh rewrites that repository's history with the filter in .github/crack.josh: it keeps only

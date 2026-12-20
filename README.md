@@ -70,12 +70,13 @@ Crack patches, installs the plugins' own packages from `crack/plugins/package-lo
 
 ### 🔄 Crack patches
 
-The Crack patches are developed in another repository and brought into `main` once a day by the
+The Crack patches are developed in another repository and brought into this repository once a day by the
 `Sync Crack patches` workflow. It runs `.github/scripts/sync-crack`, which rewrites that repository's
 history with [Josh](https://github.com/josh-project/josh) using the filter in `.github/crack.josh`
 and commits what the result gained since the last sync as one commit. `.github/crack.HEAD` records
 the upstream commit that sync brought. The workflow then checks that the patches file builds, and
-pushes `main`. The synced patches ship with the next release, which someone starts by running the
+opens a pull request to `main` from `sync/crack`, or adds the commit to the one already open. Once
+it is merged, the synced patches ship with the next release, which someone starts by running the
 Release workflow. For the release notes, `.github/scripts/crack-change-fragments` has a model write
 change fragments from the upstream commits' messages. The workflow reads the repository's URL from
 the `CRACK_SOURCE_URL` secret and the model's OpenRouter key from `OPENROUTER_API_KEY`.

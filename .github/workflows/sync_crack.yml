@@ -1,7 +1,8 @@
 name: Sync Crack patches
 
-# Brings what the Crack patches gained upstream into main as one commit, once a day.
-# A run started by hand on another branch still works on main.
+# Brings what the Crack patches gained upstream as one commit a day, through a pull request to main.
+# While that pull request is open, each run adds its commits to it. A run started by hand on another
+# branch still works on main.
 
 on:
   schedule:
@@ -11,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: sync-crack
@@ -19,6 +21,8 @@ env:
   # Keep in sync with CHANGIE_VERSION in .github/workflows/release.yml.
   CHANGIE_VERSION: 1.27.0
   CHANGIE_SHA256: c913a4147606a1a4e692ae232b99af5b8c539416f5110d7e94cff431d0b3d685
+  # The branch of the pull request the syncs go to.
+  SYNC_BRANCH: sync/crack
 
 jobs:
   sync:
@@ -30,6 +34,21 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+
+      # An open pull request already holds earlier syncs, so this one builds on it. Otherwise the
+      # branch starts again from main, and any branch of a closed pull request is replaced.
+      - name: Pick the branch to sync on
+        id: branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pr=$(gh pr list --head "$SYNC_BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$pr" ]; then
+            git checkout -B "$SYNC_BRANCH" "origin/$SYNC_BRANCH"
+          else
+            git checkout -B "$SYNC_BRANCH"
+          fi
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
 
       - name: Cache josh-filter
         uses: actions/cache@v6
@@ -73,7 +92,7 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       # The release notes come from change fragments, so a model writes them from the upstream commits' messages.
-      # A sync without its fragments stays off main: the run fails, and the next run tries again.
+      # A sync without its fragments is not pushed: the run fails, and the next run tries again.
       - name: Write change fragments
         if: steps.merge.outputs.merged == 'true'
         env:
@@ -108,13 +127,24 @@ jobs:
         if: steps.merge.outputs.merged == 'true'
         run: npm ci
 
-      # A sync that does not build stays off main. The run fails, and the next run tries again.
+      # A sync that does not build is not pushed. The run fails, and the next run tries again.
       - name: Verify project compiles
         if: steps.merge.outputs.merged == 'true'
         run: ./gradlew :patches:buildAndroid --no-daemon
 
-      # Nothing is released here: the fragments wait on main until someone runs the Release workflow.
-      # If main moved during this run the push is refused, and the next run syncs again.
-      - name: Push
+      # A pull request opened with this workflow's token starts no workflows, so it shows no checks;
+      # the build above is its check. Nothing is released: once merged, the fragments wait on main
+      # until someone runs the Release workflow.
+      - name: Push and open the pull request
         if: steps.merge.outputs.merged == 'true'
-        run: git push origin HEAD:main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git push --force-with-lease origin "HEAD:refs/heads/$SYNC_BRANCH"
+          if [ -z "${{ steps.branch.outputs.pr }}" ]; then
+            gh pr create --base main --head "$SYNC_BRANCH" \
+              --title "chore(Crack): Sync patch changes from upstream" \
+              --body "Brings what the Crack patches gained upstream. Each sync commit lists the upstream commits it brings, and later syncs add commits here until this is merged.
+
+          A model wrote the change fragments in .changes/unreleased from the upstream commit messages, without reading the code. Check them before merging: edit or delete any on this branch."
+          fi
