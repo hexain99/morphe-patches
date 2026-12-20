@@ -86,6 +86,12 @@ export interface App {
    * earlier checkpoint takes them back with what was learned after it.
    */
   amend(chatId: string, changes: readonly Amendment[], cause: PlayerCause): Promise<void>;
+  /**
+   * Forgets everything the room learned and the player changed, keeping the collections it uses and
+   * every switch. Other rooms, forks too, keep what they share with it. The room then learns its chat
+   * from the start if it learns.
+   */
+  reset(chatId: string): Promise<void>;
   /** The newest `limit` steps of the room's change history, from its chain. */
   changelog(chatId: string, limit: number): Promise<Changelog>;
   /**
@@ -309,6 +315,21 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
     }
   }
 
+  async function reset(chatId: string): Promise<void> {
+    await ready;
+    learner.close(chatId);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await graph.reset(chatId, await graph.room(chatId));
+        break;
+      } catch (error) {
+        if (!isStaleHead(error) || attempt >= PIN_ATTEMPTS) throw error;
+      }
+    }
+    sessions.changed();
+    if (learning.of(chatId)) void learner.wake(chatId);
+  }
+
   function binaryOf(): FileBinary {
     if (!platform.files) throw new Error('No files in this app');
     return platform.files.binary;
@@ -339,6 +360,7 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
     view,
     cited: (revisions) => facts.cited(revisions),
     amend,
+    reset,
     async changelog(chatId, limit) {
       await ready;
       return readChangelog({ graph, attached: (revisions) => facts.attached(revisions) }, chatId, limit);

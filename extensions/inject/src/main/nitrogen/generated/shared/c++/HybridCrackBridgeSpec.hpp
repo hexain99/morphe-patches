@@ -102,6 +102,8 @@ namespace margelo::nitro::palace {
       virtual std::shared_ptr<Promise<void>> setBackgroundProgress(const std::string& id, const std::string& text, double done, double total) = 0;
       virtual std::shared_ptr<Promise<void>> setBackgroundLink(const std::string& id, const std::string& link) = 0;
       virtual std::shared_ptr<Promise<void>> releaseBackground(const std::string& id) = 0;
+      virtual bool ignoresBatteryOptimizations() = 0;
+      virtual void requestIgnoreBatteryOptimizations() = 0;
       virtual std::shared_ptr<Promise<bool>> embedAvailable() = 0;
       virtual std::shared_ptr<Promise<std::unordered_map<std::string, double>>> embedFiles(const std::string& pack) = 0;
       virtual std::shared_ptr<Promise<void>> embedDownload(const std::string& url, const std::string& pack, const std::string& file, const std::string& sha256) = 0;

@@ -47,6 +47,8 @@ namespace margelo::nitro::palace {
       prototype.registerHybridMethod("setBackgroundProgress", &HybridCrackBridgeSpec::setBackgroundProgress);
       prototype.registerHybridMethod("setBackgroundLink", &HybridCrackBridgeSpec::setBackgroundLink);
       prototype.registerHybridMethod("releaseBackground", &HybridCrackBridgeSpec::releaseBackground);
+      prototype.registerHybridMethod("ignoresBatteryOptimizations", &HybridCrackBridgeSpec::ignoresBatteryOptimizations);
+      prototype.registerHybridMethod("requestIgnoreBatteryOptimizations", &HybridCrackBridgeSpec::requestIgnoreBatteryOptimizations);
       prototype.registerHybridMethod("embedAvailable", &HybridCrackBridgeSpec::embedAvailable);
       prototype.registerHybridMethod("embedFiles", &HybridCrackBridgeSpec::embedFiles);
       prototype.registerHybridMethod("embedDownload", &HybridCrackBridgeSpec::embedDownload);

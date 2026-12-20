@@ -70,6 +70,9 @@ const BACKUP_TITLE = '기억 내보내기·가져오기';
 const BACKUP_NOTE =
   '모든 채팅의 기억과 변경 기록, 규칙 모음을 한 파일로 Download 폴더에 저장하고, 그 파일을 이 기기나 다른 기기에서 가져옵니다. 가져오면 파일에 있는 채팅과 규칙 모음은 파일의 내용으로 바뀌고, 파일에 없는 것은 그대로입니다. 채팅마다 켠 설정과 AI 연결은 파일에 들어가지 않습니다.';
 const PASSWORD_NOTE = '넣으면 내보낼 때 파일을 age 형식으로 암호화하고, 암호화된 파일을 가져올 때 이 비밀번호로 풉니다. 잊으면 파일을 열 수 없습니다. 암호화와 풀기에 1분 정도 걸릴 수 있습니다.';
+const RESET_TITLE = '이 채팅의 기억 초기화';
+const RESET_NOTE =
+  '이 채팅이 배운 기억과 직접 고친 기억, 변경 기록을 모두 지웁니다. 되돌릴 수 없습니다. 채팅 설정과 사용 중인 규칙 모음, 분기한 채팅을 포함한 다른 채팅의 기억은 그대로입니다. AI 학습이 켜져 있으면 대화를 처음부터 다시 배웁니다.';
 const STALE_NOTE = '다른 화면에서 먼저 바뀌었습니다. 화면을 다시 열어 주세요.';
 
 /** A hook: what `load` resolves to, read when the component mounts and again on `reload`. Null until then. */
@@ -445,7 +448,7 @@ interface RoomState {
 
 function Room(props: RoomParams) {
   const { app, chatId } = props;
-  const { Switch } = crack();
+  const { Pressable, Switch, Typo } = crack();
   const owned = useOwned(app, chatId);
   const { choice, status } = useLearning(app, chatId);
   useCredentials(app);
@@ -474,6 +477,10 @@ function Room(props: RoomParams) {
   const semantic = useSemantic(app);
   const found = semantic?.packs.find((each) => each.installed && each.pack.id === semantic.chosen.get(chatId));
   const indexing = semantic?.indexing.get(chatId);
+  const reset = async () => {
+    const pressed = await crack().showDialog({ title: RESET_TITLE, description: RESET_NOTE, primaryLabel: '초기화', secondaryLabel: '취소', backdropDismiss: false });
+    if (pressed === 'primary') act(() => app.reset(chatId), reload);
+  };
   const learning = !choice ? '꺼짐' : status.state === 'working' ? '배우는 중' : status.state === 'idle' ? `${choice.auto ? '' : '수동 · '}끝난 턴 ${status.waiting}개 대기 중` : status.note;
   return (
     <Fragment>
@@ -529,6 +536,24 @@ function Room(props: RoomParams) {
         />
         <LinkRow label={COLLECTIONS_TITLE} desc={state ? `사용 중 ${state.pinned}개` : undefined} onPress={() => collectionsScreen.open({ app, chatId })} />
         <LinkRow label={SEMANTIC_TITLE} desc={found ? `${found.pack.title}${indexing ? ` · 준비 중 ${indexing.done}/${indexing.total}` : found.error ? ' · 오류' : ''}` : '꺼짐'} onPress={() => semanticScreen.open({ app, chatId })} />
+        <Pressable
+          height={36}
+          rounded={6}
+          ph={16}
+          bg="brandForeground"
+          border
+          borderColor="destructive"
+          items="center"
+          justify="center"
+          pressedEffect
+          accessibilityRole="button"
+          accessibilityLabel={RESET_TITLE}
+          onPress={() => void reset()}
+        >
+          <Typo size="sm" weight="medium" fontColor="destructive" leading="none">
+            {RESET_TITLE}
+          </Typo>
+        </Pressable>
       </Section>
       <Section title="AI 학습">
         <LinkRow label={LEARN_LABEL} desc={learning} onPress={() => learningScreen.open({ app, chatId })} />
@@ -977,6 +1002,7 @@ const CAUSES: Record<LogItem['cause'], string> = {
   pin: COLLECTIONS_TITLE,
   rewind: '대화 되감기',
   forget: '지운 메시지 반영',
+  reset: '기억 초기화',
 };
 const CHANGES: Record<EntryChange['change'], string> = { added: '추가', changed: '바뀜', removed: '빠짐' };
 /** How many steps the history shows at first, and how many more each press adds. */
@@ -1004,6 +1030,7 @@ function headlineOf(item: LogItem): string {
 
 /** How many entries a step added, changed, and removed. */
 function countsOf(item: LogItem): string {
+  if (item.cause === 'reset') return '이전 기억을 모두 지움';
   const counts = (['added', 'changed', 'removed'] as const).flatMap((change) => {
     const count = item.changes.filter((each) => each.change === change).length;
     return count ? [`${CHANGES[change]} ${count}`] : [];

@@ -6,6 +6,7 @@ import type { SendHookDeps } from './hook/send.ts';
 import { createChatState, type ChatState } from './lore/chat-state.ts';
 import { type Claim, createCleanup, type Cleanup } from './lore/cleanup.ts';
 import { type Consolidator, createConsolidator } from './lore/consolidate.ts';
+import { createConverter, type Converter } from './lore/convert.ts';
 import { createExtractor, type Extractor } from './lore/extract.ts';
 import { createChatHistory, type ChatHistory } from './lore/history.ts';
 import { createInjector, historyCount } from './lore/inject.ts';
@@ -27,7 +28,7 @@ export interface Platform {
   /** The plugin's database, where the store keeps everything. */
   db: PalaceDatabase;
   binary: Binary;
-  /** The embeddings and the cloud save. Model calls go through `ai`. */
+  /** The embeddings, the cloud save, and the pages URL conversion reads. Model calls go through `ai`. */
   fetch: typeof fetch;
   /** The model providers' credentials, which all plugins share, and the requester. */
   ai: Ai;
@@ -79,6 +80,7 @@ export interface App {
   cleanup: Cleanup;
   extractor: Extractor;
   consolidator: Consolidator;
+  converter: Converter;
   refiner: Refiner;
   cloud: CloudSave;
   /** What the send hook calls. */
@@ -159,6 +161,7 @@ export function createApp(platform: Platform): App {
 
   let stopped = false;
   const extractor = createExtractor({ store, state, chat, generate, credentials: ai.credentials, embeddings, warn, status: setStatus('extract'), keepRunning: platform.keepRunning, owns });
+  const converter = createConverter({ store, state, generate, credentials: ai.credentials, embeddings, fetch: platform.fetch, keepRunning: platform.keepRunning });
   const injector = createInjector({
     store,
     state,
@@ -214,6 +217,7 @@ export function createApp(platform: Platform): App {
     cleanup,
     extractor,
     consolidator: createConsolidator({ store, state, generate, credentials: ai.credentials, embeddings }),
+    converter,
     refiner,
     cloud: createCloudSave(store, platform.binary, platform.fetch),
     hook: {
@@ -274,6 +278,7 @@ export function createApp(platform: Platform): App {
       unwatchAppState?.();
       unwatchRooms?.();
       extractor.stop();
+      converter.stop();
       refiner.stop();
       cleanup.stop();
       await ready;

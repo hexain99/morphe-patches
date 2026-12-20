@@ -238,6 +238,14 @@ public final class Bridge {
         BackgroundService.release(id);
     }
 
+    static boolean ignoresBatteryOptimizations() {
+        return BackgroundService.ignoresBatteryOptimizations();
+    }
+
+    static void requestIgnoreBatteryOptimizations() {
+        BackgroundService.requestIgnoreBatteryOptimizations();
+    }
+
     static boolean embedAvailable() {
         return EmbedMethods.available();
     }

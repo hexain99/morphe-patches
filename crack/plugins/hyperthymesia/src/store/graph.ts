@@ -4,6 +4,7 @@
 // when it is still the one the writer read. What no room reads any more is deleted (sweep.ts).
 import { and, eq } from 'drizzle-orm/sql';
 import { type Audience, checkpoint, type CheckpointCause, collection, extractionWork, node, pin, revision, room } from '../schema.ts';
+import { chainHash } from '../learn/history.ts';
 import type { Orm } from '../../../lib/database.ts';
 
 export interface Collection {
@@ -123,6 +124,14 @@ export interface Graph {
    * head (`isStaleHead`).
    */
   rebase(chatId: string, from: RoomHead | null, onto: number | null, rewind?: boolean): Promise<RoomHead>;
+  /**
+   * Starts the room's chain again from nothing, as a root that holds the releases the room used and
+   * counts as learned through no message, so the room learns its chat from the start and never
+   * takes up a checkpoint another chat learned. `from` is the head the caller read, null for a room
+   * without one. Like `rebase`, it copies and deletes nothing and moves no other room's head.
+   * Rejects with a stale head (`isStaleHead`).
+   */
+  reset(chatId: string, from: RoomHead | null): Promise<RoomHead>;
   /** The rows the room's chain and its pinned releases select. Only store/view.ts reads them. */
   candidates(chatId: string): Promise<Candidate[]>;
   /** The rows the chain that ends at the checkpoint selects, as `candidates` would for a room whose head it is. */
@@ -327,6 +336,25 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
           ? await tx
               .update(room)
               .set({ head, historyRev: next.historyRev })
+              .where(and(eq(room.chatId, chatId), eq(room.head, from.head), eq(room.historyRev, from.historyRev)))
+              .returning({ head: room.head })
+          : await tx.insert(room).values(next).onConflictDoNothing().returning({ head: room.head });
+        if (!moved.length) throw staleHead(`Room ${chatId} has moved on from checkpoint ${from ? from.head : 'none'}`);
+        await tx.update(extractionWork).set({ ticket: null, batchKey: null }).where(eq(extractionWork.chatId, chatId));
+        return next;
+      });
+    },
+
+    async reset(chatId, from) {
+      const kept = from ? await db.query(PINS_AT, [from.head]) : [];
+      return orm.transaction(async (tx) => {
+        const [added] = await tx.insert(checkpoint).values({ parentId: null, collectionId: null, throughPos: 0, inputHash: chainHash('', []), createdAt: Date.now(), cause: 'reset' }).returning({ id: checkpoint.id });
+        if (kept.length) await tx.insert(pin).values(kept.map((row) => ({ checkpointId: added.id, collectionId: text(row.collection_id), release: number(row.release) })));
+        const next = { chatId, head: added.id, historyRev: newId() };
+        const moved = from
+          ? await tx
+              .update(room)
+              .set({ head: next.head, historyRev: next.historyRev })
               .where(and(eq(room.chatId, chatId), eq(room.head, from.head), eq(room.historyRev, from.historyRev)))
               .returning({ head: room.head })
           : await tx.insert(room).values(next).onConflictDoNothing().returning({ head: room.head });

@@ -9,6 +9,7 @@ import { isRecord } from './util.ts';
 export type Color =
   | 'background'
   | 'border'
+  | 'brandForeground'
   | 'brandStroke'
   | 'card'
   | 'destructive'
@@ -231,6 +232,8 @@ interface DialogOptions {
   /** A button shows only when it has a label. */
   primaryLabel?: string;
   secondaryLabel?: string;
+  /** Whether tapping outside the dialog dismisses it. Default true. */
+  backdropDismiss?: boolean;
 }
 
 interface DesignSystem {

@@ -329,6 +329,9 @@ const OPTIONAL_SETTINGS = {
   batchExtTurnsPerBatch: 'number',
   batchExtOverlap: 'number',
   batchExtMaxAttempts: 'number',
+  // Text and URL conversion's prompt and schema, as the userscript's prompt editor saves them.
+  importPrompt: 'string',
+  importSchema: 'string',
 } as const;
 
 interface Kinds {

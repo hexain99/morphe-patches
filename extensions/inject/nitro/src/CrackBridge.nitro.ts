@@ -102,6 +102,10 @@ export interface CrackBridge extends HybridObject<{ android: 'c++' }> {
   /** The page a tap on the task's notification opens. */
   setBackgroundLink(id: string, link: string): Promise<void>;
   releaseBackground(id: string): Promise<void>;
+  /** Whether Android exempts the app from battery optimization, which can stop a task held running. */
+  ignoresBatteryOptimizations(): boolean;
+  /** Opens Android's dialog that exempts the app from battery optimization, or else the list of exempt apps. */
+  requestIgnoreBatteryOptimizations(): void;
 
   // Text encoders that run on the device. A pack is a directory of an encoder's files, and one pack
   // is loaded at a time. Pack and file names are letters, digits, dots, dashes, and underscores.

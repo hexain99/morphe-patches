@@ -17,12 +17,13 @@ private const val CALL_INVOKER_HOLDER_CLASS = "Lcom/facebook/react/turbomodule/c
 /**
  * Declares the extension's `BackgroundService`, which keeps the app running while a plugin's task
  * does (`holdBackground`). Crack already asks for `FOREGROUND_SERVICE` and `WAKE_LOCK`;
- * Android 14 and later also want the permission of the service's type.
+ * Android 14 and later also want the permission of the service's type. Android's dialog that exempts
+ * the app from battery optimization (`requestIgnoreBatteryOptimizations`) wants its own permission.
  */
 private fun declareBackgroundService() = document("AndroidManifest.xml").use { document ->
     val manifest = document.documentElement
     val application = document.getElementsByTagName("application").item(0) as Element
-    listOf("FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC", "WAKE_LOCK").forEach { name ->
+    listOf("FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC", "WAKE_LOCK", "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS").forEach { name ->
         val permission = "android.permission.$name"
         val permissions = document.getElementsByTagName("uses-permission")
         if ((0 until permissions.length).any { (permissions.item(it) as Element).getAttribute("android:name") == permission }) return@forEach

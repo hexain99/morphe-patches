@@ -6,7 +6,7 @@ import type { Entry, RoomView } from '../store/view.ts';
 import { type Recalled, sameClaim, statement, type Why } from './recall.ts';
 
 /** The most a message's reminder text may take, in Unicode code points, excluding the block's framing. */
-export const ADDITION_BUDGET = 350;
+export const ADDITION_BUDGET = 700;
 /** The longest message Crack's server takes, in code points. */
 export const MESSAGE_LIMIT = 2000;
 

@@ -9,13 +9,14 @@ import { thinkingLevel } from './antigravity.ts';
 import type { Ai } from './api.ts';
 import { chooseCredential, credentialGroups, credentialLabel, isProvider, missingCredential } from './credentials.ts';
 import { defaultModel, providerModelIds, providerModels } from './models.ts';
+import { installBatteryUi } from './battery.tsx';
 import { installSettingsUi } from './ui.tsx';
 
 palace.plugin({
   id: 'ai',
   name: 'AI connections',
 
-  init({ db, expose, logger }) {
+  init({ db, expose, logger, onCleanup }) {
     const ai = createAi({
       documents: pluginDocuments(db, migrations),
       fetch,
@@ -46,6 +47,7 @@ palace.plugin({
       isProvider,
     };
     expose(api);
-    return installSettingsUi(ai);
+    onCleanup(installSettingsUi(ai));
+    onCleanup(installBatteryUi());
   },
 });

@@ -486,6 +486,20 @@ std::shared_ptr<Promise<void>> HybridCrackBridge::releaseBackground(const std::s
   });
 }
 
+bool HybridCrackBridge::ignoresBatteryOptimizations() {
+  return sync([] {
+    static const auto method = java<jboolean()>("ignoresBatteryOptimizations");
+    return static_cast<bool>(method(bridge()));
+  });
+}
+
+void HybridCrackBridge::requestIgnoreBatteryOptimizations() {
+  sync([] {
+    static const auto method = java<void()>("requestIgnoreBatteryOptimizations");
+    method(bridge());
+  });
+}
+
 std::shared_ptr<Promise<bool>> HybridCrackBridge::embedAvailable() {
   return async<bool>([] {
     return [] {

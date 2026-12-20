@@ -116,14 +116,14 @@ export async function readChangelog(deps: ChangelogDeps, chatId: string, limit: 
     for (const [nodeId, entry] of before.entries) if (!hidden.has(nodeId) && !after.entries.has(nodeId)) changes.push({ change: 'removed', entry });
     if (!changes.length && (PLAYER.includes(cause) || cause === 'forget')) continue;
     const item: LogItem = { checkpoint: step.id, at: step.at, cause, changes };
-    if (step.learned && cause !== 'forget') item.messages = { from: (learnedThrough.get(step.id) || 0) + 1, through: step.throughPos };
+    if (step.learned && cause !== 'forget' && cause !== 'reset') item.messages = { from: (learnedThrough.get(step.id) || 0) + 1, through: step.throughPos };
     if (cause === 'rewind') {
       const onto = steps.find((each) => each.id === step.parentId);
       const left = step.rewoundFrom === null ? [] : await graph.chain(step.rewoundFrom);
       const end = left.findIndex((each) => each.id === step.parentId);
       const taken = end < 0 ? left : left.slice(0, end);
       item.rewound = { from: (onto?.throughPos || 0) + 1, learned: taken.filter((each) => each.learned).length, edits: taken.filter((each) => PLAYER.includes(causeOf(each))).length };
-    } else if (step.pins.length) {
+    } else if (step.pins.length && cause !== 'reset') {
       const had = pinsBefore.get(step.id);
       item.collections = step.pins.filter(({ collectionId, release }) => had?.get(collectionId) !== release).map(({ collectionId, release }) => ({ title: titles.get(collectionId) || '', was: had?.get(collectionId) ?? null, release }));
     }
