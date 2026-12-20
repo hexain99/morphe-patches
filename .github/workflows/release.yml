@@ -46,7 +46,31 @@ jobs:
       # The Inject extension of the Crack patches builds native libraries with the NDK, CMake and Rust.
       - name: Install the native toolchain
         if: hashFiles('extensions/inject/src/main/cpp/CMakeLists.txt') != ''
-        run: .agents/bin/install-crack-toolchain
+        run: |
+          .agents/bin/install-crack-toolchain
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ccache
+          {
+            echo "CARGO_TARGET_DIR=$HOME/.cache/crack-cargo-target"
+            echo "CCACHE_DIR=$HOME/.cache/ccache"
+            echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+          } >> "$GITHUB_ENV"
+
+      # Gradle's caches, cargo's outputs and ccache's objects from the last build on this branch or main,
+      # shared with the Crack Sync workflow, so a build redoes only what changed.
+      - name: Restore the build caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cache/crack-cargo-target
+            ~/.cache/ccache
+          key: build-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: build-${{ runner.os }}-
 
       - name: Install Changie
         run: |
@@ -86,3 +110,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./gradlew :patches:buildAndroid clean --no-daemon
+
+      - name: Save the build caches
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cache/crack-cargo-target
+            ~/.cache/ccache
+          key: build-${{ runner.os }}-${{ github.run_id }}

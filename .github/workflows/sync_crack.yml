@@ -124,12 +124,49 @@ jobs:
 
       - name: Install the native toolchain
         if: steps.merge.outputs.merged == 'true'
-        run: .agents/bin/install-crack-toolchain
+        run: |
+          .agents/bin/install-crack-toolchain
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ccache
+
+      # Gradle's caches, cargo's outputs and ccache's objects from the last build on main, shared with
+      # the Release workflow, so a sync rebuilds only what changed.
+      - name: Restore the build caches
+        if: steps.merge.outputs.merged == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cache/crack-cargo-target
+            ~/.cache/ccache
+          key: build-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: build-${{ runner.os }}-
 
       # A sync that does not build is not pushed. The run fails, and the next run tries again.
       - name: Verify project compiles
         if: steps.merge.outputs.merged == 'true'
-        run: ./gradlew :patches:buildAndroid --no-daemon
+        env:
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+        run: |
+          export CARGO_TARGET_DIR="$HOME/.cache/crack-cargo-target" CCACHE_DIR="$HOME/.cache/ccache"
+          ./gradlew :patches:buildAndroid --no-daemon
+
+      - name: Save the build caches
+        if: always() && steps.merge.outputs.merged == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cache/crack-cargo-target
+            ~/.cache/ccache
+          key: build-${{ runner.os }}-${{ github.run_id }}
 
       # A push or pull request made with this workflow's token starts no workflows, so the Release
       # workflow is started by hand on the branch. Off main it only checks the fragments and the build,
