@@ -49,7 +49,7 @@ jobs:
           CRACK_SOURCE_URL: ${{ secrets.CRACK_SOURCE_URL }}
         run: |
           before=$(git rev-parse HEAD)
-          .agents/bin/sync-crack
+          .github/scripts/sync-crack
           if [ "$(git rev-parse HEAD)" != "$before" ]; then
             echo "merged=true" >> "$GITHUB_OUTPUT"
             # The rewritten upstream commits the sync brought. Without a base it brought all of them.
@@ -79,7 +79,7 @@ jobs:
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
-          .agents/bin/crack-change-fragments "${{ steps.merge.outputs.range }}"
+          .github/scripts/crack-change-fragments "${{ steps.merge.outputs.range }}"
           git add .changes/unreleased
           if ! git diff --cached --quiet; then
             git commit -m "chore(Crack): Describe the merged changes for the release notes"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs josh-filter, which .agents/bin/sync-crack filters the Crack patches' history with,
+# Installs josh-filter, which .github/scripts/sync-crack filters the Crack patches' history with,
 # into ~/.local/bin. Josh publishes no Linux binaries, so this builds the commit of release
 # r26.12.04 with the Rust version it pins, which takes about five minutes. A build from this
 # commit reports the commit's first eight characters as its version.

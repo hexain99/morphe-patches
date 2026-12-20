@@ -2,9 +2,9 @@
 # Writes Changie change fragments for the Crack commits a sync merged, so the next release
 # notes describe them. A model reads the commit messages and decides what users would notice.
 #
-#   OPENROUTER_API_KEY=<key> .agents/bin/crack-change-fragments <revision range>
+#   OPENROUTER_API_KEY=<key> .github/scripts/crack-change-fragments <revision range>
 #
-# The range names the rewritten upstream commits the sync brought, which .agents/bin/sync-crack
+# The range names the rewritten upstream commits the sync brought, which .github/scripts/sync-crack
 # leaves in refs/crack/base..refs/crack/filtered.
 # The fragments land in .changes/unreleased, uncommitted. Commits with nothing users would
 # notice give no fragment.

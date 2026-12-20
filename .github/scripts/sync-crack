@@ -2,17 +2,17 @@
 # Brings the Crack patches from the repository they are developed in into the current branch (main),
 # as one commit for everything the source gained since the last sync.
 #
-# Josh rewrites that repository's history with the filter in .agents/crack.josh: it keeps only
+# Josh rewrites that repository's history with the filter in .github/crack.josh: it keeps only
 # the paths this repository builds, moves them into this repository's layout, and replaces
 # every commit's author and committer. The rewritten commits stay in refs/crack/ and are not
 # part of this branch: the sync commits the difference between two of them.
 #
-# .agents/crack.HEAD records the source commit the last sync brought. A sync applies what the
+# .github/crack.HEAD records the source commit the last sync brought. A sync applies what the
 # filter gives for the source's tip against what it gave for that commit, then moves the record
 # to the tip. Without the file, the sync brings everything.
 #
-#   CRACK_SOURCE_URL=<git URL> .agents/bin/sync-crack           fetch, filter, and commit
-#   CRACK_SOURCE_URL=<git URL> .agents/bin/sync-crack --check   fetch and filter, then list what a sync would bring
+#   CRACK_SOURCE_URL=<git URL> .github/scripts/sync-crack           fetch, filter, and commit
+#   CRACK_SOURCE_URL=<git URL> .github/scripts/sync-crack --check   fetch and filter, then list what a sync would bring
 #
 # CRACK_SOURCE_BRANCH names the branch to take (default main). CRACK_SYNC_MESSAGE sets the
 # commit's subject. Its body lists the subjects of the source's commits.
@@ -28,8 +28,8 @@ set -euo pipefail
 
 source_url="${CRACK_SOURCE_URL:?Set CRACK_SOURCE_URL to the Git URL of the Crack patches repository}"
 source_branch="${CRACK_SOURCE_BRANCH:-main}"
-filter_file=.agents/crack.josh
-head_file=.agents/crack.HEAD
+filter_file=.github/crack.josh
+head_file=.github/crack.HEAD
 source_ref=refs/crack/source
 filtered_ref=refs/crack/filtered
 base_ref=refs/crack/base
