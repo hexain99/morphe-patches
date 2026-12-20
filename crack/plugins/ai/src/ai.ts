@@ -1,0 +1,223 @@
+// The ai plugin, assembled. What it needs from outside comes in as a platform, so the same
+// assembly runs on the device (index.ts) and on fakes in tests.
+import { uid } from 'uid/single';
+import { AbortError, type AbortSignalLike } from '@azure/abort-controller';
+import { type Authorization, authorize, completeLogin, type Crypto, fetchAntigravityQuota, type QuotaReading, refreshAntigravityTokens } from './antigravity.ts';
+import type { Ai, AiHelpers } from './api.ts';
+import { createDecide } from './decide.ts';
+import { completeDeviceLogin, type DeviceCode, requestDeviceCode } from './codex.ts';
+import { type Credential, credentialOf, CREDENTIALS_DOCUMENT, type Provider, providerLabel, readCredentials } from './credentials.ts';
+import { createGenerate, RENEW_MARGIN_MS } from './generate.ts';
+import { type CustomModel, customModelOf, CUSTOM_MODELS_DOCUMENT, readCustomModels } from './models.ts';
+import { exchangeOpenRouterCode, type OpenRouterAuthorization, openRouterAuthorize } from './openrouter.ts';
+import type { Documents } from '../../lib/documents.ts';
+import { errorMessage, sleep } from '../../lib/util.ts';
+
+export interface AiPlatform {
+  /** The plugin's documents, in its database. */
+  documents: Documents;
+  fetch: typeof globalThis.fetch;
+  /** For the PKCE of an Antigravity or OpenRouter sign-in. */
+  crypto: Crypto;
+  warn: (message: string) => void;
+  /** How a sign-in waits between its checks. Default: a timer. */
+  wait?: (ms: number) => Promise<void>;
+  /** The wait before a model call's first retry. Default 1 second. */
+  backoffMs?: number;
+}
+
+/** What other plugins get (Ai) apart from the helpers, and what this plugin's own settings screen changes the credentials with. */
+export interface AiStore extends Omit<Ai, keyof AiHelpers> {
+  /** Adds an empty credential for the provider, named after it, and returns it. */
+  add(provider: Provider): Credential;
+  /** Stores a changed credential in place of the one with its ID. */
+  change(credential: Credential): void;
+  remove(id: string): void;
+  /** The user-defined custom models as they are now. */
+  customModels(): readonly CustomModel[];
+  /** Adds an empty custom model definition for the provider and returns it. */
+  addModel(provider: Provider): CustomModel;
+  /** Stores a changed custom model definition in place of the one with its ID. */
+  changeModel(model: CustomModel): void;
+  removeModel(id: string): void;
+  /**
+   * Signs a ChatGPT credential in: shows the one-time code with `onCode`, waits for the user to
+   * enter it, and stores the tokens. Rejects with a message for the user, or "aborted".
+   */
+  codexLogin(id: string, onCode: (code: DeviceCode) => void, signal: AbortSignalLike): Promise<void>;
+  /** Starts an Antigravity sign-in: the Google page to open, and what finishing it checks against. */
+  antigravityAuthorize(): Promise<Authorization>;
+  /**
+   * Finishes an Antigravity sign-in with the address the browser was sent to, as pasted, and stores
+   * the tokens and the account's project. Rejects with a message for the user, or "aborted".
+   */
+  antigravityLogin(id: string, authorization: Authorization, pasted: string, signal: AbortSignalLike): Promise<void>;
+  /**
+   * What remains of a signed-in Antigravity credential's quota, renewing its access token when it
+   * needs to. Rejects with a message for the user, or "aborted".
+   */
+  antigravityQuota(id: string, signal: AbortSignalLike): Promise<QuotaReading[]>;
+  /** Starts an OpenRouter sign-in: the page to open, and the verifier finishing it proves the sign-in with. */
+  openRouterAuthorize(): Promise<OpenRouterAuthorization>;
+  /**
+   * Finishes an OpenRouter sign-in with the code the page showed, as pasted, and stores the API key it
+   * gives as the credential's key. Rejects with a message for the user, or "aborted".
+   */
+  openRouterLogin(id: string, authorization: OpenRouterAuthorization, pasted: string, signal: AbortSignalLike): Promise<void>;
+  /** Calls back when the credentials change, also once when the stored ones have loaded. Returns the undo. */
+  onChange(listener: () => void): () => void;
+}
+
+export function createAi(platform: AiPlatform): AiStore {
+  const { documents, fetch, crypto, warn } = platform;
+  const wait = platform.wait || sleep;
+  let credentials: readonly Credential[] = [];
+  let saved = false;
+  let customModels: readonly CustomModel[] = [];
+  let savedModels = false;
+  let writing: Promise<unknown> = Promise.resolve();
+  const listeners = new Set<() => void>();
+
+  function changed(): void {
+    listeners.forEach((listener) => {
+      try {
+        listener();
+      } catch (error) {
+        warn(`A credentials listener failed: ${errorMessage(error)}`);
+      }
+    });
+  }
+
+  async function load(): Promise<void> {
+    try {
+      const text = await documents.read(CREDENTIALS_DOCUMENT);
+      // Credentials saved while the file was being read are newer than the file.
+      if (saved || text == null) return;
+      credentials = readCredentials(JSON.parse(text));
+      changed();
+    } catch (error) {
+      warn(`Cannot read the credentials: ${errorMessage(error)}`);
+    }
+  }
+
+  async function loadCustomModels(): Promise<void> {
+    try {
+      const text = await documents.read(CUSTOM_MODELS_DOCUMENT);
+      if (savedModels || text == null) return;
+      customModels = readCustomModels(JSON.parse(text));
+      changed();
+    } catch (error) {
+      warn(`Cannot read the custom models: ${errorMessage(error)}`);
+    }
+  }
+
+  function save(next: readonly Credential[]): void {
+    saved = true;
+    credentials = next;
+    const text = JSON.stringify({ credentials });
+    writing = writing.then(() => documents.write(CREDENTIALS_DOCUMENT, text)).catch((error: unknown) => warn(`Cannot save the credentials: ${errorMessage(error)}`));
+    changed();
+  }
+
+  function saveModels(next: readonly CustomModel[]): void {
+    savedModels = true;
+    customModels = next;
+    const text = JSON.stringify({ models: customModels });
+    writing = writing.then(() => documents.write(CUSTOM_MODELS_DOCUMENT, text)).catch((error: unknown) => warn(`Cannot save the custom models: ${errorMessage(error)}`));
+    changed();
+  }
+
+  /** Stores a sign-in's tokens in its credential, leaving the rest as it is now: the user may have renamed it meanwhile. */
+  function signedIn(id: string, tokens: Partial<Credential>): void {
+    save(credentials.map((credential) => (credential.id === id ? { ...credential, ...tokens } : credential)));
+  }
+
+  /** An ID not used by any item in `existing`. */
+  function uniqueId(existing: readonly { id: string }[]): string {
+    for (;;) {
+      const id = uid(8);
+      if (!existing.some((item) => item.id === id)) return id;
+    }
+  }
+
+  /** Rejects with "aborted" once `signal` has aborted, where Crack's fetch rejects with "Aborted". */
+  function unlessAborted<T>(promise: Promise<T>, signal: AbortSignalLike): Promise<T> {
+    return promise.catch((error: unknown) => {
+      throw signal.aborted ? new AbortError('aborted') : error;
+    });
+  }
+
+  /** The provider's name, numbered from the second credential of a provider on. */
+  function newName(provider: Provider): string {
+    const names = new Set(credentials.map((credential) => credential.name.trim()));
+    const label = providerLabel(provider);
+    for (let n = 1; ; n++) {
+      const name = n === 1 ? label : `${label} ${n}`;
+      if (!names.has(name)) return name;
+    }
+  }
+
+  return {
+    ready: Promise.all([load(), loadCustomModels()]).then(() => {}),
+    credentials: () => credentials,
+    add(provider) {
+      const credential = credentialOf(uniqueId(credentials), provider, { name: newName(provider) });
+      save(credentials.concat(credential));
+      return credential;
+    },
+    change(next) {
+      save(credentials.map((credential) => (credential.id === next.id ? next : credential)));
+    },
+    remove(id) {
+      save(credentials.filter((credential) => credential.id !== id));
+    },
+    customModels: () => customModels,
+    addModel(provider) {
+      const entry = customModelOf(uniqueId(customModels), provider, {});
+      saveModels(customModels.concat(entry));
+      return entry;
+    },
+    changeModel(next) {
+      const normalized = customModelOf(next.id, next.provider, { model: next.model, label: next.label });
+      saveModels(customModels.map((entry) => (entry.id === next.id ? normalized : entry)));
+    },
+    removeModel(id) {
+      saveModels(customModels.filter((entry) => entry.id !== id));
+    },
+    async codexLogin(id, onCode, signal) {
+      const code = await unlessAborted(requestDeviceCode(fetch, signal), signal);
+      onCode(code);
+      signedIn(id, await unlessAborted(completeDeviceLogin(fetch, code, { signal, wait }), signal));
+    },
+    antigravityAuthorize: () => authorize(crypto),
+    async antigravityLogin(id, authorization, pasted, signal) {
+      signedIn(id, await unlessAborted(completeLogin(fetch, authorization, pasted, { signal, wait }), signal));
+    },
+    async antigravityQuota(id, signal) {
+      let credential = credentials.find((stored) => stored.id === id);
+      if (!credential?.refreshToken) throw new Error('Google 로그인 필요');
+      const renew = async (from: Credential): Promise<Credential> => {
+        const tokens = await refreshAntigravityTokens(fetch, from).catch((error: unknown) => {
+          throw new Error(`Google 로그인 갱신 실패. 다시 로그인할 것: ${errorMessage(error)}`);
+        });
+        signedIn(id, tokens);
+        return { ...from, ...tokens };
+      };
+      if (!credential.accessToken || (credential.expiresAt && credential.expiresAt - Date.now() < RENEW_MARGIN_MS)) credential = await renew(credential);
+      // An access token Antigravity no longer takes: renewed once, and asked again.
+      const readings = (await fetchAntigravityQuota(fetch, credential, signal)) || (await fetchAntigravityQuota(fetch, await renew(credential), signal));
+      if (!readings) throw new Error('Google이 로그인을 받지 않음. 다시 로그인할 것');
+      return readings;
+    },
+    openRouterAuthorize: () => openRouterAuthorize(crypto),
+    async openRouterLogin(id, authorization, pasted, signal) {
+      signedIn(id, { key: await unlessAborted(exchangeOpenRouterCode(fetch, authorization, pasted, signal), signal) });
+    },
+    onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    generate: createGenerate(fetch, (id) => credentials.find((credential) => credential.id === id), { renewed: signedIn, backoffMs: platform.backoffMs }),
+    decide: createDecide(fetch, (id) => credentials.find((credential) => credential.id === id)),
+  };
+}

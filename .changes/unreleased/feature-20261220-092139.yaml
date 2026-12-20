@@ -1,0 +1,3 @@
+kind: feature
+body: '**Crack:** Skip the PairIP license check in every build so re-signed, sideloaded Crack launches instead of closing at start'
+time: 2026-12-20T09:21:39.418698524Z

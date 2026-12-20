@@ -1,0 +1,3 @@
+kind: feature
+body: '**Crack:** Add Fill cut-off footers patch that completes a reply''s fixed-format footer when it was cut off by the length limit, turned on per chat from its settings and off by default'
+time: 2026-12-20T09:22:15.993010973Z

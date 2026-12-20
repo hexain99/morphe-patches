@@ -1,0 +1,3 @@
+kind: feature
+body: '**Crack:** Add response refiner (응답 교정) to the Lore injector that corrects contradictions and cut-off sentences in a finished reply, optionally asking a decision model first'
+time: 2026-12-20T09:21:52.623023336Z

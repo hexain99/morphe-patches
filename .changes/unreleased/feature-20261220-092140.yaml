@@ -1,0 +1,3 @@
+kind: feature
+body: '**Crack:** Add Extract native libraries patch for x86_64 emulators that translate arm64, off by default'
+time: 2026-12-20T09:21:40.434214359Z

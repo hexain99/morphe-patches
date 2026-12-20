@@ -1,0 +1,1360 @@
+// The plugin's screens, in Crack's navigator. A room's screen holds what the chat chose for itself: its
+// memory plugin, which an app without the lore injector does not offer, and what it sends,
+// with pages for what it remembers, how that changed, the collections it uses, the encoder it finds by, and learning from the chat.
+// The shared screen holds what every chat has in common: where the features send what, the AI
+// connections they ask, and pages for the encoder packs on the device, the collections with their
+// rules, and the file of every chat's memory. Each reads what it shows from the database when it
+// opens and when it comes back on top, so it shows what the screens above it changed.
+import type { App } from '../app.ts';
+import { packBytes } from '../embed/packs.ts';
+import type { PackState } from '../embed/semantic.ts';
+import type { Destination, Destinations, Feature } from '../room/destinations.ts';
+import type { RoomLearning } from '../room/learning.ts';
+import { type Collection, isStaleHead, type Rule } from '../store/graph.ts';
+import type { Amendment, Cited } from '../store/facts.ts';
+import { MEMORY_FORMAT } from '../store/backup.ts';
+import type { EntryChange, LogItem } from '../store/changelog.ts';
+import { VALUE_ROLE } from '../learn/contract.ts';
+import { BATCH_TURNS } from '../learn/learner.ts';
+import type { Consents } from '../room/consent.ts';
+import { type Entry, LEARNED_SOURCE, type RoomView } from '../store/view.ts';
+import { crack, type IconProps } from '../../../lib/crack.ts';
+import { aiHelpers } from '../../../ai/src/api.ts';
+import { type Credential, SETTINGS_PLACE } from '../../../ai/src/credentials.ts';
+import { decisionModels, decisionProviderOf, defaultDecisionModel } from '../../../ai/src/decide.ts';
+import { ButtonRow, LinkRow, Note, NumberRow, type Option, type OptionGroup, Section, SelectRow, TextRow } from '../../../lib/kit.tsx';
+import { type Component, Fragment, h, type Node, useEffect, useState, useSyncExternalStore } from '../../../lib/react.ts';
+import { defineScreen, type Navigation, ScreenPage, type ScreenProps, useVisits } from '../../../lib/screen.tsx';
+import { errorMessage } from '../../../lib/util.ts';
+
+export const UI_TITLE = 'Hyperthymesia';
+/** The title of the screen every chat shares, and of the row in Crack's settings that opens it. */
+export const SHARED_TITLE = 'Hyperthymesia 설정';
+const SHARED_ROW = '모든 채팅 공통 설정';
+
+const OPT_IN_LABEL = '이 채팅에서 Hyperthymesia 사용';
+const OPT_IN_NOTE = '이 채팅에서만 로어 인젝터를 멈추며, 끄면 원래대로 돌아옵니다.';
+const OPT_IN_EFFECT_NOTE = '켜면 입력창 위에 필요한 기억이 보이고, @로 직접 고를 수 있습니다.';
+const EVERY_ROOM_NOTE = '입력창 위에 필요한 기억이 보이고, @로 직접 고를 수 있습니다.';
+const CONSENT_LABEL = '메시지에 기억 붙여 보내기';
+const CONSENT_NOTE = '입력창 위의 기억을 [기억] 블록으로 붙여 보내고, 답변이 시작되면 원래 메시지로 되돌립니다.';
+const CHECK_LABEL = '연결된 기억은 판단 모델로 확인';
+const CHECK_NOTE = '쓰던 메시지를 판단 모델로 보내, 연결된 기억 중 관계있는 것만 입력창 위에 보입니다.';
+const REPLY_CHECK_LABEL = '답변을 기억과 대조';
+const REPLY_CHECK_NOTE = '답변이 끝나면 기억과 어긋나는지 판단 모델로 확인해 ‘연속성 확인’을 보여 줍니다. 답변은 고치지 않습니다.';
+const REPLY_CHECK_LACKS = {
+  ai: 'AI 플러그인이 없는 앱이라 쓸 수 없습니다.',
+  decider: `API 키가 있는 판단 모델 연결이 없습니다. ${SHARED_ROW}에서 고르면 켤 수 있습니다.`,
+};
+const REROLL_LABEL = '다시 생성에도 기억 붙이기';
+const REROLL_NOTE = '다시 생성할 때도 메시지에 맞는 기억을 다시 찾아 붙입니다.';
+const LEARN_LABEL = '대화에서 배우기';
+const LEARN_NOTE = '끝난 턴을 고른 AI 연결에 보내 인물, 사건, 약속을 이 기기에 적어 둡니다. 요청마다 그 연결의 요금이나 한도가 쓰입니다.';
+const AUTO_LABEL = '자동으로 배우기';
+const TURNS_LABEL = '몇 턴마다 배울지(턴)';
+const MODEL_TITLE = '모든 채팅 공통';
+const MODEL_NOTE = '여기서 고른 AI 연결과 모델로 대화에서 배우기를 켠 모든 채팅이 배웁니다. 켜고 끄기, 자동 학습과 턴 수, 최근 제외는 채팅마다 따로입니다.';
+const DECIDER_LABEL = '판단 모델 연결';
+const DECIDER_NOTE = '연결된 기억을 판단 모델로 확인하거나 답변을 기억과 대조하는 모든 채팅이 이 연결의 판단 모델에 묻습니다. 따로 고르면 대화에서 배우기를 켜지 않은 채팅도 확인할 수 있습니다.';
+const DECISION_MODEL_LABEL = '판단 모델';
+const DECISION_MODEL_NOTE = '모든 채팅의 판단 모델 확인이 판단 모델 연결의 이 모델에 묻습니다.';
+const SAME_AS_LEARNING = 'AI 학습 연결과 같음';
+const COLLECTIONS_TITLE = '규칙 모음';
+const MEMORY_TITLE = '이 채팅이 기억하는 것';
+const CHANGELOG_TITLE = '기억 변경 기록';
+const SEMANTIC_TITLE = '뜻으로 찾기';
+const PACKS_TITLE = '뜻으로 찾기 모델·연결';
+const LIBRARY_TITLE = '규칙 모음 관리';
+const LEARN_MODEL_ROW = 'AI 연결과 모델';
+const BACKUP_TITLE = '기억 내보내기·가져오기';
+const BACKUP_NOTE =
+  '모든 채팅의 기억과 변경 기록, 규칙 모음을 한 파일로 Download 폴더에 저장하고, 그 파일을 이 기기나 다른 기기에서 가져옵니다. 가져오면 파일에 있는 채팅과 규칙 모음은 파일의 내용으로 바뀌고, 파일에 없는 것은 그대로입니다. 채팅마다 켠 설정과 AI 연결은 파일에 들어가지 않습니다.';
+const PASSWORD_NOTE = '넣으면 내보낼 때 파일을 age 형식으로 암호화하고, 암호화된 파일을 가져올 때 이 비밀번호로 풉니다. 잊으면 파일을 열 수 없습니다. 암호화와 풀기에 1분 정도 걸릴 수 있습니다.';
+const STALE_NOTE = '다른 화면에서 먼저 바뀌었습니다. 화면을 다시 열어 주세요.';
+
+/** A hook: what `load` resolves to, read when the component mounts and again on `reload`. Null until then. */
+function useLoaded<T>(load: () => Promise<T>): [value: T | null, reload: () => void] {
+  const [value, setValue] = useState<T | null>(null);
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    let shown = true;
+    load().then(
+      (loaded) => shown && setValue(loaded),
+      (error) => shown && fail(error),
+    );
+    return () => {
+      shown = false;
+    };
+  }, [turn]);
+  return [value, () => setTurn((count) => count + 1)];
+}
+
+function fail(error: unknown): void {
+  void crack().showDialog({ title: UI_TITLE, description: isStaleHead(error) ? STALE_NOTE : `저장소 오류: ${errorMessage(error)}`, primaryLabel: '확인' });
+}
+
+/** Runs what a press asks for, then `after`. A failure is shown and `after` does not run. */
+function act(action: () => Promise<unknown>, after: () => void): void {
+  action().then(after, fail);
+}
+
+/** A screen whose content mounts again each time the screen comes back on top. */
+function Page(props: ScreenProps<unknown> & { title: string; content: (visits: number) => Node }) {
+  return (
+    <ScreenPage title={props.title} navigation={props.navigation}>
+      {props.content(useVisits(props.navigation))}
+    </ScreenPage>
+  );
+}
+
+interface RoomParams {
+  app: App;
+  chatId: string;
+}
+
+interface SharedParams {
+  app: App;
+  /** The room whose screens led here, if any: a collection edited from here moves in that room as one edited from the room does. */
+  chatId?: string;
+}
+
+function unlistedOf(credentials: readonly Credential[], chosen: string | undefined): OptionGroup[] {
+  return !chosen ? [['', [['아직 고르지 않음', '']]]] : credentials.some((each) => each.id === chosen) ? [] : [['', [['사라진 연결', chosen]]]];
+}
+
+/** A hook: the AI connections, none until they have loaded, and whether they have. */
+function useCredentials(app: App): { loaded: boolean; credentials: readonly Credential[] } {
+  const [loaded] = useLoaded(async () => {
+    await app.ai?.ready;
+    return true;
+  });
+  return { loaded: !!loaded, credentials: (loaded && app.ai?.credentials()) || [] };
+}
+
+/** A hook: the model every room learns with, kept current. */
+function useLearnModel(app: App) {
+  return useSyncExternalStore(
+    (onChange) => app.learning.onChange(onChange),
+    () => app.learning.model(),
+  );
+}
+
+/** The model a connection is asked for, by name: the one chosen, or the connection's default. */
+const modelName = (credential: Credential, model: string) => model || aiHelpers().defaultModel(credential.provider) || '연결의 기본 모델';
+
+/** Whether the chat uses this plugin, or undefined until that is known. */
+function useOwned(app: App, chatId: string): boolean | undefined {
+  const owner = useSyncExternalStore(
+    (onChange) => app.choices.onChange(onChange),
+    () => app.choices.owner(chatId),
+  );
+  return owner === undefined ? undefined : owner === 'hyperthymesia';
+}
+
+/** Whether the room gave `consents` its yes, kept current. */
+function useGiven(consents: Consents, chatId: string): boolean {
+  return useSyncExternalStore(
+    (onChange) => consents.onChange(onChange),
+    () => consents.given(chatId),
+  );
+}
+
+function useLearning(app: App, chatId: string) {
+  const choice = useSyncExternalStore(
+    (onChange) => app.learning.onChange(onChange),
+    () => app.learning.room(chatId),
+  );
+  const status = useSyncExternalStore(
+    (onChange) => app.learner.onChange(onChange),
+    () => app.learner.status(chatId),
+  );
+  return { choice, status };
+}
+
+/** The room's permission to have a model read its turns and how far it has learned. The AI connection and model it asks are every room's, on the shared screen. */
+function Learning(props: RoomParams) {
+  const { app, chatId } = props;
+  const { Button, Switch } = crack();
+  const owned = useOwned(app, chatId);
+  const { choice, status } = useLearning(app, chatId);
+  const chosen = useLearnModel(app);
+  const { loaded, credentials } = useCredentials(app);
+  const asked = chosen && credentials.find((each) => each.id === chosen.credential);
+  const allow = (value: boolean) => {
+    act(async () => {
+      if (value && !chosen && credentials.length) await app.learning.setModel({ credential: credentials[0].id, model: '' });
+      await app.learning.set(chatId, value ? { auto: true, holdBack: 0, turns: BATCH_TURNS } : null);
+    }, () => {});
+  };
+  const [ran, setRan] = useState('');
+  const change = (next: Partial<RoomLearning>) => {
+    if (choice) act(() => app.learning.set(chatId, { ...choice, ...next }), () => {});
+  };
+  const learnNow = () => {
+    setRan('');
+    act(
+      () => app.learner.all(chatId).then((done) => setRan(`이번에 ${done.batches}번 물어 ${done.stored}개를 저장했습니다 (${done.seconds}초).`)),
+      () => {},
+    );
+  };
+  const progress =
+    status.state === 'working'
+      ? '배우는 중입니다.'
+      : status.state === 'idle'
+        ? `메시지 ${status.through}개까지 배웠고, 끝난 턴 ${status.waiting}개가 기다립니다.`
+        : status.note;
+  const ready = !!choice && !!credentials.length;
+  return (
+    <Fragment>
+      <Section>
+        <Switch accessibilityLabel={LEARN_LABEL} label={LEARN_LABEL} description={LEARN_NOTE} disabled={!owned || !credentials.length} value={!!choice} onValueChange={allow} />
+        {loaded && !credentials.length ? <Note text={`AI 연결이 없습니다. ${SETTINGS_PLACE}에서 추가하면 켤 수 있습니다.`} /> : null}
+      </Section>
+      {credentials.length ? (
+        <Section title={MODEL_TITLE}>
+          <LinkRow
+            label={LEARN_MODEL_ROW}
+            desc={asked ? `${aiHelpers().credentialLabel(asked)} · ${modelName(asked, chosen.model)}` : chosen ? '고른 연결이 사라졌습니다. 다시 골라 주세요.' : '아직 고르지 않았습니다. 처음 켜는 채팅이 첫 연결을 고릅니다.'}
+            onPress={() => sharedScreen.open({ app, chatId })}
+          />
+        </Section>
+      ) : null}
+      {ready ? (
+        <Fragment>
+          <Section title="자동 학습">
+            <Switch
+              accessibilityLabel={AUTO_LABEL}
+              label={AUTO_LABEL}
+              description={choice.auto ? `끝난 턴이 ${choice.turns}개 모이면 한 번 보냅니다.` : '지금 배우기를 누를 때만 보냅니다.'}
+              value={choice.auto}
+              onValueChange={(auto) => change({ auto })}
+            />
+            {choice.auto ? <NumberRow label={TURNS_LABEL} value={choice.turns} min={1} max={20} onChange={(turns) => change({ turns })} /> : null}
+          </Section>
+          <Section title="수동 학습">
+            <NumberRow label="지금 배우기에서 최근 제외(턴)" value={choice.holdBack} min={0} max={50} onChange={(holdBack) => change({ holdBack })} />
+            {progress ? <Note text={progress} tone={status.state === 'working' || status.state === 'idle' ? undefined : 'error'} /> : null}
+            <Button variant="outline" size="default" fullWidth label={status.state === 'working' ? '배우는 중...' : '지금 배우기'} disabled={!owned || status.state === 'working'} onPress={learnNow} />
+            {ran && status.state !== 'working' ? <Note text={ran} tone="ok" /> : null}
+          </Section>
+        </Fragment>
+      ) : null}
+    </Fragment>
+  );
+}
+
+const megabytes = (bytes: number) => `${Math.round(bytes / (1024 * 1024))}MB`;
+
+type IconPaths = readonly [viewBox: string, paths: readonly (readonly [d: string, evenOdd?: boolean])[]];
+
+/** Crack's own icons, from the path data of its icon modules: the viewBox, then each path and whether it fills even-odd. */
+const ICONS = {
+  DownloadStroke: ['0 0 24 24', [['M12.8 3v10.578l3.654-3.654 1.132 1.131L12 16.641l-5.586-5.586 1.132-1.131 3.654 3.654V3z'], ['M3.8 12v8.2h16.4V12h1.6v8.5c0 .722-.578 1.3-1.3 1.3h-17c-.722 0-1.3-.578-1.3-1.3V12z']]],
+  TrashStroke: ['0 0 24 25', [['M15.44 4.337H8.56v-1.6h6.88zM9.44 16.337v-5.6h1.6v5.6zM12.97 10.737v5.6h1.6v-5.6z'], ['M2.6 5.427v1.6h1.57v13.91c0 .772.628 1.4 1.4 1.4h12.86c.772 0 1.4-.628 1.4-1.4V7.027h1.57v-1.6zm15.63 1.6H5.77v13.71h12.46z', true]]],
+  CancelStroke: ['0 0 24 24', [['m10.869 12-4.934 4.934 1.13 1.132L12 13.13l4.935 4.935 1.13-1.132L13.133 12l4.934-4.934-1.131-1.132L12 10.87 7.066 5.934 5.935 7.066z', true]]],
+} satisfies Record<string, IconPaths>;
+
+interface Svg {
+  Svg: Component<{ width: number; height: number; viewBox: string; fill: string; color: string; children?: Node }>;
+  Path: Component<{ d: string; fill: string; fillRule?: 'evenodd'; clipRule?: 'evenodd' }>;
+}
+
+/** An icon for an IconButton, drawn with Crack's react-native-svg. */
+function icon([viewBox, paths]: IconPaths): Component<IconProps> {
+  return ({ color, width, height }) => {
+    const svg = palace.modules.lookupModule(palace.modules.withProps('Svg', 'Path', 'SvgXml'))[0] as Svg | undefined;
+    if (!svg) return null;
+    return (
+      <svg.Svg width={width} height={height} viewBox={viewBox} fill="none" color={color}>
+        {paths.map(([d, evenOdd], at) => (
+          <svg.Path key={at} d={d} fill="currentColor" fillRule={evenOdd ? 'evenodd' : undefined} clipRule={evenOdd ? 'evenodd' : undefined} />
+        ))}
+      </svg.Svg>
+    );
+  };
+}
+
+const DownloadIcon = icon(ICONS.DownloadStroke);
+const RemoveIcon = icon(ICONS.TrashStroke);
+const CancelIcon = icon(ICONS.CancelStroke);
+
+function useSemantic(app: App) {
+  return useSyncExternalStore(
+    (onChange) => app.semantic?.onChange(onChange) || (() => {}),
+    () => app.semantic?.state() || null,
+  );
+}
+
+/** How many chats find by the pack. */
+const usersOf = (chosen: ReadonlyMap<string, string>, packId: string) => [...chosen.values()].filter((each) => each === packId).length;
+
+/** One encoder pack that runs on the device: whether it is here, how many chats use it, and its download or removal. */
+function DevicePack(props: { app: App; state: PackState; users: number; source: boolean }) {
+  const { Button, IconButton, Typo, View } = crack();
+  const { state, users } = props;
+  const semantic = props.app.semantic;
+  if (!semantic) return null;
+  const { pack, installed, downloading } = state;
+  const size = megabytes(packBytes(pack));
+  const status = installed ? `받음 · ${size}${users ? ` · 채팅 ${users}개 사용 중` : ''}` : downloading !== null ? `받는 중 ${megabytes(downloading)} / ${size}` : `${size} 내려받기 필요`;
+  const [label, Icon, onPress]: [string, Component<IconProps>, () => void] =
+    downloading !== null
+      ? [`${pack.title} 받기 취소`, CancelIcon, () => semantic.cancel(pack.id)]
+      : installed
+        ? [`${pack.title} 삭제`, RemoveIcon, () => act(() => semantic.remove(pack.id), () => {})]
+        : [`${pack.title} 내려받기`, DownloadIcon, () => void semantic.download(pack.id)];
+  const disabled = !installed && downloading === null && !props.source;
+  return (
+    <View gap={8}>
+      <View row items="center" gap={8}>
+        <View flex gap={4}>
+          <Typo size="sm" weight="medium">
+            {pack.title}
+          </Typo>
+          <Note text={`${pack.note} ${status}`} />
+        </View>
+        {IconButton ? <IconButton variant="plain" size="medium" icon={Icon} accessibilityLabel={label} disabled={disabled} onPress={onPress} /> : <Button variant="outline" size="small" label={label} disabled={disabled} onPress={onPress} />}
+      </View>
+      {state.error ? <PackError app={props.app} state={state} /> : null}
+    </View>
+  );
+}
+
+/** Why a pack could not download or encode, with a way to try again. */
+function PackError(props: { app: App; state: PackState }) {
+  const { Button } = crack();
+  const { pack, error } = props.state;
+  return (
+    <Fragment>
+      <Note text={error || ''} tone="error" />
+      <Button variant="outline" size="small" label={`${pack.title} 다시 시도`} onPress={() => props.app.semantic?.retry(pack.id)} />
+    </Fragment>
+  );
+}
+
+/** One encoder pack a provider runs: whether a connection reaches it, how many chats use it, and the connection every chat sends it on. */
+function CloudPack(props: { app: App; state: PackState; users: number }) {
+  const { Typo, View } = crack();
+  const { state, users } = props;
+  const { pack, installed } = state;
+  const semantic = props.app.semantic;
+  if (!semantic || !pack.cloud) return null;
+  const provider = pack.cloud.provider;
+  const connections = (props.app.ai?.credentials() || []).filter((credential) => credential.provider === provider);
+  const status = state.missing || (installed ? `AI 연결로 보냄${users ? ` · 채팅 ${users}개 사용 중` : ''}` : '');
+  return (
+    <View gap={8}>
+      <View gap={4}>
+        <Typo size="sm" weight="medium">
+          {pack.title}
+        </Typo>
+        <Note text={`${pack.note} ${status}`.trim()} />
+      </View>
+      {connections.length ? (
+        <SelectRow label={`${pack.title} AI 연결`} value={state.credential || ''} groups={[...unlistedOf(connections, state.credential), ...aiHelpers().credentialGroups(connections)]} onChange={(credential) => act(() => semantic.connect(pack.id, credential), () => {})} />
+      ) : null}
+      {state.error ? <PackError app={props.app} state={state} /> : null}
+    </View>
+  );
+}
+
+/** The encoder packs every chat shares: the ones downloaded to this device, and the connections the cloud ones are sent on. */
+function Packs(props: SharedParams) {
+  const { app } = props;
+  const state = useSemantic(app);
+  useCredentials(app);
+  const device = state?.available ? state.packs.filter((each) => !each.pack.cloud) : [];
+  const cloud = state ? state.packs.filter((each) => each.pack.cloud) : [];
+  return (
+    <Fragment>
+      <Section>
+        <Note text="뜻으로 찾기가 쓰는 모델입니다. 내려받은 모델과 클라우드 모델의 AI 연결은 모든 채팅이 함께 쓰고, 어느 모델을 쓸지는 채팅마다 그 채팅의 뜻으로 찾기에서 고릅니다." />
+      </Section>
+      <Section title="내려받는 모델">
+        <Note text="이 기기에서만 돌아가고, 쓰는 글을 어디로도 보내지 않습니다. 모델을 삭제하면 그 모델을 쓰던 모든 채팅에서 꺼집니다." />
+        {!state || state.available === false ? <Note text="이 앱에는 내려받는 모델을 돌리는 부분이 들어 있지 않습니다." tone="error" /> : null}
+        {state?.available && !state.source ? <Note text="이 빌드에는 모델을 내려받을 주소가 정해져 있지 않습니다." tone="error" /> : null}
+        {state ? device.map((each) => <DevicePack key={each.pack.id} app={app} state={each} users={usersOf(state.chosen, each.pack.id)} source={state.source} />) : null}
+      </Section>
+      {state && cloud.length ? (
+        <Section title="클라우드 모델">
+          <Note text="기억과, 잠시 멈춘 뒤의 쓰는 글을 고른 AI 연결로 Google이나 OpenAI에 보냅니다. 답변은 보내지 않습니다." />
+          {cloud.map((each) => (
+            <CloudPack key={each.pack.id} app={app} state={each} users={usersOf(state.chosen, each.pack.id)} />
+          ))}
+        </Section>
+      ) : null}
+    </Fragment>
+  );
+}
+
+const packsScreen = defineScreen<SharedParams>('hyperthymesia/packs', (props) => <Page {...props} title={PACKS_TITLE} content={() => <Packs {...props.route.params} />} />);
+
+/** Which of the packs this device can use the chat finds memories by meaning with. */
+function Semantic(props: RoomParams) {
+  const { app, chatId } = props;
+  const { Button, RadioGroup, RadioItem, View } = crack();
+  const state = useSemantic(app);
+  const semantic = app.semantic;
+  const usable = state ? state.packs.filter((each) => each.installed && (state.available || each.pack.cloud)) : [];
+  const chosen = usable.find((each) => state?.chosen.get(chatId) === each.pack.id)?.pack.id || '';
+  const progress = state?.indexing.get(chatId);
+  return (
+    <Fragment>
+      <Section>
+        <Note text="모델을 켜면, 쓰는 글과 낱말이 겹치지 않아도 뜻이 가까운 기억을 찾아 자동으로 떠올립니다. 한 채팅에는 하나만 켤 수 있습니다. 내려받은 모델은 이 기기에서만 돌아가고, 클라우드 모델은 이 채팅의 기억과, 잠시 멈춘 뒤의 쓰는 글을 그 모델의 AI 연결로 보냅니다." />
+        {state && !usable.length ? <Note text="쓸 수 있는 모델이 아직 없습니다. 아래에서 모델을 내려받거나 클라우드 모델의 AI 연결을 고르면 여기서 켤 수 있습니다." /> : null}
+        {state && semantic && RadioGroup && RadioItem && usable.length ? (
+          <RadioGroup itemVariant="plain" gap={16} value={chosen} onChangeItem={(value) => act(() => semantic.choose(chatId, value || null), () => {})}>
+            <RadioItem item={{ value: '', label: '사용 안 함' }} />
+            {usable.map(({ pack, error }) => (
+              <View key={pack.id} gap={8}>
+                <RadioItem item={{ value: pack.id, label: pack.title, description: pack.cloud ? `${pack.note} AI 연결로 보냄` : pack.note }} />
+                {progress?.pack === pack.id ? <Note text={`이 채팅의 기억 ${progress.total}개 중 ${progress.done}개를 준비했습니다. 나머지는 준비될 때까지 낱말로만 찾습니다.`} /> : null}
+                {error && pack.id === chosen ? <Button variant="outline" size="small" label="다시 시도" onPress={() => semantic.retry(pack.id)} /> : null}
+              </View>
+            ))}
+          </RadioGroup>
+        ) : null}
+      </Section>
+      <Section title={MODEL_TITLE}>
+        <LinkRow label={PACKS_TITLE} desc="모델을 내려받거나 지우고, 클라우드 모델을 보낼 AI 연결을 고릅니다." onPress={() => packsScreen.open({ app, chatId })} />
+      </Section>
+    </Fragment>
+  );
+}
+
+const semanticScreen = defineScreen<RoomParams>('hyperthymesia/semantic', (props) => <Page {...props} title={SEMANTIC_TITLE} content={() => <Semantic {...props.route.params} />} />);
+
+const learningScreen = defineScreen<RoomParams>('hyperthymesia/learning', (props) => <Page {...props} title={LEARN_LABEL} content={() => <Learning {...props.route.params} />} />);
+
+/** The models the chosen connection offers, with its default first. */
+function Model(props: { credential: Credential | undefined; model: string; onChange: (model: string) => void }) {
+  const helpers = aiHelpers();
+  const groups: OptionGroup[] = props.credential ? helpers.providerModels(props.credential.provider, props.credential) : [];
+  const fallback = props.credential ? helpers.defaultModel(props.credential.provider) : '';
+  return <SelectRow label="모델" value={props.model} groups={[['', [[`연결의 기본 모델${fallback ? ` (${fallback})` : ''}`, '']]], ...groups]} onChange={props.onChange} />;
+}
+
+interface RoomState {
+  learned: number;
+  rules: number;
+  pinned: number;
+  latest: LogItem | undefined;
+}
+
+function Room(props: RoomParams) {
+  const { app, chatId } = props;
+  const { Switch } = crack();
+  const owned = useOwned(app, chatId);
+  const { choice, status } = useLearning(app, chatId);
+  useCredentials(app);
+  const consented = useGiven(app.consents, chatId);
+  const rerollsOff = useGiven(app.rerollsOff, chatId);
+  const checking = useGiven(app.recallChecks, chatId);
+  const replyChecking = useGiven(app.replyChecks, chatId);
+  useSyncExternalStore(
+    (onChange) => app.decider.onChange(onChange),
+    () => app.decider.credential(),
+  );
+  const decidable = app.decidesWith(chatId) !== undefined;
+  const lacks = app.replyCheckLacks(chatId);
+  const [state, reload] = useLoaded(async (): Promise<RoomState> => {
+    await app.ready;
+    const pins = await app.graph.pins(chatId);
+    const { entries } = await app.view(chatId);
+    const learned = entries.filter((entry) => entry.source === LEARNED_SOURCE).length;
+    const { items } = await app.changelog(chatId, 1);
+    return { learned, rules: entries.length - learned, pinned: pins.size, latest: items[0] };
+  });
+  const { through } = status;
+  useEffect(() => {
+    if (through) reload();
+  }, [through]);
+  const semantic = useSemantic(app);
+  const found = semantic?.packs.find((each) => each.installed && each.pack.id === semantic.chosen.get(chatId));
+  const indexing = semantic?.indexing.get(chatId);
+  const learning = !choice ? '꺼짐' : status.state === 'working' ? '배우는 중' : status.state === 'idle' ? `${choice.auto ? '' : '수동 · '}끝난 턴 ${status.waiting}개 대기 중` : status.note;
+  return (
+    <Fragment>
+      <Section>
+        {app.choices.everyRoom ? null : (
+          <Switch
+            accessibilityLabel={OPT_IN_LABEL}
+            label={OPT_IN_LABEL}
+            description={OPT_IN_NOTE}
+            disabled={owned === undefined}
+            value={!!owned}
+            onValueChange={(value) => act(() => app.choices.set(chatId, value ? 'hyperthymesia' : 'lore-injector'), reload)}
+          />
+        )}
+        <Note text={app.choices.everyRoom ? EVERY_ROOM_NOTE : OPT_IN_EFFECT_NOTE} />
+      </Section>
+      <Section title="메시지에 기억 사용">
+        <Switch accessibilityLabel={CONSENT_LABEL} label={CONSENT_LABEL} description={CONSENT_NOTE} disabled={!owned} value={consented} onValueChange={(value) => act(() => app.consents.set(chatId, value), () => {})} />
+        <Switch
+          accessibilityLabel={REROLL_LABEL}
+          label={REROLL_LABEL}
+          description={REROLL_NOTE}
+          disabled={!owned || !consented}
+          value={consented && !rerollsOff}
+          onValueChange={(value) => act(() => app.rerollsOff.set(chatId, !value), () => {})}
+        />
+        <Switch
+          accessibilityLabel={CHECK_LABEL}
+          label={CHECK_LABEL}
+          description={CHECK_NOTE}
+          disabled={!owned || !decidable}
+          value={decidable && checking}
+          onValueChange={(value) => act(() => app.recallChecks.set(chatId, value), () => {})}
+        />
+      </Section>
+      <Section title="답변 확인">
+        <Switch
+          accessibilityLabel={REPLY_CHECK_LABEL}
+          label={REPLY_CHECK_LABEL}
+          description={REPLY_CHECK_NOTE}
+          disabled={!owned || lacks !== null}
+          value={lacks === null && replyChecking}
+          onValueChange={(value) => act(() => app.replyChecks.set(chatId, value), () => {})}
+        />
+        {lacks ? <Note text={REPLY_CHECK_LACKS[lacks]} /> : null}
+      </Section>
+      <Section title="기억 관리">
+        <LinkRow label={MEMORY_TITLE} desc={state ? `배운 기억 ${state.learned}개 · 규칙 ${state.rules}개` : undefined} onPress={() => memoryScreen.open({ app, chatId })} />
+        <LinkRow
+          label={CHANGELOG_TITLE}
+          desc={state ? (state.latest ? `최근 ${whenOf(state.latest.at)} · ${CAUSES[state.latest.cause]}` : '아직 바뀐 적이 없습니다.') : undefined}
+          onPress={() => changelogScreen.open({ app, chatId })}
+        />
+        <LinkRow label={COLLECTIONS_TITLE} desc={state ? `사용 중 ${state.pinned}개` : undefined} onPress={() => collectionsScreen.open({ app, chatId })} />
+        <LinkRow label={SEMANTIC_TITLE} desc={found ? `${found.pack.title}${indexing ? ` · 준비 중 ${indexing.done}/${indexing.total}` : found.error ? ' · 오류' : ''}` : '꺼짐'} onPress={() => semanticScreen.open({ app, chatId })} />
+      </Section>
+      <Section title="AI 학습">
+        <LinkRow label={LEARN_LABEL} desc={learning} onPress={() => learningScreen.open({ app, chatId })} />
+      </Section>
+      <Section title={MODEL_TITLE}>
+        <LinkRow label={SHARED_ROW} desc={connectionsOf(app.destinations())} onPress={() => sharedScreen.open({ app, chatId })} />
+      </Section>
+    </Fragment>
+  );
+}
+
+/** The connections learning and the checks ask, in a line. */
+function connectionsOf(sent: Destinations): string {
+  const named = (to: Destination[], what: string) => (to.length ? [`${what}: ${aiHelpers().credentialLabel(to[0].credential)}`] : []);
+  return [...named(sent.turns, '학습'), ...named(sent.replies, '판단')].join(' · ') || 'AI 연결, 뜻으로 찾기 모델, 규칙 모음, 기억 파일';
+}
+
+const fileStamp = (at: Date) => `${at.getFullYear()}${String(at.getMonth() + 1).padStart(2, '0')}${String(at.getDate()).padStart(2, '0')}-${String(at.getHours()).padStart(2, '0')}${String(at.getMinutes()).padStart(2, '0')}`;
+
+/** Every room's memory to a file in the Download folder, and back from a file the player picks. */
+function Backup(props: SharedParams) {
+  const { app } = props;
+  const { userFiles } = app;
+  const { Button } = crack();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ text: string; ok: boolean } | null>(null);
+  const [password, setPassword] = useState('');
+  if (!userFiles) return null;
+  const run = (work: () => Promise<string | null>) => {
+    setBusy(true);
+    setResult(password ? { text: '암호를 처리하는 중... (1분 정도 걸릴 수 있습니다)', ok: true } : null);
+    work().then(
+      (text) => text && setResult({ text, ok: true }),
+      (error: unknown) => setResult({ text: errorMessage(error), ok: false }),
+    ).finally(() => setBusy(false));
+  };
+  const exportFile = () =>
+    run(async () => {
+      const { text, file } = await app.exportMemories(password);
+      const where = await userFiles.saveText(`${MEMORY_FORMAT}-${fileStamp(new Date())}${password ? '.age' : ''}.txt`, text, 'text/plain');
+      return `${password ? '암호화해 ' : ''}채팅 ${file.tables.room.length}개, 규칙 모음 ${file.tables.collection.length}개를 저장했습니다: ${where}`;
+    });
+  const importFile = () =>
+    run(async () => {
+      const picked = await userFiles.openText();
+      if (!picked) return null;
+      const file = await app.readMemories(picked.text, password);
+      const rooms = file.tables.room.length;
+      const collections = file.tables.collection.length;
+      const pressed = await crack().showDialog({
+        title: BACKUP_TITLE,
+        description: `${picked.name}${file.exportedAt ? ` (${whenOf(file.exportedAt)})` : ''}의 채팅 ${rooms}개와 규칙 모음 ${collections}개를 이 기기에 가져옵니다. 이 기기에 같은 채팅이나 규칙 모음이 있으면 파일의 내용으로 바뀝니다.`,
+        primaryLabel: '가져오기',
+        secondaryLabel: '취소',
+      });
+      if (pressed !== 'primary') return null;
+      await app.importMemories(file);
+      return `채팅 ${rooms}개와 규칙 모음 ${collections}개를 가져왔습니다.`;
+    });
+  return (
+    <Section>
+      <Note text={BACKUP_NOTE} />
+      <TextRow label="비밀번호 (선택)" desc={PASSWORD_NOTE} value={password} secret disabled={busy} onChange={setPassword} />
+      <ButtonRow>
+        <Button variant="outline" size="default" label="파일로 내보내기" disabled={busy} onPress={exportFile} />
+        <Button variant="outline" size="default" label="파일에서 가져오기" disabled={busy} onPress={importFile} />
+      </ButtonRow>
+      {result ? <Note text={result.text} tone={result.ok ? 'ok' : 'error'} /> : null}
+    </Section>
+  );
+}
+
+const backupScreen = defineScreen<SharedParams>('hyperthymesia/backup', (props) => <Page {...props} title={BACKUP_TITLE} content={() => <Backup {...props.route.params} />} />);
+
+/** The collections this device has, each switched on or off for the room. */
+function Collections(props: RoomParams) {
+  const { app, chatId } = props;
+  const { Button, Switch, View } = crack();
+  const [collections, reload] = useLoaded(async () => {
+    await app.ready;
+    const pins = await app.graph.pins(chatId);
+    const listed = [];
+    for (const collection of await app.graph.collections()) {
+      listed.push({ collection, rules: (await app.graph.rules(collection.head)).length, pinned: pins.get(collection.id) ?? null });
+    }
+    return listed;
+  });
+  return (
+    <Fragment>
+      <Section>
+        <Note text="모음을 켜면 지금 버전이 이 채팅에 고정됩니다. 다른 채팅에서 고쳐도 이 채팅은 고정된 버전을 씁니다." />
+        {collections && !collections.length ? <Note text="아직 규칙 모음이 없습니다. 아래에서 만들면 여기서 켤 수 있습니다." /> : null}
+        {collections?.map(({ collection, rules, pinned }) => {
+          const outdated = pinned !== null && pinned !== collection.head;
+          return (
+            <View key={collection.id} gap={8}>
+              <Switch
+                accessibilityLabel={collection.title}
+                label={collection.title}
+                description={`규칙 ${rules}개${outdated ? ' · 새 버전 있음' : ''}`}
+                value={pinned !== null}
+                onValueChange={(value) => act(() => app.pin(chatId, collection.id, value ? collection.head : null), reload)}
+              />
+              {outdated ? (
+                <ButtonRow>
+                  <Button variant="outline" size="small" label={`${collection.title} 새 버전 쓰기`} onPress={() => act(() => app.pin(chatId, collection.id, collection.head), reload)} />
+                </ButtonRow>
+              ) : null}
+            </View>
+          );
+        })}
+      </Section>
+      <Section title={MODEL_TITLE}>
+        <LinkRow label={LIBRARY_TITLE} desc="모음을 만들고, 모음의 규칙을 고칩니다." onPress={() => libraryScreen.open({ app, chatId })} />
+      </Section>
+    </Fragment>
+  );
+}
+
+/** The collections this device has, for every room: each opens to its rules, and new ones are made here. */
+function Library(props: SharedParams) {
+  const { app, chatId } = props;
+  const { Button } = crack();
+  const [collections] = useLoaded(async () => {
+    await app.ready;
+    const listed = [];
+    for (const collection of await app.graph.collections()) listed.push({ collection, rules: (await app.graph.rules(collection.head)).length });
+    return listed;
+  });
+  return (
+    <Section>
+      <Note
+        text={`모음을 고치면 새 버전이 생깁니다. 모음을 켜 둔 채팅은 그 채팅의 규칙 모음에서 새 버전 쓰기를 누를 때까지 고정된 버전을 씁니다.${chatId ? ' 지금 설정하던 채팅은 고친 모음을 쓰고 있으면 바로 새 버전으로 옮겨 갑니다.' : ''}`}
+      />
+      {collections && !collections.length ? <Note text="아직 규칙 모음이 없습니다." /> : null}
+      {collections?.map(({ collection, rules }) => (
+        <LinkRow key={collection.id} label={collection.title} desc={`규칙 ${rules}개`} onPress={() => collectionScreen.open({ app, chatId, collectionId: collection.id })} />
+      ))}
+      <Button
+        variant="outline"
+        size="default"
+        fullWidth
+        label="규칙 모음 만들기"
+        onPress={() => {
+          app.ready
+            .then(() => app.graph.createCollection(`규칙 모음 ${(collections?.length || 0) + 1}`))
+            .then((created) => collectionScreen.open({ app, chatId, collectionId: created.id }), fail);
+        }}
+      />
+    </Section>
+  );
+}
+
+const libraryScreen = defineScreen<SharedParams>('hyperthymesia/library', (props) => (
+  <Page {...props} title={LIBRARY_TITLE} content={(visits) => <Library key={visits} {...props.route.params} />} />
+));
+
+const collectionsScreen = defineScreen<RoomParams>('hyperthymesia/collections', (props) => (
+  <Page {...props} title={COLLECTIONS_TITLE} content={(visits) => <Collections key={visits} {...props.route.params} />} />
+));
+
+const KINDS: Record<string, string> = { entity: '인물·사물', scene: '장면', rule: '규칙', state: '상태', promise: '약속', report: '전해 들은 일' };
+const ORIGINS: Record<string, string> = { player: '플레이어가 말함', scene: '장면에서 확인', inferred: '대화에서 추론' };
+const PHASES: Record<string, string> = { open: '아직 지키지 않음', due: '지킬 때가 됨' };
+const PREDICATES: Record<string, string> = { held_by: '가진 사람', located_in: '있는 곳', relationship: '관계' };
+const ROLE_NAMES: Record<string, string> = { actor: '한 사람', recipient: '받는 사람', item: '물건', location: '장소', witness: '본 사람', condition: '조건', speaker: '말한 사람', about: '내용', subject: '대상', holder: '가진 사람', place: '있는 곳', qualifier: '상대', reason: '계기' };
+const EDITED = '직접 고침';
+const CUE_KINDS: Record<string, string> = { alias: '다른 이름', phrase: '표현', question: '질문', action: '행동', condition: '조건' };
+
+interface Detail {
+  label: string;
+  /** Plain text, or chips. */
+  value: string | string[];
+  quote?: string;
+}
+
+/**
+ * What the room learned at `revision`, the phase of its promise, and the title of a node the room
+ * knows. An authored rule is not learned, so it has neither.
+ */
+function learnedOf(view: RoomView, revision: number) {
+  const known = view.known.find((each) => each.revision === revision);
+  const phase = known && view.known.find((each) => each.predicate === 'phase' && each.roles.some((role) => role.name === 'subject' && role.target === known.nodeId));
+  const titleOf = (nodeId: string) => view.known.find((each) => each.nodeId === nodeId)?.title || '';
+  return { known, phase, titleOf };
+}
+
+/** What one entry shows when it is open, from what the room's view holds: nothing it filtered out. */
+export function detailsOf(entry: Entry, view: RoomView, cited: Cited | undefined): Detail[] {
+  const { known, phase, titleOf } = learnedOf(view, entry.revision);
+  const kind = KINDS[entry.kind] || entry.kind;
+  if (!known) return [{ label: '종류', value: kind }, { label: '출처', value: `규칙 모음 · ${entry.source}` }, { label: '버전', value: `r${entry.revision} · 이 채팅에 고정된 버전` }];
+  const value = known.kind === 'state' && known.value ? `${PREDICATES[known.predicate] || known.predicate} = ${titleOf(known.value) || known.value}` : '';
+  const details: Detail[] = [{ label: '종류', value: [kind, phase ? PHASES[phase.value || ''] || phase.value : value].filter(Boolean).join(' · ') }];
+  const how = known.edited ? EDITED : ORIGINS[known.origin];
+  if (how) details.push({ label: '확인한 방법', value: how });
+  const roles = known.roles.flatMap((role) => (titleOf(role.target) ? [`${ROLE_NAMES[role.name] || role.name} · ${titleOf(role.target)}`] : []));
+  if (roles.length) details.push({ label: '관련 인물·물건', value: roles });
+  for (const { pos, quote } of cited?.quotes || []) details.push({ label: '근거', value: `메시지 ${pos}`, quote });
+  if (cited?.cues.length) details.push({ label: '찾는 말', value: cited.cues.map((cue) => `${cue.term} · ${CUE_KINDS[cue.kind] || cue.kind}`) });
+  const earlier = known.earlier ? ` · 이전 버전 ${known.earlier}개` : '';
+  details.push({ label: '버전', value: `r${known.revision}${earlier} · ${known.edited ? EDITED : `메시지 ${known.pos}에서 ${known.earlier ? '바뀜' : '배움'}`}` });
+  return details;
+}
+
+export function Details(props: { body: string; details: Detail[] }) {
+  const { Typo, View } = crack();
+  return (
+    <View gap={12} pb={8}>
+      <Typo size="sm">{props.body}</Typo>
+      <View bg="secondary" rounded={12} ph={14} pv={12} gap={8}>
+        {props.details.map((detail, index) => (
+          <View key={index} row gap={14}>
+            <Typo size="xs" fontColor="mutedForeground" style={{ width: 84 }}>
+              {detail.label}
+            </Typo>
+            <View flex gap={2}>
+              {detail.quote ? (
+                <View style={{ borderLeftWidth: 2, paddingLeft: 8 }} borderColor="border">
+                  <Typo size="xs">{`“${detail.quote}”`}</Typo>
+                </View>
+              ) : null}
+              {Array.isArray(detail.value) ? (
+                <View row gap={4} style={{ flexWrap: 'wrap' }}>
+                  {detail.value.map((chip) => (
+                    <View key={chip} border rounded={6} ph={6}>
+                      <Typo size="xs">{chip}</Typo>
+                    </View>
+                  ))}
+                </View>
+              ) : (
+                <Typo size="xs" weight={detail.quote ? undefined : 'medium'} fontColor={detail.quote ? 'mutedForeground' : undefined}>
+                  {detail.value}
+                </Typo>
+              )}
+            </View>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+interface MemoryParams extends RoomParams {
+  /** The one entry to show, open, by its node. */
+  focus?: string;
+}
+
+/**
+ * What the room remembers: the rules of its collections and what it learned, as the composer sees
+ * them. Each opens to its details, and to editing them. With `focus`, only that entry shows, open.
+ */
+function Memory(props: MemoryParams & { navigation: Navigation }) {
+  const { app, chatId, navigation } = props;
+  const { Button, Divider, InputBar, NavigationHeader, View } = crack();
+  const visits = useVisits(navigation);
+  const { status } = useLearning(app, chatId);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set(props.focus ? [props.focus] : []));
+  const [focus, setFocus] = useState(props.focus);
+  const [removed, setRemoved] = useState<Entry | null>(null);
+  const [query, setQuery] = useState('');
+  const [state, reload] = useLoaded(async () => {
+    await app.ready;
+    const view = await app.view(chatId);
+    return { view, cited: await app.cited(view.entries.map((entry) => entry.revision)) };
+  });
+  const { through } = status;
+  useEffect(() => {
+    if (through) reload();
+  }, [through]);
+  const toggle = (nodeId: string) =>
+    setOpen((before) => {
+      const next = new Set(before);
+      if (!next.delete(nodeId)) next.add(nodeId);
+      return next;
+    });
+  const edit = (entry: Entry) => {
+    if (entry.collectionId) ruleScreen.open({ app, chatId, collectionId: entry.collectionId, nodeId: entry.nodeId });
+    else memoryEditScreen.open({ app, chatId, revision: entry.revision });
+  };
+  const shown = state && (focus ? state.view.entries.filter((entry) => entry.nodeId === focus) : query.trim() ? state.view.find(query) : state.view.entries);
+  useEffect(() => {
+    if (visits) reload();
+  }, [visits]);
+  const remove = (entry: Entry) => act(() => app.amend(chatId, [{ from: entry.revision, put: null }], 'delete'), () => (setRemoved(entry), reload()));
+  const restore = (entry: Entry) => act(() => app.amend(chatId, [{ from: entry.revision, put: {} }], 'restore'), () => (setRemoved(null), reload()));
+  const searchable = !!state?.view.entries.length && !focus;
+  const header = searchable && InputBar ? (
+    <NavigationHeader
+      variant="back"
+      divider
+      onBackPress={() => navigation.goBack()}
+      title={
+        <View style={{ paddingRight: 12 }}>
+          <InputBar placeholder="기억 검색" accessibilityLabel="기억 검색" value={query} onChangeText={setQuery} />
+        </View>
+      }
+    />
+  ) : undefined;
+  return (
+    <ScreenPage title={MEMORY_TITLE} navigation={navigation} header={header}>
+      <Section>
+        {removed ? (
+          <View row items="center" gap={12}>
+            <View flex>
+              <Note text={`“${removed.title}”을 지웠습니다.`} />
+            </View>
+            <Button variant="outline" size="small" label="되돌리기" onPress={() => restore(removed)} />
+          </View>
+        ) : null}
+        {state && !state.view.entries.length ? <Note text="켜 둔 모음의 규칙도, 대화에서 배운 것도 아직 없습니다." /> : null}
+        {focus ? <Button variant="outline" size="small" label="모든 기억 보기" onPress={() => setFocus(undefined)} /> : null}
+        {searchable && !InputBar ? <TextRow placeholder="기억 검색" value={query} onChange={setQuery} /> : null}
+        {shown && !shown.length && query.trim() && !focus ? <Note text="찾는 기억이 없습니다." /> : null}
+        {shown && !shown.length && focus ? <Note text="이 기억은 이제 없습니다." /> : null}
+        {state && shown?.map((entry, index) => {
+          const expanded = open.has(entry.nodeId);
+          const about = `${KINDS[entry.kind] || entry.kind} · ${entry.source}`;
+          return (
+            <View key={entry.revision} gap={8}>
+              {index ? <Divider /> : null}
+              <LinkRow label={entry.title} desc={expanded ? about : `${about} · ${entry.body}`} expanded={expanded} onPress={() => toggle(entry.nodeId)} />
+              {expanded ? (
+                <Fragment>
+                  <Details body={entry.body} details={detailsOf(entry, state.view, state.cited.get(entry.revision))} />
+                  <ButtonRow>
+                    <Button variant="outline" size="small" label="수정" onPress={() => edit(entry)} />
+                    {entry.collectionId ? null : <Button variant="outline" size="small" label="삭제" onPress={() => remove(entry)} />}
+                  </ButtonRow>
+                </Fragment>
+              ) : null}
+            </View>
+          );
+        })}
+      </Section>
+    </ScreenPage>
+  );
+}
+
+interface MemoryEditParams extends RoomParams {
+  revision: number;
+}
+
+const PHASE_OPTIONS: Option[] = [
+  ['아직 지키지 않음', 'open'],
+  ['지킬 때가 됨', 'due'],
+  ['지킴', 'fulfilled'],
+  ['그만둠', 'abandoned'],
+];
+
+/** A learned entry's text, cues, privacy, and the promise's phase or the state's holder or place, as the player corrects them. */
+function MemoryEditor(props: MemoryEditParams & { view: RoomView; cited: Cited | undefined; back: () => void }) {
+  const { app, chatId, view } = props;
+  const { Button, Pressable, Switch, Typo, View } = crack();
+  const { known, phase, titleOf } = learnedOf(view, props.revision);
+  const valueRole = known?.kind === 'state' ? VALUE_ROLE[known.predicate] : undefined;
+  const [title, setTitle] = useState(known?.title || '');
+  const [body, setBody] = useState(known?.body || '');
+  const [phaseValue, setPhaseValue] = useState(phase?.value || '');
+  const [value, setValue] = useState(known?.value || '');
+  const [cues, setCues] = useState(props.cited?.cues || []);
+  const [typed, setTyped] = useState('');
+  const [secret, setSecret] = useState(false);
+  if (!known) return <Section><Note text="이 기억은 이미 바뀌었습니다. 목록에서 다시 열어 주세요." /></Section>;
+  const people: Option[] = view.known.filter((each) => each.kind === 'entity').map((each) => [each.title, each.nodeId]);
+  const complete = !!title.trim() && !!body.trim();
+  const addCue = () => {
+    const term = typed.trim();
+    if (term && !cues.some((cue) => cue.term === term)) setCues([...cues, { kind: 'phrase', term }]);
+    setTyped('');
+  };
+  const changeValue = (next: string) => {
+    const [before, after] = [titleOf(value), titleOf(next)];
+    if (before && after) {
+      setBody(body.split(before).join(after));
+      setTitle(title.split(before).join(after));
+    }
+    setValue(next);
+  };
+  const unnamed = valueRole && value !== known.value && titleOf(value) && !body.includes(titleOf(value));
+  const save = () => {
+    const roles = valueRole ? known.roles.map((role) => (role.name === valueRole ? { ...role, target: value } : role)) : undefined;
+    const changes: Amendment[] = [{ from: known.revision, put: { title: title.trim(), body: body.trim(), value: valueRole ? value : undefined, roles, cues, audience: secret ? 'restricted' : 'public' } }];
+    if (phase && phaseValue !== phase.value) changes.push({ from: phase.revision, put: { title: `${title.trim()} · ${phaseValue}`, value: phaseValue } });
+    act(() => app.amend(chatId, changes, 'edit'), props.back);
+  };
+  return (
+    <Section>
+      <TextRow label="제목" value={title} onChange={setTitle} />
+      <TextRow label="내용" desc="기억에 그대로 쓰일 한두 문장" value={body} onChange={setBody} multiline />
+      {phase ? <SelectRow label="약속 단계" desc="지킴이나 그만둠으로 바꾸면 더는 떠올리지 않습니다." value={phaseValue} options={PHASE_OPTIONS} onChange={setPhaseValue} /> : null}
+      {valueRole ? <SelectRow label={ROLE_NAMES[valueRole] || valueRole} desc="이 채팅이 아는 인물 가운데서 고릅니다." value={value} options={people} onChange={changeValue} /> : null}
+      {valueRole && value !== known.value ? <Note text={unnamed ? `내용에 “${titleOf(value)}”이(가) 없습니다. 메시지에는 내용이 그대로 붙으니, 내용을 고쳐 주세요.` : '내용과 제목의 이름도 함께 바꿨습니다. 메시지에는 내용이 그대로 붙으니, 문장을 확인해 주세요.'} /> : null}
+      <View gap={8}>
+        <Typo size="sm" weight="medium">
+          찾는 말
+        </Typo>
+        <Note text="입력창에서 이 말이 나오면 떠올립니다. 보내지는 않습니다." />
+        {cues.length ? (
+          <View row gap={4} style={{ flexWrap: 'wrap' }}>
+            {cues.map((cue) => (
+              <Pressable key={cue.term} row items="center" gap={4} border rounded={6} ph={6} accessibilityRole="button" accessibilityLabel={`${cue.term} 빼기`} onPress={() => setCues(cues.filter((each) => each !== cue))}>
+                <Typo size="xs">{`${cue.term} · ${CUE_KINDS[cue.kind] || cue.kind}`}</Typo>
+                <Typo size="xs" fontColor="mutedForeground">
+                  ×
+                </Typo>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        <TextRow placeholder="새 찾는 말" value={typed} onChange={setTyped} />
+        <Button variant="outline" size="small" label="찾는 말 추가" disabled={!typed.trim()} onPress={addCue} />
+      </View>
+      <Switch accessibilityLabel="비밀로 하기" label="비밀로 하기" description="이 목록과 입력창, 보내는 메시지에서 빠집니다. 규칙 모음의 비밀 규칙과 같습니다." value={secret} onValueChange={setSecret} />
+      <Note text="근거와 관련 인물은 대화에서 배운 그대로 남습니다. 앞선 메시지를 고치거나 다시 생성해 대화가 되감기면, 그 뒤에 한 수정도 함께 되돌아갑니다." />
+      <Button label="저장" size="default" disabled={!complete} onPress={save} />
+    </Section>
+  );
+}
+
+function MemoryEditPage(props: MemoryEditParams & { back: () => void }) {
+  const [state] = useLoaded(async () => {
+    await props.app.ready;
+    const view = await props.app.view(props.chatId);
+    return { view, cited: (await props.app.cited([props.revision])).get(props.revision) };
+  });
+  if (!state) return null;
+  return <MemoryEditor {...props} view={state.view} cited={state.cited} />;
+}
+
+const memoryEditScreen = defineScreen<MemoryEditParams>('hyperthymesia/memory-edit', (props) => (
+  <Page {...props} title="기억 수정" content={() => <MemoryEditPage {...props.route.params} back={() => props.navigation.goBack()} />} />
+));
+
+const memoryScreen = defineScreen<MemoryParams>('hyperthymesia/memory', (props) => (
+  <Memory {...props.route.params} navigation={props.navigation} />
+));
+
+const CAUSES: Record<LogItem['cause'], string> = {
+  learn: '자동 학습',
+  learn_now: '지금 배우기',
+  learned: '대화에서 배움',
+  edit: EDITED,
+  delete: '삭제',
+  restore: '되돌리기',
+  pin: COLLECTIONS_TITLE,
+  rewind: '대화 되감기',
+  forget: '지운 메시지 반영',
+};
+const CHANGES: Record<EntryChange['change'], string> = { added: '추가', changed: '바뀜', removed: '빠짐' };
+/** How many steps the history shows at first, and how many more each press adds. */
+const CHANGELOG_PAGE = 20;
+
+/** When a step happened, for the player, in the device's time zone. */
+function whenOf(at: number | null): string {
+  if (at === null) return '시간 기록 전';
+  const date = new Date(at);
+  const year = date.getFullYear() === new Date().getFullYear() ? '' : `${date.getFullYear()}년 `;
+  return `${year}${date.getMonth() + 1}월 ${date.getDate()}일 ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+/** What a step did, as its row's title: what caused it and what it touched. */
+function headlineOf(item: LogItem): string {
+  const cause = CAUSES[item.cause];
+  if (item.rewound) return `${cause} · 메시지 ${item.rewound.from}부터`;
+  if (item.messages) return `${cause} · 메시지 ${item.messages.from}~${item.messages.through}`;
+  if (item.collections?.length) {
+    const what = item.collections.map(({ title, was, release }) => `${title} ${release === null ? '끔' : was === null ? '켬' : '새 버전'}`);
+    return `${cause} · ${what.join(', ')}`;
+  }
+  return item.changes.length === 1 ? `${cause} · ${item.changes[0].entry.title}` : cause;
+}
+
+/** How many entries a step added, changed, and removed. */
+function countsOf(item: LogItem): string {
+  const counts = (['added', 'changed', 'removed'] as const).flatMap((change) => {
+    const count = item.changes.filter((each) => each.change === change).length;
+    return count ? [`${CHANGES[change]} ${count}`] : [];
+  });
+  return counts.length ? counts.join(' · ') : '바뀐 기억 없음';
+}
+
+/** One entry a step changed. It opens on the memory page while the room still remembers it. */
+function ChangeRow(props: { change: EntryChange; present: boolean; onPress: () => void }) {
+  const { Pressable, Typo, View } = crack();
+  const { change, entry, before } = props.change;
+  const was = before && before.body !== entry.body ? before.body : '';
+  const content = (
+    <View flex gap={2}>
+      <View row items="center" gap={6}>
+        <View border rounded={6} ph={6}>
+          <Typo size="xs" fontColor={change === 'removed' ? 'mutedForeground' : undefined}>
+            {CHANGES[change]}
+          </Typo>
+        </View>
+        <View flex>
+          <Typo size="sm" weight="medium" numberOfLines={1}>
+            {entry.title}
+          </Typo>
+        </View>
+      </View>
+      <Typo size="xs" fontColor="mutedForeground" numberOfLines={2}>
+        {entry.body}
+      </Typo>
+      {was ? (
+        <Typo size="xs" fontColor="mutedForeground" numberOfLines={2}>
+          {`이전: ${was}`}
+        </Typo>
+      ) : null}
+      {props.present ? null : (
+        <Typo size="xs" fontColor="mutedForeground">
+          지금은 기억에 없음
+        </Typo>
+      )}
+    </View>
+  );
+  if (!props.present) return <View pv={4}>{content}</View>;
+  return (
+    <Pressable row items="center" gap={12} pv={4} pressedEffect accessibilityRole="button" accessibilityLabel={`${CHANGES[change]} ${entry.title}`} onPress={props.onPress}>
+      {content}
+      <Typo size="sm" fontColor="mutedForeground">
+        ›
+      </Typo>
+    </Pressable>
+  );
+}
+
+/** How the room's memory changed, newest first, from its chain. Each step opens to the entries it added, changed, or removed. */
+function Changes(props: RoomParams & { visits: number }) {
+  const { app, chatId } = props;
+  const { Button, Divider, View } = crack();
+  const { status } = useLearning(app, chatId);
+  const [limit, setLimit] = useState(CHANGELOG_PAGE);
+  const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
+  const [log, reload] = useLoaded(async () => {
+    await app.ready;
+    return app.changelog(chatId, limit);
+  });
+  const { through } = status;
+  useEffect(() => {
+    if (through || props.visits || limit > CHANGELOG_PAGE) reload();
+  }, [through, props.visits, limit]);
+  const toggle = (checkpoint: number) =>
+    setOpen((before) => {
+      const next = new Set(before);
+      if (!next.delete(checkpoint)) next.add(checkpoint);
+      return next;
+    });
+  if (!log) return null;
+  return (
+    <Section>
+      {log.items.length ? null : <Note text="아직 바뀐 적이 없습니다. 대화에서 배우거나 기억을 고치면 여기에 남습니다." />}
+      {log.items.map((item, index) => {
+        const expanded = open.has(item.checkpoint);
+        return (
+          <View key={item.checkpoint} gap={8}>
+            {index ? <Divider /> : null}
+            <LinkRow label={headlineOf(item)} desc={`${whenOf(item.at)} · ${countsOf(item)}`} expanded={expanded} onPress={() => toggle(item.checkpoint)} />
+            {expanded ? (
+              <View gap={8} pb={8}>
+                {item.rewound ? (
+                  <Note
+                    text={`메시지 ${item.rewound.from}부터 대화가 수정, 삭제, 다시 생성으로 바뀌어, 그 뒤에 배운 것 ${item.rewound.learned}번${item.rewound.edits ? `과 직접 고친 것 ${item.rewound.edits}번` : ''}을 되돌렸습니다. 바뀐 턴은 다시 배웁니다.`}
+                  />
+                ) : null}
+                {item.changes.length ? (
+                  <View bg="secondary" rounded={12} ph={14} pv={8} gap={4}>
+                    {item.changes.map((change) => (
+                      <ChangeRow
+                        key={`${change.change}:${change.entry.nodeId}`}
+                        change={change}
+                        present={log.present.has(change.entry.nodeId)}
+                        onPress={() => memoryScreen.open({ app, chatId, focus: change.entry.nodeId })}
+                      />
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
+      {log.more ? <Button variant="outline" size="default" fullWidth label="이전 기록 더 보기" onPress={() => setLimit(limit + CHANGELOG_PAGE)} /> : null}
+    </Section>
+  );
+}
+
+const changelogScreen = defineScreen<RoomParams>('hyperthymesia/changelog', (props) => (
+  <Page {...props} title={CHANGELOG_TITLE} content={(visits) => <Changes visits={visits} {...props.route.params} />} />
+));
+
+const roomScreen = defineScreen<RoomParams>('hyperthymesia/room', (props) => (
+  <Page {...props} title={UI_TITLE} content={(visits) => <Room key={visits} {...props.route.params} />} />
+));
+
+interface CollectionParams extends SharedParams {
+  collectionId: string;
+}
+
+/** The collection as it is now, with the rules of its newest release. */
+async function loadCollection(app: App, collectionId: string): Promise<{ collection: Collection; rules: Rule[] } | null> {
+  await app.ready;
+  const collection = (await app.graph.collections()).find((each) => each.id === collectionId);
+  return collection ? { collection, rules: await app.graph.rules(collection.head) } : null;
+}
+
+function CollectionRules(props: CollectionParams) {
+  const { app, chatId, collectionId } = props;
+  const { Button } = crack();
+  const [state] = useLoaded(() => loadCollection(app, collectionId));
+  if (!state) return null;
+  return (
+    <Fragment>
+      <Section>
+        <TextRow
+          label="모음 이름"
+          value={state.collection.title}
+          onChange={(title) => {
+            if (title.trim()) app.graph.renameCollection(collectionId, title.trim()).catch(fail);
+          }}
+        />
+      </Section>
+      <Section title="규칙">
+        {state.rules.length ? null : <Note text="아직 규칙이 없습니다." />}
+        {state.rules.map((rule) => (
+          <LinkRow
+            key={rule.nodeId}
+            label={rule.title}
+            desc={rule.audience === 'restricted' ? `비밀 · ${rule.body}` : rule.body}
+            onPress={() => ruleScreen.open({ app, chatId, collectionId, nodeId: rule.nodeId })}
+          />
+        ))}
+        <Button variant="outline" size="default" fullWidth label="규칙 추가" onPress={() => ruleScreen.open({ app, chatId, collectionId })} />
+      </Section>
+    </Fragment>
+  );
+}
+
+const collectionScreen = defineScreen<CollectionParams>('hyperthymesia/collection', (props) => (
+  <Page {...props} title={COLLECTIONS_TITLE} content={(visits) => <CollectionRules key={visits} {...props.route.params} />} />
+));
+
+interface RuleParams extends CollectionParams {
+  /** The rule to change. Without it the screen writes a new one. */
+  nodeId?: string;
+}
+
+function RuleEditor(props: RuleParams & { collection: Collection; rule?: Rule; back: () => void }) {
+  const { app, chatId, collection, rule } = props;
+  const { Button, Switch } = crack();
+  const [title, setTitle] = useState(rule?.title || '');
+  const [body, setBody] = useState(rule?.body || '');
+  const [secret, setSecret] = useState(rule?.audience === 'restricted');
+  const complete = !!title.trim() && !!body.trim();
+  return (
+    <Section>
+      <TextRow label="제목" value={title} onChange={setTitle} placeholder="등대의 철문" />
+      <TextRow label="내용" desc="기억에 그대로 쓰일 한두 문장" value={body} onChange={setBody} multiline placeholder="등대의 철문은 등대지기의 황동 열쇠로만 열린다." />
+      <Switch
+        accessibilityLabel="비밀 규칙"
+        label="비밀 규칙"
+        description="장면의 모든 인물이 아는 것으로 확인되기 전에는 채팅의 기억에서 빠집니다. 지금은 누가 아는지 확인할 수 없어 항상 빠집니다."
+        value={secret}
+        onValueChange={setSecret}
+      />
+      <ButtonRow>
+        <Button
+          label="저장"
+          size="default"
+          disabled={!complete}
+          onPress={() => act(() => app.edit(chatId ?? null, collection, rule?.nodeId, { title: title.trim(), body: body.trim(), audience: secret ? 'restricted' : 'public' }), props.back)}
+        />
+        {rule ? <Button variant="outline" size="default" label="삭제" onPress={() => act(() => app.edit(chatId ?? null, collection, rule.nodeId, null), props.back)} /> : null}
+      </ButtonRow>
+    </Section>
+  );
+}
+
+function RulePage(props: RuleParams & { back: () => void }) {
+  const [state] = useLoaded(() => loadCollection(props.app, props.collectionId));
+  if (!state) return null;
+  return <RuleEditor {...props} collection={state.collection} rule={state.rules.find((rule) => rule.nodeId === props.nodeId)} />;
+}
+
+const ruleScreen = defineScreen<RuleParams>('hyperthymesia/rule', (props) => (
+  <Page {...props} title={props.route.params.nodeId ? '규칙 수정' : '규칙 추가'} content={() => <RulePage {...props.route.params} back={() => props.navigation.goBack()} />} />
+));
+
+const SENT: readonly [what: 'turns' | 'drafts' | 'memories' | 'replies', label: string][] = [
+  ['turns', '끝난 대화 턴'],
+  ['drafts', '쓰던 메시지'],
+  ['memories', '기억'],
+  ['replies', '답변의 문장'],
+];
+const FEATURES: Record<Feature, string> = { learn: LEARN_LABEL, links: '연결된 기억 확인', replies: REPLY_CHECK_LABEL, checks: '판단 모델 확인', semantic: SEMANTIC_TITLE };
+
+/** What sends to a destination and from which chats, in a line. */
+function featureOf({ feature, pack, learnersOnly }: Destination): string {
+  return [FEATURES[feature], ...(pack ? [pack.title, `채팅 ${pack.rooms}개`] : []), ...(learnersOnly ? ['대화에서 배우는 채팅만'] : [])].join(' · ');
+}
+
+/** Which AI connection and model gets completed turns, drafts, memories, and replies, as the choices are now. */
+function Sent(props: { sent: Destinations }) {
+  const { Typo, View } = crack();
+  return (
+    <View bg="secondary" rounded={12} ph={14} pv={12} gap={10}>
+      {SENT.map(([what, label]) => (
+        <View key={what} row gap={14}>
+          <Typo size="xs" fontColor="mutedForeground" style={{ width: 84 }}>
+            {label}
+          </Typo>
+          <View flex gap={6}>
+            {props.sent[what].length ? (
+              props.sent[what].map((each) => (
+                <View key={`${each.feature}:${each.credential.id}:${each.model}`} gap={2}>
+                  <Typo size="xs" weight="medium">{`${aiHelpers().credentialLabel(each.credential)} · ${modelName(each.credential, each.model)}`}</Typo>
+                  <Typo size="xs" fontColor="mutedForeground">
+                    {featureOf(each)}
+                  </Typo>
+                </View>
+              ))
+            ) : (
+              <Typo size="xs" weight="medium">
+                보내지 않음
+              </Typo>
+            )}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * What every chat shares: where the features send what, the AI connection and model rooms learn
+ * with, the connection whose decision model checks ask, and the pages of what the device keeps for
+ * all of them.
+ */
+function Shared(props: SharedParams) {
+  const { app, chatId } = props;
+  const { ai } = app;
+  const chosen = useLearnModel(app);
+  const decider = useSyncExternalStore(
+    (onChange) => app.decider.onChange(onChange),
+    () => app.decider.credential(),
+  );
+  const decisionModel = useSyncExternalStore(
+    (onChange) => app.decider.onChange(onChange),
+    () => app.decider.model(),
+  );
+  const semantic = useSemantic(app);
+  const { loaded, credentials } = useCredentials(app);
+  const [collections] = useLoaded(async () => {
+    await app.ready;
+    return (await app.graph.collections()).length;
+  });
+  const helpers = ai ? aiHelpers() : undefined;
+  const decidable = credentials.filter((each) => decisionProviderOf(each.provider));
+  const asked = chosen && credentials.find((each) => each.id === chosen.credential);
+  const deciding = decidable.find((each) => each.id === (decider || chosen?.credential));
+  const decidingProvider = deciding && decisionProviderOf(deciding.provider);
+  const decisionGroups = decidingProvider ? decisionModels(decidingProvider) : [];
+  const sent = app.destinations();
+  const installed = semantic ? semantic.packs.filter((each) => each.installed) : [];
+  const packs = [`내려받은 모델 ${installed.filter((each) => !each.pack.cloud).length}개`, `연결된 클라우드 모델 ${installed.filter((each) => each.pack.cloud).length}개`].join(' · ');
+  return (
+    <Fragment>
+      <Section title="데이터 전송 대상">
+        <Sent sent={sent} />
+        <Note text="기능마다 그 기능을 켠 채팅만 보냅니다. 여기에 없는 것은 이 기기 밖으로 나가지 않습니다." />
+        {sent.learnerGone ? <Note text="대화에서 배우는 AI 연결이 사라져 아무것도 배우지 않습니다. 아래에서 다시 골라 주세요." tone="error" /> : null}
+        {sent.deciderGone ? <Note text="고른 판단 모델 연결을 쓸 수 없어 판단 모델 확인을 하지 않습니다. 아래에서 다시 골라 주세요." tone="error" /> : null}
+      </Section>
+      <Section title="AI 학습">
+        <Note text={MODEL_NOTE} />
+        {!ai ? <Note text="AI 플러그인이 없는 앱이라 쓸 수 없습니다." /> : loaded && !credentials.length ? <Note text={`AI 연결이 없습니다. ${SETTINGS_PLACE}에서 추가하면 고를 수 있습니다.`} /> : null}
+        {helpers && credentials.length ? (
+          <SelectRow label="AI 연결" value={chosen?.credential || ''} groups={[...unlistedOf(credentials, chosen?.credential), ...helpers.credentialGroups(credentials)]} onChange={(credential) => act(() => app.learning.setModel({ credential, model: '' }), () => {})} />
+        ) : null}
+        {chosen && asked ? <Model credential={asked} model={chosen.model} onChange={(name) => act(() => app.learning.setModel({ ...chosen, model: name }), () => {})} /> : null}
+      </Section>
+      {helpers && loaded ? (
+        <Section title="판단 모델">
+          {decidable.length ? (
+            <SelectRow
+              label={DECIDER_LABEL}
+              desc={DECIDER_NOTE}
+              value={decider}
+              groups={[['', [[SAME_AS_LEARNING, '']]], ...(decider ? unlistedOf(decidable, decider) : []), ...helpers.credentialGroups(decidable)]}
+              onChange={(credential) => act(() => app.decider.set(credential), () => {})}
+            />
+          ) : (
+            <Note text={`판단 모델이 있는 AI 연결이 없습니다. ${SETTINGS_PLACE}에서 Gemini API Key, OpenAI 호환, OpenRouter 연결을 추가하면 고를 수 있습니다.`} />
+          )}
+          {decidingProvider ? (
+            <SelectRow
+              label={DECISION_MODEL_LABEL}
+              desc={DECISION_MODEL_NOTE}
+              value={decisionGroups.some(([, options]) => options.some(([, id]) => id === decisionModel)) ? decisionModel : ''}
+              groups={[['', [[`연결의 기본 판단 모델 (${defaultDecisionModel(decidingProvider)})`, '']]], ...decisionGroups]}
+              onChange={(name) => act(() => app.decider.setModel(name), () => {})}
+            />
+          ) : null}
+        </Section>
+      ) : null}
+      <Section title="기기 공통 관리">
+        <LinkRow label={PACKS_TITLE} desc={semantic ? packs : undefined} onPress={() => packsScreen.open({ app, chatId })} />
+        <LinkRow label={LIBRARY_TITLE} desc={collections === null ? undefined : `모음 ${collections}개`} onPress={() => libraryScreen.open({ app, chatId })} />
+        {app.userFiles ? <LinkRow label={BACKUP_TITLE} desc="모든 채팅의 기억과 규칙 모음을 한 파일로 저장하고 가져옵니다." onPress={() => backupScreen.open({ app })} /> : null}
+      </Section>
+    </Fragment>
+  );
+}
+
+const sharedScreen = defineScreen<SharedParams>('hyperthymesia/shared', (props) => (
+  <Page {...props} title={SHARED_TITLE} content={(visits) => <Shared key={visits} {...props.route.params} />} />
+));
+
+/** Adds the screens to Crack's navigator. Returns the undo. */
+export function registerScreens(): () => void {
+  const undo = [roomScreen.register(), sharedScreen.register(), packsScreen.register(), libraryScreen.register(), learningScreen.register(), semanticScreen.register(), memoryScreen.register(), changelogScreen.register(), memoryEditScreen.register(), collectionsScreen.register(), collectionScreen.register(), ruleScreen.register(), backupScreen.register()];
+  return () => undo.forEach((each) => each());
+}
+
+/** Opens the room's screen for the chat. */
+export const openRoom = (app: App, chatId: string): void => roomScreen.open({ app, chatId });
+
+/** Opens the screen of what every chat shares. */
+export const openShared = (app: App): void => sharedScreen.open({ app });

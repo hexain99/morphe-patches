@@ -1,0 +1,3 @@
+kind: feature
+body: '**Crack:** Add Spoof package name patch so a build installed under another package name, such as a cloned app, reports com.wrtn.character'
+time: 2026-12-20T09:21:45.513175542Z

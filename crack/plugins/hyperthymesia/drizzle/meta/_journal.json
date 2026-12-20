@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1797600554573,
+      "tag": "0000_easy_sharon_ventura",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797701175240,
+      "tag": "0001_smiling_prima",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797746053026,
+      "tag": "0002_open_bloodaxe",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797748704864,
+      "tag": "0003_hesitant_lady_bullseye",
+      "breakpoints": true
+    }
+  ]
+}
