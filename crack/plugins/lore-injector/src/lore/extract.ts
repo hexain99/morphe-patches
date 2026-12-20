@@ -2,7 +2,7 @@
 // facts worth keeping, which merge.ts puts into the chat's pack. Prompts, the answer format, and
 // the order of the steps follow the userscript (runAutoExtract), since its prompts were tuned
 // against exactly this exchange.
-import type { Credential } from '../../../ai/src/credentials.ts';
+import type { Ai } from '../../../ai/src/api.ts';
 import type { BackgroundHold } from '../../../lib/background.ts';
 import { AbortError, type AbortSignalLike } from '@azure/abort-controller';
 import pRetry from 'p-retry';
@@ -331,8 +331,8 @@ export interface ExtractorDeps {
   state: ChatState;
   chat: CrackChat;
   generate: Generate;
-  /** The model providers' credentials as they are now: the ai plugin's. */
-  credentials: () => readonly Credential[];
+  /** Which of the ai plugin's connections a stored choice stands for now, or why none. */
+  resolve: Ai['resolve'];
   embeddings: Embeddings;
   warn: (message: string) => void;
   /** Shows what extraction is doing, or clears it with null. */
@@ -447,7 +447,7 @@ const batchTimeoutFor = (apiType: string) => (apiType === 'deepseek' ? 150000 : 
 const apiLogOf = (res: GenerationResult) => ({ status: res.status, error: res.error, retries: res.retries });
 
 export function createExtractor(deps: ExtractorDeps): Extractor {
-  const { store, state, chat, generate, credentials, embeddings, warn } = deps;
+  const { store, state, chat, generate, resolve, embeddings, warn } = deps;
   const now = deps.now || Date.now;
   const wait = deps.wait || sleep;
   const status = deps.status || (() => {});
@@ -581,7 +581,7 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
       return null;
     };
 
-    const missing = apiMissingReason(config, credentials(), 'generate');
+    const missing = apiMissingReason(config, resolve, 'generate');
     if (missing) {
       settle();
       if (manual) throw new Error(missing);
@@ -653,7 +653,7 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
       if (general + sceneCount > 0 && config.embeddingEnabled && config.autoEmbedOnExtract) {
         step('검색 준비 중');
         try {
-          const embedOpts = buildEmbeddingOpts(config, credentials(), {}, { feature: 'embed', chatKey });
+          const embedOpts = buildEmbeddingOpts(config, resolve, {}, { feature: 'embed', chatKey });
           const embedded = await embeddings.embedPack(packName, embedOpts, (done, total) => {
             if (total) step(`검색 준비 중 ${done}/${total}`, done, total);
           });
@@ -742,7 +742,7 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     const stopIfCutOff = () => {
       if (control.signal.aborted) throw new AbortError('로어 추출이 중단됨.');
     };
-    const missing = apiMissingReason(config, credentials(), 'generate');
+    const missing = apiMissingReason(config, resolve, 'generate');
     if (missing) throw new Error(missing);
 
     step('전체 대화 가져오는 중');
@@ -882,7 +882,7 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     if (report.entriesAdded > 0 && config.embeddingEnabled && config.autoEmbedOnExtract) {
       step('검색 준비 중');
       try {
-        const embedOpts = buildEmbeddingOpts(config, credentials(), { model: config.embeddingModel || 'gemini-embedding-001' }, { feature: 'embed', chatKey });
+        const embedOpts = buildEmbeddingOpts(config, resolve, { model: config.embeddingModel || 'gemini-embedding-001' }, { feature: 'embed', chatKey });
         await embeddings.embedPack(packName, embedOpts, (done, total) => {
           if (total) step(`검색 준비 중 ${done}/${total}`);
         });

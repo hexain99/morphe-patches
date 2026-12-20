@@ -124,7 +124,7 @@ export function createApp(platform: Platform): App {
   const chat = history.chat;
   const costs = createCostLog(store.values);
   const generate = createGenerate(ai, costs);
-  const embedTexts = createEmbedTexts(platform.fetch, costs);
+  const embedTexts = createEmbedTexts(ai, costs);
   const embeddings = createEmbeddings(store.db, embedTexts);
   const cleanup = createCleanup(store, state, chat, warn, undefined, claim);
 
@@ -160,15 +160,15 @@ export function createApp(platform: Platform): App {
   };
 
   let stopped = false;
-  const extractor = createExtractor({ store, state, chat, generate, credentials: ai.credentials, embeddings, warn, status: setStatus('extract'), keepRunning: platform.keepRunning, owns });
-  const converter = createConverter({ store, state, generate, credentials: ai.credentials, embeddings, fetch: platform.fetch, keepRunning: platform.keepRunning });
+  const extractor = createExtractor({ store, state, chat, generate, resolve: ai.resolve, embeddings, warn, status: setStatus('extract'), keepRunning: platform.keepRunning, owns });
+  const converter = createConverter({ store, state, generate, resolve: ai.resolve, embeddings, fetch: platform.fetch, keepRunning: platform.keepRunning });
   const injector = createInjector({
     store,
     state,
     history,
     embedTexts,
     generate,
-    credentials: ai.credentials,
+    resolve: ai.resolve,
     cleanup,
     runAutoExtract: (ref) => void extractor.run(ref),
     warn,
@@ -186,8 +186,8 @@ export function createApp(platform: Platform): App {
     chat,
     embedTexts,
     generate,
-    decide: createDecide(platform.fetch, costs),
-    credentials: ai.credentials,
+    decide: createDecide(ai, costs),
+    resolve: ai.resolve,
     warn,
     status: setStatus('refine'),
     notify: platform.notify,
@@ -216,7 +216,7 @@ export function createApp(platform: Platform): App {
     embeddings,
     cleanup,
     extractor,
-    consolidator: createConsolidator({ store, state, generate, credentials: ai.credentials, embeddings }),
+    consolidator: createConsolidator({ store, state, generate, resolve: ai.resolve, embeddings }),
     converter,
     refiner,
     cloud: createCloudSave(store, platform.binary, platform.fetch),

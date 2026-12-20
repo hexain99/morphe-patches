@@ -13,7 +13,7 @@ import type { HistoryReader } from './platform/history.ts';
 import { createRoomChoices, everyRoomChoices, type RoomChoices } from './room/choice.ts';
 import { type Consents, createConsents } from './room/consent.ts';
 import { createDecider, type Decider } from './room/decider.ts';
-import { decidable, type Destinations, destinationsOf } from './room/destinations.ts';
+import { type Chosen, decidable, type Destinations, destinationsOf, featureRef, featuresOf, type FeatureWords } from './room/destinations.ts';
 import { createLearning, type Learning } from './room/learning.ts';
 import { type ChatReader, createSessions, type Sessions } from './room/session.ts';
 import { createDeliveryLog, type DeliveryLog } from './store/delivery.ts';
@@ -23,11 +23,10 @@ import { type Amendment, type Cited, createFacts, type PlayerCause } from './sto
 import { type Collection, createGraph, type Graph, isStaleHead, type RuleDraft } from './store/graph.ts';
 import { openStore } from './store/open.ts';
 import { sweep } from './store/sweep.ts';
-import { recallCheck, replyCheck, rerollOptOut } from './schema.ts';
+import { recallCheck, replyCheck, replyRecall, rerollOptOut } from './schema.ts';
 import { prepareView, type RoomView } from './store/view.ts';
-import type { Ai } from '../../ai/src/api.ts';
+import { type Ai, type AiFeature, aiHelpers } from '../../ai/src/api.ts';
 import type { UserFiles } from '../../lib/user-files.ts';
-import { decisionModels, decisionProviderOf } from '../../ai/src/decide.ts';
 import { errorMessage } from '../../lib/util.ts';
 
 export interface App {
@@ -42,6 +41,8 @@ export interface App {
   rerollsOff: Consents;
   /** Which rooms let a decision model judge which linked reminders a draft is about. */
   recallChecks: Consents;
+  /** Which rooms also recall by the words of the story's last reply. */
+  replyRecalls: Consents;
   /** Which rooms let a decision model check each finished reply against their memories. */
   replyChecks: Consents;
   /** Checks finished replies of those rooms, in the background, or undefined in an app without the ai plugin. */
@@ -71,12 +72,14 @@ export interface App {
   decidesWith(chatId: string): string | undefined;
   /** Where the chats that turned a feature on send their turns, drafts, memories, and replies, as the choices are now. */
   destinations(): Destinations;
+  /** The features that ask an AI connection, as the choices are now, for the ai plugin's list of what uses each connection. */
+  features(words: FeatureWords, settings: AiFeature['settings']): AiFeature[];
   /** Learns from the completed turns of those rooms, in the background. */
   learner: Learner;
   /** Search by meaning with an encoder on the device, or undefined in an app without the runtime's bridge. */
   semantic?: Semantic;
   /** The AI connections to choose from, or undefined in an app without the ai plugin. */
-  ai?: Pick<Ai, 'ready' | 'credentials' | 'generate' | 'decide'>;
+  ai?: Pick<Ai, 'ready' | 'connections' | 'generate' | 'decide'>;
   /** The room's prepared view: what its pinned collections hold that it may show. */
   view(chatId: string): Promise<RoomView>;
   /** The excerpts and cues of revisions the room's view holds, to show the player. */
@@ -143,7 +146,7 @@ export interface Platform {
   /** Tells the player something went wrong. */
   alert?: (message: string) => void;
   /** Palace's AI connections. Without them nothing is learned from a chat. */
-  ai?: Pick<Ai, 'ready' | 'credentials' | 'generate' | 'decide'>;
+  ai?: Pick<Ai, 'ready' | 'connections' | 'generate' | 'decide'>;
   /** Crack's stored history of a chat. Without it nothing is learned from a chat. */
   history?: HistoryReader;
   /** The device's encoder runtime. Without it memories are found by their words only. */
@@ -203,20 +206,22 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
     committed: () => sessions.changed(),
     warn,
     log,
+    later: platform.later || timer,
   });
   const recallChecks = createConsents(orm, ready, warn, recallCheck);
+  const replyRecalls = createConsents(orm, ready, warn, replyRecall);
   const decider = createDecider(orm, ready, warn);
   function decidesWith(chatId: string): string | undefined {
-    const credentials = platform.ai?.credentials() || [];
+    const credentials = platform.ai?.connections() || [];
     return decidable(credentials, decider.credential() || learning.of(chatId)?.credential)?.id;
   }
   const checksWith = (chatId: string) => (recallChecks.given(chatId) ? decidesWith(chatId) : undefined);
   const { ai } = platform;
   const decisionModel = (credential: string) => {
     const model = decider.model();
-    const found = ai?.credentials().find((each) => each.id === credential);
-    const provider = found && decisionProviderOf(found.provider);
-    return provider && decisionModels(provider).some(([, options]) => options.some(([, id]) => id === model)) ? model : undefined;
+    const found = ai?.connections().find((each) => each.id === credential);
+    const provider = found && aiHelpers().decisionProviderOf(found.provider);
+    return provider && aiHelpers().decisionModels(provider).some(([, options]) => options.some(([, id]) => id === model)) ? model : undefined;
   };
   const deciding: Pick<Ai, 'decide'> | undefined = ai && { decide: (state, questions, options) => ai.decide(state, questions, { ...options, model: decisionModel(options.credential) }) };
   const semantic = platform.encoder ? createSemantic({ orm, ready, host: platform.encoder, packsUrl: (platform.packsUrl || '').replace(/\/+$/, ''), cloud: platform.cloud && { encoder: platform.cloud, ready: platform.ai?.ready || Promise.resolve() }, warn, alert: platform.alert || warn }) : undefined;
@@ -225,7 +230,8 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
     context: (chatId) => ({ ...sessions.context(chatId), tail: learner.tail(chatId) }),
     later: platform.later || timer,
     checks: (chatId) => checksWith(chatId) !== undefined,
-    check: deciding && createCheckLinks({ ai: deciding, credential: checksWith, warn, log }),
+    replies: (chatId) => replyRecalls.given(chatId),
+    check: deciding && createCheckLinks({ ai: { decide: (state, questions, options) => deciding.decide(state, questions, { ...options, feature: featureRef('links') }) }, credential: checksWith, warn, log }),
     near: semantic && ((chatId, entries, text) => semantic.query(chatId, entries, text)),
     hurry: semantic && (() => semantic.hurry()),
   });
@@ -234,7 +240,7 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
   const continuity =
     deciding &&
     createContinuity({
-      ai: deciding,
+      ai: { decide: (state, questions, options) => deciding.decide(state, questions, { ...options, feature: featureRef('replies') }) },
       credential: (chatId) => (choices.owner(chatId) === 'hyperthymesia' && replyChecks.given(chatId) && !replyCheckLacks(chatId) ? decidesWith(chatId) : undefined),
       near: semantic && ((chatId, entries, texts) => semantic.passages(chatId, entries, texts)),
       view: sessions.view,
@@ -270,6 +276,7 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
     if (learning.of(chatId)) void learner.wake(chatId);
   });
   const unwatchRecallChecks = recallChecks.onChange(() => composer.refresh(null));
+  const unwatchReplyRecalls = replyRecalls.onChange(() => composer.refresh(null));
   const unwatchReplyChecks = replyChecks.onChange(() => continuity?.close(null));
   const unwatchDecider = decider.onChange(() => {
     composer.refresh(null);
@@ -284,6 +291,8 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
     learner.close(chatId);
     continuity?.close(chatId);
   });
+
+  const chosen = (): Chosen => ({ credentials: platform.ai?.connections() || [], learn: learning.model(), decider: decider.credential(), decisionModel: decider.model(), semantic: semantic?.state() });
 
   async function pin(chatId: string, collectionId: string, release: number | null): Promise<void> {
     await ready;
@@ -342,6 +351,7 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
     consents,
     rerollsOff,
     recallChecks,
+    replyRecalls,
     replyChecks,
     continuity,
     replyCheckLacks,
@@ -353,7 +363,8 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
     learning,
     decider,
     decidesWith,
-    destinations: () => destinationsOf({ credentials: platform.ai?.credentials() || [], learn: learning.model(), decider: decider.credential(), decisionModel: decider.model(), semantic: semantic?.state() }),
+    destinations: () => destinationsOf(chosen()),
+    features: (words, settings) => featuresOf(chosen(), words, settings),
     learner,
     semantic,
     ai: platform.ai,
@@ -393,6 +404,7 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
       unwatchSemantic?.();
       unwatchLearning();
       unwatchRecallChecks();
+      unwatchReplyRecalls();
       unwatchReplyChecks();
       continuity?.close(null);
       unwatchDecider();

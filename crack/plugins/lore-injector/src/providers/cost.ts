@@ -57,6 +57,8 @@ export interface CostEvent {
   inTok: number;
   outTok: number;
   estimated?: boolean;
+  /** Whether the provider reported no token counts for the call, so its cost is not known. */
+  uncounted?: boolean;
   cacheHitTok?: number;
   cacheMissTok?: number;
   /** The call's USD cost when the provider itself reported it, as OpenRouter does. */
@@ -77,9 +79,10 @@ function priceOf(model: string): Price | null {
   return PRICING[m] || (prefix && PRICING[prefix]) || null;
 }
 
-/** The cost in US dollars, or null for a model without a known price. */
+/** The cost in US dollars, or null for a model without a known price or a call whose tokens the provider did not report. */
 export function computeCost(event: CostEvent): number | null {
   if (typeof event.cost === 'number' && Number.isFinite(event.cost) && event.cost >= 0) return event.cost;
+  if (event.uncounted) return null;
   const price = priceOf(event.model);
   if (!price) return null;
   const { inTok, outTok, cacheHitTok: hit = 0, cacheMissTok: miss = 0 } = event;
@@ -103,7 +106,7 @@ export interface CostRecord {
   outTok: number;
   cacheHitTok: number;
   cacheMissTok: number;
-  /** Null for a model without a known price. */
+  /** Null for a model without a known price, and for a call whose tokens the provider did not report. */
   usd: number | null;
   unknown: boolean;
   estimated: boolean;
@@ -132,7 +135,7 @@ export interface CostRow {
   calls: number;
   /** The dollars of the calls with a known price. */
   usd: number;
-  /** Calls to a model without a known price. */
+  /** Calls whose cost is not known: to a model without a known price, or with no tokens reported. */
   unknown: number;
   estimated: number;
   inTok: number;

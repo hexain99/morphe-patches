@@ -7,12 +7,13 @@ import { watchEdits } from './hook/edit.ts';
 import { watchSocket } from './hook/socket.ts';
 import { crackChat } from './platform/crack.ts';
 import { nativeEncoder } from './platform/encoder.ts';
-import { cloudEncoder } from './embed/cloud.ts';
+import { cloudEncoder, PLUGIN } from './embed/cloud.ts';
 import { crackHistory } from './platform/history.ts';
 import { nativeUserFiles } from '../../lib/user-files.ts';
 import { nativeBinary } from '../../lib/binary.ts';
 import { installComposerUi } from './ui/composer.tsx';
 import { installSettingsUi } from './ui/entry.tsx';
+import { aiFeatures } from './ui/screens.tsx';
 import { installMessageUi } from './ui/message.tsx';
 import { type Ai, useAi } from '../../ai/src/api.ts';
 import { showToast } from '../../lib/crack.ts';
@@ -33,7 +34,7 @@ palace.plugin({
     }
     // Every embedded plugin registers before Crack's bundle runs, so one missing now is not in the app.
     const everyRoom = !palace.plugins.list().some((plugin) => plugin.id === 'lore-injector');
-    const app = createApp(db, warn, { everyRoom, reader: chat, edit: (chatId, messageId, text) => chat.edit(chatId, messageId, text), show: (messageId, content) => chat.show(messageId, content), alert: (message) => showToast(message, 'error'), ai, history: crackHistory(), encoder: nativeEncoder(), cloud: ai && cloudEncoder(() => ai.credentials(), fetch), packsUrl: options.encoderPacksUrl, files: { userFiles: nativeUserFiles(), binary: nativeBinary() }, log: (message) => logger.log(message) });
+    const app = createApp(db, warn, { everyRoom, reader: chat, edit: (chatId, messageId, text) => chat.edit(chatId, messageId, text), show: (messageId, content) => chat.show(messageId, content), alert: (message) => showToast(message, 'error'), ai, history: crackHistory(), encoder: nativeEncoder(), cloud: ai && cloudEncoder(ai), packsUrl: options.encoderPacksUrl, files: { userFiles: nativeUserFiles(), binary: nativeBinary() }, log: (message) => logger.log(message) });
     expose(app.shared);
     onCleanup(() => app.stop());
     const unwatch = watchSocket({
@@ -69,6 +70,7 @@ palace.plugin({
     });
     onCleanup(unwatchEdits);
     onCleanup(installSettingsUi(app));
+    if (ai) onCleanup(ai.registerFeatures(PLUGIN, () => aiFeatures(app)));
     onCleanup(installComposerUi(app));
     onCleanup(installMessageUi(app));
     app.ready.catch((error: unknown) => logger.error(`Cannot open the database: ${errorMessage(error)}`));

@@ -1,20 +1,26 @@
 // The plugin's settings: a row "AI 연결 설정" among the rows of Crack's own settings list, which
 // opens a screen that lists the credentials, where the user adds, names, edits, and
-// removes them. It is the only place they are edited; a plugin that calls a model only stores which
-// credential it uses. A Crack whose components cannot be found gets no row, and its settings list
+// removes them, and sees under each which features of the running plugins use it and what the
+// session's answers took (summary-ui.tsx), and which links to the battery optimization screen. It is
+// the only place they are edited; a plugin that calls
+// a model only stores which credential it uses. A Crack whose components cannot be found gets no row, and its settings list
 // stays as it is.
 import { crack } from '../../lib/crack.ts';
-import { ButtonRow, LinkRow, Note, Section, SelectRow, TextRow } from '../../lib/kit.tsx';
+import { ButtonRow, LinkRow, Note, type Option, Section, SelectRow, TextRow } from '../../lib/kit.tsx';
 import { Fragment, h, native, type Node, useEffect, useState } from '../../lib/react.ts';
-import { defineScreen, type Navigation, ScreenPage } from '../../lib/screen.tsx';
+import { defineScreen, type Navigation, ScreenPage, useVisits } from '../../lib/screen.tsx';
 import { registerSettingRow } from '../../lib/setting-list.ts';
 import type { AiStore } from './ai.ts';
 import type { Authorization, QuotaReading } from './antigravity.ts';
+import { BATTERY_TITLE, batteryScreen, useBatteryExempt } from './battery.tsx';
 import type { DeviceCode } from './codex.ts';
 import { type Credential, credentialLabel, missingCredential, type Provider, PROVIDER_OPTIONS, providerLabel, SETTINGS_TITLE } from './credentials.ts';
+import { affectedBy, type FeatureUse, featureUses } from './features.ts';
 import { type CredentialField, credentialFields, withField } from './fields.ts';
 import { type CustomModel, customModelLabel, providerModelIds } from './models.ts';
 import type { OpenRouterAuthorization } from './openrouter.ts';
+import { COVERAGE, removalWarning, USAGE_TITLE } from './summary.ts';
+import { ConnectionFeatures, UnconnectedFeatures, UsageContent } from './summary-ui.tsx';
 import { errorMessage } from '../../lib/util.ts';
 
 function FieldRow(props: { ai: AiStore; credential: Credential; field: CredentialField }) {
@@ -313,14 +319,15 @@ function OpenRouterLogin(props: { ai: AiStore; credential: Credential; children?
   );
 }
 
-/** One credential: its provider, its rows with the name first, what it still lacks, and the button that removes it, beside the sign-in buttons when it has them. */
-function CredentialSection(props: { ai: AiStore; credential: Credential; confirm: (message: string) => Promise<boolean> }) {
+/** One credential: its provider, its rows with the name first, what it still lacks, the features that use it, and the button that removes it, beside the sign-in buttons when it has them. */
+function CredentialSection(props: { ai: AiStore; credential: Credential; uses: readonly FeatureUse[]; confirm: (message: string) => Promise<boolean> }) {
   const { ai, credential } = props;
   const { Button } = crack();
   const missing = missingCredential(credential, credential.provider);
 
   async function remove() {
-    if (await props.confirm(`[${credentialLabel(credential)}] 연결을 삭제할까요? 이 연결을 쓰던 기능은 같은 종류의 다른 연결을 사용함.`)) ai.remove(credential.id);
+    // Asked again as the dialog opens: what the features choose may have changed since the row was drawn.
+    if (await props.confirm(removalWarning(credentialLabel(credential), affectedBy(ai.connections(), ai.features(), credential.id)))) ai.remove(credential.id);
   }
 
   const removeButton = <Button label="연결 삭제" variant="outline" size="small" onPress={() => void remove()} />;
@@ -331,6 +338,7 @@ function CredentialSection(props: { ai: AiStore; credential: Credential; confirm
         <FieldRow key={field.key} ai={ai} credential={credential} field={field} />
       ))}
       {missing ? <Note text={missing} tone="error" /> : null}
+      <ConnectionFeatures uses={props.uses} />
       {credential.provider === 'codex' ? (
         <CodexLogin ai={ai} credential={credential}>{removeButton}</CodexLogin>
       ) : credential.provider === 'antigravity' ? (
@@ -363,6 +371,12 @@ function customModelProblem(entry: CustomModel, earlier: readonly CustomModel[])
   return '';
 }
 
+/** What a custom model may say of its reasoning. Only Gemini's models differ in how they take it: a level or a token budget. */
+function reasoningOverrideOptions(provider: Provider): Option[] {
+  const gemini: Option[] = provider === 'gemini' || provider === 'firebase' ? [['단계 (최소~높음)', 'levels'], ['토큰 예산', 'budget']] : [];
+  return [['자동', ''], ...gemini, ['추론 설정 없음', 'none']];
+}
+
 function CustomModelSection(props: {
   ai: AiStore;
   entry: CustomModel;
@@ -392,6 +406,13 @@ function CustomModelSection(props: {
         placeholder="예: Grok 4.7"
         value={entry.label}
         onChange={(label) => ai.changeModel({ ...entry, label })}
+      />
+      <SelectRow
+        label="추론 설정 방식"
+        desc="이 모델이 받는 추론 설정. 자동은 모델 ID와 연결 종류로 정함."
+        options={reasoningOverrideOptions(entry.provider)}
+        value={entry.reasoning}
+        onChange={(reasoning) => ai.changeModel({ ...entry, reasoning: reasoning as CustomModel['reasoning'] })}
       />
       {problem ? <Note text={problem} tone="error" /> : null}
       <ButtonRow>
@@ -430,30 +451,61 @@ function CustomModelsScreen(props: { ai: AiStore; navigation: Navigation }) {
   );
 }
 
-function CredentialsScreen(props: { ai: AiStore; navigation: Navigation; openModels: () => void }) {
+function UsageScreen(props: { ai: AiStore; navigation: Navigation }) {
+  const { ai } = props;
+  // Answers may have come while another screen covered this one.
+  useVisits(props.navigation);
+  return (
+    <ScreenPage title={USAGE_TITLE} navigation={props.navigation}>
+      <UsageContent rows={ai.usage()} features={ai.features()} />
+    </ScreenPage>
+  );
+}
+
+function CredentialsScreen(props: { ai: AiStore; navigation: Navigation; openModels: () => void; openUsage: () => void }) {
   const { ai } = props;
   const { Button, showDialog } = crack();
   const [, setTick] = useState(0);
   // The rows show the credentials as stored, which may only now have loaded.
   useEffect(() => ai.onChange(() => setTick((tick) => tick + 1)), []);
+  // A feature's settings, opened from its row here, may have changed what it chooses.
+  useVisits(props.navigation);
   const credentials = ai.credentials();
+  const uses = featureUses(ai.connections(), ai.features());
+  const answers = ai.usage().reduce((sum, row) => sum + row.answers, 0);
   const customModels = ai.customModels().filter((entry) => entry.model);
+  const exempt = useBatteryExempt();
 
   const confirm = async (message: string) => (await showDialog({ title: SETTINGS_TITLE, description: message, primaryLabel: '삭제', secondaryLabel: '취소' })) === 'primary';
+
+  async function add(provider: Provider) {
+    const first = !ai.credentials().length;
+    ai.add(provider);
+    if (!first || palace.native.ignoresBatteryOptimizations()) return;
+    const description = '배터리 최적화가 켜져 있으면 AI 응답을 기다리는 동안 앱을 나갔을 때 안드로이드가 앱을 멈춰 응답이 끊길 수 있음. 배터리 최적화를 해제할까요?';
+    if ((await showDialog({ title: BATTERY_TITLE, description, primaryLabel: '해제', secondaryLabel: '나중에' })) !== 'primary') return;
+    try {
+      palace.native.requestIgnoreBatteryOptimizations();
+    } catch {
+      batteryScreen.open();
+    }
+  }
 
   return (
     <ScreenPage title={SETTINGS_TITLE} navigation={props.navigation}>
       <Section>
         <Note text="AI를 쓰는 모든 기능이 여기 등록한 연결을 사용함. 같은 종류의 연결을 여러 개 등록할 수 있고, 어떤 연결과 모델을 쓸지는 각 기능의 설정에서 고름." />
         {credentials.length ? null : <Note text="등록된 연결 없음. 아래에서 추가할 것." />}
+        <Note text={COVERAGE} />
       </Section>
       {credentials.map((credential) => (
-        <CredentialSection key={credential.id} ai={ai} credential={credential} confirm={confirm} />
+        <CredentialSection key={credential.id} ai={ai} credential={credential} uses={uses.filter((use) => use.resolution.connection?.id === credential.id)} confirm={confirm} />
       ))}
+      <UnconnectedFeatures uses={uses.filter((use) => !use.resolution.connection)} />
       <Section title="연결 추가">
         <ButtonRow>
           {PROVIDER_OPTIONS.map(([label, provider]) => (
-            <Button key={provider} label={label} variant="outline" size="small" onPress={() => void ai.add(provider)} />
+            <Button key={provider} label={label} variant="outline" size="small" onPress={() => void add(provider)} />
           ))}
         </ButtonRow>
       </Section>
@@ -464,20 +516,38 @@ function CredentialsScreen(props: { ai: AiStore; navigation: Navigation; openMod
           onPress={props.openModels}
         />
       </Section>
+      <Section title="백그라운드 실행">
+        <LinkRow
+          label={BATTERY_TITLE}
+          desc={exempt ? '이 앱은 배터리 최적화에서 제외되어 있음.' : '배터리 최적화가 켜져 있어 앱을 나가면 AI 응답이 끊길 수 있음.'}
+          onPress={() => batteryScreen.open()}
+        />
+      </Section>
+      <Section title="사용량">
+        <LinkRow label={USAGE_TITLE} desc={answers ? `응답 ${answers}회 · 연결, 모델, 기능별 합계.` : '앱을 시작한 뒤 받은 응답을 연결, 모델, 기능별로 셈.'} onPress={props.openUsage} />
+      </Section>
     </ScreenPage>
   );
 }
 
-/** Adds the settings screens, and the row that opens them to Crack's settings list. Returns the undo. */
-export function installSettingsUi(ai: AiStore): () => void {
+/** Adds the settings screens, and the row that opens them to Crack's settings list. Returns what opens the screen of the connections, and the undo. */
+export function installSettingsUi(ai: AiStore): { open: () => void; remove: () => void } {
   const modelsScreen = defineScreen('ai/models', (props) => <CustomModelsScreen ai={ai} navigation={props.navigation} />);
-  const screen = defineScreen('ai/credentials', (props) => <CredentialsScreen ai={ai} navigation={props.navigation} openModels={() => modelsScreen.open()} />);
+  const usageScreen = defineScreen('ai/usage', (props) => <UsageScreen ai={ai} navigation={props.navigation} />);
+  const screen = defineScreen('ai/credentials', (props) => <CredentialsScreen ai={ai} navigation={props.navigation} openModels={() => modelsScreen.open()} openUsage={() => usageScreen.open()} />);
   const unregisterModels = modelsScreen.register();
+  const unregisterBattery = batteryScreen.register();
+  const unregisterUsage = usageScreen.register();
   const unregister = screen.register();
   const unwrap = registerSettingRow(SETTINGS_TITLE, () => screen.open());
-  return () => {
-    unwrap();
-    unregister();
-    unregisterModels();
+  return {
+    open: () => screen.open(),
+    remove() {
+      unwrap();
+      unregister();
+      unregisterModels();
+      unregisterBattery();
+      unregisterUsage();
+    },
   };
 }

@@ -4,19 +4,22 @@
 // (platform.openai.com/docs/guides/decisions, GPT-6 Luna), and Gemini's (Gemini Decision). Only
 // yes-or-no questions are asked here.
 import type { AbortSignalLike } from '@azure/abort-controller';
-import { timedOut, timeoutSignal } from '../../lib/timeout.ts';
-import { errorMessage, isRecord } from '../../lib/util.ts';
+import { isRecord } from '../../lib/util.ts';
+import { isError, logged, missingConnection, post, refused, retrying, unreadable } from './call.ts';
 import type { Credential, Provider } from './credentials.ts';
+import type { AiFeatureRef } from './features.ts';
+import type { Usage } from './generate.ts';
+import type { AiDecision, AiError, AiResult } from './result.ts';
 import type { Option, OptionGroup } from '../../lib/kit.tsx';
 
 export type DecisionProvider = 'openrouter' | 'openai' | 'gemini';
 
 /** OpenAI's Decisions API serves this model alone. */
-export const OPENAI_DECISION_MODEL = 'gpt-6-luna';
-export const GEMINI_DECISION_MODELS = ['gemini-decision-2', 'gemini-decision-1'];
-export const OPENROUTER_DECISION_MODEL = '~typesafe/jev-latest';
+const OPENAI_DECISION_MODEL = 'gpt-6-luna';
+const GEMINI_DECISION_MODELS = ['gemini-decision-2', 'gemini-decision-1'];
+const OPENROUTER_DECISION_MODEL = '~typesafe/jev-latest';
 /** OpenRouter's latest aliases of the general decision models, each following the newest model of its family, by maker. */
-export const OPENROUTER_DECISION_MODELS: OptionGroup[] = [
+const OPENROUTER_DECISION_MODELS: OptionGroup[] = [
   ['TypeSafe', [['Jev', OPENROUTER_DECISION_MODEL]]],
   ['Google', [['Gemini Decision', '~google/gemini-decision-latest']]],
   ['Perplexity', [['Decider', '~perplexity/pplx-decider-latest'], ['Decider Flash', '~perplexity/pplx-decider-flash-latest']]],
@@ -45,7 +48,7 @@ export interface NoulQuestion {
   criteria: { true: string; false: string };
 }
 
-export interface DecisionRequest {
+interface DecisionRequest {
   provider: DecisionProvider;
   key: string;
   /** The OpenAI-compatible server's URL, as the credential has it. */
@@ -54,19 +57,13 @@ export interface DecisionRequest {
   /** What the questions are about. */
   state: Record<string, unknown>;
   questions: Record<string, NoulQuestion>;
-  /** Default 15 seconds. */
-  timeoutMs?: number;
-  signal?: AbortSignalLike | null;
 }
-
-/** The probability of each question's statement, by question ID, with the tokens it took, or why there is none. */
-export type DecisionAnswer = { nouls: Record<string, number>; inTok: number; outTok: number; cost?: number } | { error: string };
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/decisions';
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/decisions';
 
 /** The Decisions endpoint of an OpenAI-compatible server, from the URL its credential names for chat. */
-export function openAIDecisionsUrl(baseUrl: string): string {
+function openAIDecisionsUrl(baseUrl: string): string {
   let base = baseUrl.trim().replace(/\/+$/, '').replace(/\/(chat\/completions|responses|messages)$/i, '');
   if (/^https?:\/\/api\.openai\.com$/i.test(base)) base += '/v1';
   return `${base}/decisions`;
@@ -78,8 +75,8 @@ interface Wire {
   body: unknown;
   /** The probability each question's statement is true, by question ID, or why the answer has none. */
   read(body: Record<string, unknown>): Record<string, number> | string;
-  /** Input and output tokens. */
-  tokens(usage: Record<string, unknown>): [number, number];
+  /** The input and output tokens the answer reports, when it does. */
+  tokens(usage: Record<string, unknown>): [number | undefined, number | undefined];
 }
 
 const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
@@ -109,7 +106,7 @@ function wireOf({ provider, key, baseUrl, model, state, questions }: DecisionReq
         }
         return out;
       },
-      tokens: (usage) => [num(usage.input_tokens) ?? 0, num(usage.output_tokens) ?? 0],
+      tokens: (usage) => [num(usage.input_tokens), num(usage.output_tokens)],
     };
   }
   const readNouls = (body: Record<string, unknown>): Record<string, number> | string => {
@@ -137,7 +134,7 @@ function wireOf({ provider, key, baseUrl, model, state, questions }: DecisionReq
         if (typeof feedback.block_reason === 'string') return `입력 차단됨 (${feedback.block_reason})`;
         return readNouls(body);
       },
-      tokens: (usage) => [num(usage.total_input_tokens) ?? 0, num(usage.total_output_tokens) ?? 0],
+      tokens: (usage) => [num(usage.total_input_tokens), num(usage.total_output_tokens)],
     };
   }
   return {
@@ -145,35 +142,8 @@ function wireOf({ provider, key, baseUrl, model, state, questions }: DecisionReq
     headers: { ...json, Authorization: `Bearer ${key}` },
     body: { model, state, questions: Object.fromEntries(ids.map((id) => [id, { type: 'noul', ...questions[id] }])) },
     read: readNouls,
-    tokens: (usage) => [num(usage.input_tokens) ?? 0, num(usage.output_tokens) ?? 0],
+    tokens: (usage) => [num(usage.input_tokens), num(usage.output_tokens)],
   };
-}
-
-/** Asks a Decisions API. Never rejects: a call that fails or is aborted resolves to an error. */
-export async function requestDecision(fetch: typeof globalThis.fetch, request: DecisionRequest): Promise<DecisionAnswer> {
-  const wire = wireOf(request);
-  const timeoutMs = request.timeoutMs ?? 15000;
-  let text: string;
-  try {
-    const response = await fetch(wire.url, { method: 'POST', headers: wire.headers, body: JSON.stringify(wire.body), signal: timeoutSignal(timeoutMs, request.signal) });
-    text = await response.text();
-    if (!response.ok) return { error: `HTTP ${response.status}${errorDetail(text)}` };
-  } catch (error) {
-    if (timedOut(error, request.signal)) return { error: `타임아웃 (${Math.round(timeoutMs / 1000)}초)` };
-    return { error: request.signal?.aborted ? 'aborted' : errorMessage(error) };
-  }
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    return { error: '응답 해석 실패' };
-  }
-  const fields = isRecord(body) ? body : {};
-  const nouls = wire.read(fields);
-  if (typeof nouls === 'string') return { error: nouls };
-  const usage = isRecord(fields.usage) ? fields.usage : {};
-  const [inTok, outTok] = wire.tokens(usage);
-  return { nouls, inTok, outTok, cost: num(usage.cost) };
 }
 
 /** What one call to `Decide` asks for. */
@@ -182,32 +152,64 @@ export interface DecideOptions {
   credential: string;
   /** Default: the provider's decision model. */
   model?: string;
+  /** Default 15 seconds. */
   timeoutMs?: number;
   signal?: AbortSignalLike | null;
+  /** The registered feature the call is made for (`registerFeatures`), which the session's usage counts its answers under. */
+  feature?: AiFeatureRef;
 }
 
-/** Asks the decision model of the credential's provider the questions about the state. Never rejects. */
-export type Decide = (state: Record<string, unknown>, questions: Record<string, NoulQuestion>, options: DecideOptions) => Promise<DecisionAnswer>;
+/**
+ * Asks the decision model of the credential's provider the questions about the state, once, and
+ * resolves to the probability that each question's statement is true. Never rejects.
+ */
+export type Decide = (state: Record<string, unknown>, questions: Record<string, NoulQuestion>, options: DecideOptions) => Promise<AiResult<AiDecision>>;
 
-export function createDecide(fetch: typeof globalThis.fetch, credentialOf: (id: string) => Credential | undefined): Decide {
-  return async (state, questions, { credential: id, model, timeoutMs, signal }) => {
+/**
+ * `credentialOf` gives the credential with an ID as it is when a call starts. `warn` is told what
+ * a provider said when it refused a request, which the result leaves out.
+ */
+export function createDecide(fetch: typeof globalThis.fetch, credentialOf: (id: string) => Credential | undefined, options: { warn?: (message: string) => void } = {}): Decide {
+  const { warn = () => {} } = options;
+
+  return async (state, questions, { credential: id, model: named, timeoutMs, signal }) => {
+    const usage: Usage[] = [];
+    const failed = (error: AiError): AiResult<AiDecision> => ({ ok: false, error, usage, retries: 0 });
     const credential = credentialOf(id);
-    if (!credential) return { error: '연결 없음' };
+    if (!credential) return failed(missingConnection());
     const provider = decisionProviderOf(credential.provider);
-    if (!provider) return { error: '판단 모델 API가 없는 연결' };
-    if (!credential.key) return { error: 'API 키 없음' };
-    return requestDecision(fetch, { provider, key: credential.key, baseUrl: credential.baseUrl, model: model || defaultDecisionModel(provider), state, questions, timeoutMs, signal });
-  };
-}
+    if (!provider) return failed({ code: 'unsupported-operation', message: '판단 모델 API가 없는 연결', retryable: false });
+    if (!credential.key) return failed({ code: 'authentication', message: 'API 키 없음', retryable: false });
 
-/** The error message in a failed response's body, as \" message\", or ''. */
-function errorDetail(text: string): string {
-  try {
-    const body: unknown = JSON.parse(text);
-    const error = isRecord(body) ? body.error : undefined;
-    const message = isRecord(error) ? error.message : undefined;
-    return typeof message === 'string' && message ? ` ${message.slice(0, 200)}` : '';
-  } catch {
-    return text ? ` ${text.slice(0, 200).replace(/\n/g, ' ')}` : '';
-  }
+    const model = named || defaultDecisionModel(provider);
+    const wire = wireOf({ provider, key: credential.key, baseUrl: credential.baseUrl, model, state, questions });
+    const body = JSON.stringify(wire.body);
+
+    const attempt = async (): Promise<{ value: AiDecision } | AiError> => {
+      const response = await post(fetch, { url: wire.url, headers: wire.headers, body }, timeoutMs ?? 15000, signal);
+      if (isError(response)) return response;
+      if (!response.ok) {
+        warn(`The decision request was refused: HTTP ${response.status} ${logged(response.text)}`);
+        return refused(response.status);
+      }
+      let answer: unknown;
+      try {
+        answer = JSON.parse(response.text);
+      } catch {
+        return unreadable();
+      }
+      const fields = isRecord(answer) ? answer : {};
+      const reported = isRecord(fields.usage) ? fields.usage : {};
+      const [inTok, outTok] = wire.tokens(reported);
+      const counted = inTok !== undefined || outTok !== undefined;
+      const cost = num(reported.cost);
+      // Without the provider's counts, a token is taken as four characters of the request.
+      usage.push({ model, inTok: counted ? (inTok ?? 0) : Math.ceil(body.length / 4), outTok: outTok ?? 0, tokens: counted ? 'reported' : 'estimated', cacheHitTok: 0, cacheMissTok: 0, ...(cost !== undefined && cost >= 0 ? { cost } : {}) });
+      const probabilities = wire.read(fields);
+      return typeof probabilities === 'string' ? { code: 'invalid-response', message: probabilities, retryable: false } : { value: { probabilities } };
+    };
+
+    // A decision is asked once: what waits on it is better served by doing without.
+    return retrying(attempt, { limit: 0, backoffMs: 0, maxBackoffMs: 0, signal, usage });
+  };
 }

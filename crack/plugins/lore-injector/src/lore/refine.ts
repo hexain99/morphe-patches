@@ -21,9 +21,8 @@ import {
 import { hybridSearch } from '../core/search.ts';
 import type { Config } from '../defaults.ts';
 import type { CrackChat } from '../platform/crack.ts';
-import type { Credential } from '../../../ai/src/credentials.ts';
-import { aiHelpers } from '../../../ai/src/api.ts';
-import { type Decide, decisionModel, decisionProvider } from '../providers/decide.ts';
+import type { Ai } from '../../../ai/src/api.ts';
+import { type Decide, decisionChoice } from '../providers/decide.ts';
 import { buildEmbeddingOpts, type EmbedTexts } from '../providers/embed.ts';
 import { buildGenerationOpts, featureModel, type Generate } from '../providers/generate.ts';
 import { parseJsonLoose } from '../providers/json.ts';
@@ -43,8 +42,8 @@ export interface RefinerDeps {
   embedTexts: EmbedTexts;
   generate: Generate;
   decide: Decide;
-  /** The model providers' credentials as they are now: the ai plugin's. */
-  credentials: () => readonly Credential[];
+  /** Which of the ai plugin's connections a stored choice stands for now, or why none. */
+  resolve: Ai['resolve'];
   warn: (message: string) => void;
   /** Shows what the refiner is doing, or clears it with null. */
   status?: (text: string | null) => void;
@@ -224,14 +223,14 @@ export function createRefiner(deps: RefinerDeps): Refiner {
     let chosen: LoreEntry[] = [];
     if (config.refinerLoreMode === 'semantic' && config.embeddingEnabled) {
       try {
-        const embeddingOpts = buildEmbeddingOpts(config, deps.credentials(), {}, { feature: 'embed', chatKey });
+        const embeddingOpts = buildEmbeddingOpts(config, deps.resolve, {}, { feature: 'embed', chatKey });
         const found = await hybridSearch(
           reply,
           recentMsgs,
           entries,
           { scanRange: config.refinerMatchTurns || 5, strictMatch: true, similarityMatch: true, embeddingEnabled: true, embeddingWeight: 0.5 },
           {
-            embedQuery: embeddingOpts.key ? async (text) => (await embedTexts([text], { ...embeddingOpts, taskType: 'RETRIEVAL_QUERY' }))[0] : undefined,
+            embedQuery: embeddingOpts.credential ? async (text) => (await embedTexts([text], { ...embeddingOpts, taskType: 'RETRIEVAL_QUERY' }))[0] : undefined,
             embeddings: (ids) => {
               const wanted = new Set(ids);
               return db.embeddings.filter((row) => wanted.has(row.entryId));
@@ -255,23 +254,18 @@ export function createRefiner(deps: RefinerDeps): Refiner {
   }
 
   /**
-   * The decision model's probability that a reply needs correcting, or null when it cannot say,
-   * so that the refiner checks the reply.
+   * The decision model's probability that a reply needs correcting, with the model that gave it,
+   * or null when none can say, so that the refiner checks the reply.
    */
-  async function correctionOdds(config: Config, chatKey: string, model: string, about: Record<string, string>): Promise<{ probability: number; cost: CallCost | null } | null> {
-    const provider = decisionProvider(config);
-    const { chooseCredential, missingCredential } = aiHelpers();
-    const credential = chooseCredential(deps.credentials(), provider, config.autoExtCredential);
-    const missing = missingCredential(credential, provider);
-    if (!credential || missing) {
-      warn(`The refiner cannot ask its decision model (${missing}), so it checks the reply.`);
+  async function correctionOdds(config: Config, chatKey: string, about: Record<string, string>): Promise<{ probability: number; model: string; cost: CallCost | null } | null> {
+    const choice = decisionChoice(config, deps.resolve);
+    if ('reason' in choice) {
+      warn(`The refiner cannot ask its decision model (${choice.reason}), so it checks the reply.`);
       return null;
     }
     const result = await decide({
-      provider,
-      key: credential.key,
-      baseUrl: credential.baseUrl,
-      model,
+      credential: choice.credential.id,
+      model: choice.model,
       state: about,
       questions: { needs_correction: CORRECTION_QUESTION },
       costContext: { feature: 'refineDecision', chatKey },
@@ -280,7 +274,7 @@ export function createRefiner(deps: RefinerDeps): Refiner {
       warn(`The refiner's decision model failed, so it checks the reply: ${result.error}`);
       return null;
     }
-    return { probability: result.nouls.needs_correction, cost: result.cost };
+    return { probability: result.nouls.needs_correction, model: choice.model, cost: result.cost };
   }
 
   /** Stores the corrected reply on Crack's server and shows it in the chat. */
@@ -371,15 +365,14 @@ export function createRefiner(deps: RefinerDeps): Refiner {
       if (config.refinerDecisionEnabled) {
         status('에리가 교정 필요한지 판단 중');
         const started = now();
-        const decider = decisionModel(config, decisionProvider(config));
-        const decision = await correctionOdds(config, chatKey, decider, { lore: lore.text, memory: memory || '메모리 없음.', recent_context: context, new_speech: reply });
+        const decision = await correctionOdds(config, chatKey, { lore: lore.text, memory: memory || '메모리 없음.', recent_context: context, new_speech: reply });
         if (!mine()) {
           status(null);
           return;
         }
         if (decision && decision.probability * 100 < config.refinerDecisionThreshold) {
           elapsedMs = now() - started;
-          log({ result: 'PASS', isPass: true, reason: `판단 모델: 교정 필요 확률 ${Math.round(decision.probability * 100)}%`, model: decider, cost: decision.cost });
+          log({ result: 'PASS', isPass: true, reason: `판단 모델: 교정 필요 확률 ${Math.round(decision.probability * 100)}%`, model: decision.model, cost: decision.cost });
           setState('idle', '교정할 내용 없음');
           status('에리: 이상 없음', 2000);
           return;

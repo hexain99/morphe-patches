@@ -1,7 +1,7 @@
 // The injection pipeline: given the message the user is sending, find the lore that matters now
 // and return the message with a lore block added. Follows the userscript's inject (injecter-5.js)
 // step for step; each early return logs why nothing was injected.
-import type { Credential } from '../../../ai/src/credentials.ts';
+import type { Ai } from '../../../ai/src/api.ts';
 import {
   buildInjectedMessage,
   buildTemporalRecallBlock,
@@ -41,8 +41,8 @@ export interface InjectorDeps {
   history: ChatHistory;
   embedTexts: EmbedTexts;
   generate: Generate;
-  /** The model providers' credentials as they are now: the ai plugin's. */
-  credentials: () => readonly Credential[];
+  /** Which of the ai plugin's connections a stored choice stands for now, or why none. */
+  resolve: Ai['resolve'];
   cleanup: Cleanup;
   /** Starts lorebook extraction for the chat; called when a turn is due for it. */
   runAutoExtract(chat: ChatRef): void;
@@ -443,9 +443,9 @@ export function createInjector(deps: InjectorDeps): Injector {
     const searchConfig = searchConfigFor(config, turn, recentMsgs);
     let judgeDecision: JudgeDecision | null = null;
     try {
-      const embeddingOpts = buildEmbeddingOpts(config, deps.credentials(), {}, { feature: 'embed', chatKey });
+      const embeddingOpts = buildEmbeddingOpts(config, deps.resolve, {}, { feature: 'embed', chatKey });
       const result = await hybridSearch(userInput, recentMsgs, entries, searchConfig, {
-        embedQuery: embeddingOpts.key ? (text) => embedQuery(send, text, embeddingOpts) : undefined,
+        embedQuery: embeddingOpts.credential ? (text) => embedQuery(send, text, embeddingOpts) : undefined,
         embeddings: (ids) => {
           const wanted = new Set(ids);
           return db.embeddings.filter((row) => wanted.has(row.entryId));

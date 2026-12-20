@@ -22,7 +22,7 @@ function PackCard(props: { ui: Ui; pack: Pack; onChanged(): void }) {
   const embeddingModel = () => store.settings.config.embeddingModel || 'gemini-embedding-001';
 
   async function embed() {
-    const missing = apiMissingReason(store.settings.config, app.ai.credentials(), 'embed');
+    const missing = apiMissingReason(store.settings.config, app.ai.resolve, 'embed');
     if (missing) {
       ui.alert(missing);
       return;
@@ -30,7 +30,7 @@ function PackCard(props: { ui: Ui; pack: Pack; onChanged(): void }) {
     if (!(await ui.confirm(`[${pack.name}] 의미 검색 준비를 시작할까요?`))) return;
     setProgress('...');
     try {
-      const opts = buildEmbeddingOpts(store.settings.config, app.ai.credentials(), { model: embeddingModel() }, { feature: 'embed', chatKey: 'global' });
+      const opts = buildEmbeddingOpts(store.settings.config, app.ai.resolve, { model: embeddingModel() }, { feature: 'embed', chatKey: 'global' });
       const count = await app.embeddings.embedPack(pack.name, opts, (done, total) => setProgress(`${done}/${total}`));
       setProgress(`완료 ${count}`);
     } catch (error) {

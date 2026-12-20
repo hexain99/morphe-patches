@@ -10,11 +10,12 @@
 // through the same `onChangeText` that typing calls, so Crack's own save button saves them. The
 // section itself is in panel.tsx.
 import { useAi } from '../../ai/src/api.ts';
+import { findDesignSystem as findKitDesignSystem } from '../../lib/crack.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
 import { migrations } from './migrations.texts.ts';
 import { cloneElement, type ElementOf, h, isElement, type Node, withChildren } from '../../lib/react.ts';
 import { errorMessage } from '../../lib/util.ts';
-import { readSettings, type Settings } from './ai.ts';
+import { featuresOf, PLUGIN, readSettings, type Settings } from './ai.ts';
 import { findDesignSystem } from './crack.ts';
 import { type NoteField, UserNoteAiPanel } from './panel.tsx';
 
@@ -57,7 +58,7 @@ palace.plugin({
   id: 'usernote-ai',
   name: 'User note AI',
 
-  init({ db, logger }) {
+  init({ db, logger, onCleanup }) {
     // The model providers' credentials, shared with the other plugins, and the requester.
     const ai = useAi();
     const documents = pluginDocuments(db, migrations);
@@ -69,6 +70,8 @@ palace.plugin({
         if (text != null) settings = readSettings(JSON.parse(text));
       })
       .catch((error: unknown) => logger.error(`Cannot read the settings: ${errorMessage(error)}`));
+
+    onCleanup(ai.registerFeatures(PLUGIN, () => featuresOf(settings)));
 
     function saveSettings(next: Settings) {
       settings = readSettings(next);
@@ -83,7 +86,8 @@ palace.plugin({
         // Crack's screen renders as part of this component, hooks and all, so that the section can
         // go under its text area and reach the note's current value.
         const screen = render(props);
-        if (!findDesignSystem()) return screen;
+        // The panel's own components, and those the ai plugin's picker and the shared rows draw with.
+        if (!findDesignSystem() || !findKitDesignSystem()) return screen;
         const { node } = withAfterNote(screen, (area) => {
           const note: NoteField = { value: area.value, maxLength: area.maxLength, set: (text) => area.onChangeText(text) };
           return <UserNoteAiPanel getSettings={() => settings} saveSettings={saveSettings} ai={ai} note={note} />;

@@ -13,7 +13,7 @@ import { showToast } from '../../lib/crack.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
 import { errorMessage, isRecord } from '../../lib/util.ts';
 import { createCrackChat, nativeCrackRequest, nativeShowMessage, toMessage } from '../../lore-injector/src/platform/crack.ts';
-import { createFiller, readSettings, type Settings } from './fill.ts';
+import { createFiller, featuresOf, PLUGIN, readSettings, type Settings } from './fill.ts';
 import { migrations } from './migrations.texts.ts';
 import { installSettingsUi } from './ui.tsx';
 
@@ -36,6 +36,8 @@ palace.plugin({
         if (text != null) settings = readSettings(JSON.parse(text));
       })
       .catch((error: unknown) => logger.error(`Cannot read the settings: ${errorMessage(error)}`));
+
+    onCleanup(ai.registerFeatures(PLUGIN, () => featuresOf(settings)));
 
     const show = nativeShowMessage();
     const filler = createFiller({

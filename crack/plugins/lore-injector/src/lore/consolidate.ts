@@ -1,6 +1,6 @@
 // 로어 관리 > 중복 정리: merging entries the user picked into one, with a model writing the merged
 // entry. Follows the userscript's lore merge (로어 병합): its prompt, what it stores, and one undo.
-import type { Credential } from '../../../ai/src/credentials.ts';
+import type { Ai } from '../../../ai/src/api.ts';
 import { combineMerged, findMergeCandidates, type MergeCandidates } from '../core/consolidate.ts';
 import { embeddingSourceHash } from '../core/embedding-text.ts';
 import { read } from '../core/read.ts';
@@ -21,7 +21,8 @@ export interface ConsolidatorDeps {
   store: Store;
   state: ChatState;
   generate: Generate;
-  credentials: () => readonly Credential[];
+  /** Which of the ai plugin's connections a stored choice stands for now, or why none. */
+  resolve: Ai['resolve'];
   embeddings: Embeddings;
   now?: () => number;
 }
@@ -55,7 +56,7 @@ interface Undo {
 }
 
 export function createConsolidator(deps: ConsolidatorDeps): Consolidator {
-  const { store, state, generate, credentials, embeddings } = deps;
+  const { store, state, generate, resolve, embeddings } = deps;
   const { db } = store;
   const now = deps.now || Date.now;
   let last: Undo | null = null;
@@ -81,7 +82,7 @@ export function createConsolidator(deps: ConsolidatorDeps): Consolidator {
 
     async preview(entries) {
       const config = store.settings.config;
-      const missing = apiMissingReason(config, credentials(), 'generate');
+      const missing = apiMissingReason(config, resolve, 'generate');
       if (missing) throw new Error(missing);
       const clean = entries.map(({ id: _id, packName: _packName, project: _project, enabled: _enabled, ...rest }) => rest);
       const opts = buildGenerationOpts(config, { maxRetries: 2 }, { feature: 'merge', chatKey: 'global' });
@@ -136,10 +137,10 @@ export function createConsolidator(deps: ConsolidatorDeps): Consolidator {
     async reembed(packNames, onProgress) {
       const config = store.settings.config;
       const packs = Array.from(new Set(packNames)).filter((packName) => db.entries.filter((entry) => entry.packName === packName).length);
-      const missing = apiMissingReason(config, credentials(), 'embed');
+      const missing = apiMissingReason(config, resolve, 'embed');
       if (missing) return `검색 준비 생략: ${missing}`;
       try {
-        const opts = buildEmbeddingOpts(config, credentials(), { model: config.embeddingModel || 'gemini-embedding-001' }, { feature: 'embed', chatKey: 'global' });
+        const opts = buildEmbeddingOpts(config, resolve, { model: config.embeddingModel || 'gemini-embedding-001' }, { feature: 'embed', chatKey: 'global' });
         let count = 0;
         for (const packName of packs) {
           onProgress?.(`검색 준비 중: ${packName}`);

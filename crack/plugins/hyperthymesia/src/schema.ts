@@ -28,6 +28,11 @@ export const recallCheck = sqliteTable('recall_check', {
   chatId: text('chat_id').primaryKey(),
 });
 
+/** The rooms whose player lets automatic recall also search the story's last reply, below the draft's own words. */
+export const replyRecall = sqliteTable('reply_recall', {
+  chatId: text('chat_id').primaryKey(),
+});
+
 /** The rooms whose player lets a decision model check each finished reply against the memories it speaks of. */
 export const replyCheck = sqliteTable('reply_check', {
   chatId: text('chat_id').primaryKey(),

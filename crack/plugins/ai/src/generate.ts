@@ -1,11 +1,10 @@
 // Text generation with the user's own API key: Gemini, DeepSeek, Claude, OpenRouter, an OpenAI-compatible
-// server, or Gemini through a Firebase AI Logic project. Request shapes, retries, and error texts follow the
-// lore injector's userscript (callGeminiApi and friends), whose prompts and handling of failures
-// were tuned against exactly these calls. The Firebase AI Logic request is the user note
+// server, or Gemini through a Firebase AI Logic project. Request shapes follow the lore injector's
+// userscript (callGeminiApi and friends), whose prompts were tuned against exactly these calls.
+// Sending, retries, and the errors of a failed call are call.ts's, shared with decide and embed. The Firebase AI Logic request is the user note
 // userscript's. A ChatGPT sign-in calls Codex's backend as the Codex CLI does, and an Antigravity
 // sign-in calls Antigravity as the agy CLI does (antigravity.ts).
-import { AbortError, type AbortSignalLike } from '@azure/abort-controller';
-import pRetry from 'p-retry';
+import type { AbortSignalLike } from '@azure/abort-controller';
 import { uid } from 'uid/single';
 import {
   AGY_USER_AGENT,
@@ -18,18 +17,15 @@ import {
   refreshAntigravityTokens,
   wireModel,
 } from './antigravity.ts';
+import { cancelled, isError, logged, missingConnection, post, reasonWord, refused, retrying, unreadable } from './call.ts';
 import { type CodexTokens, refreshCodexTokens } from './codex.ts';
 import { type Credential, firebaseApp, normalizeOpenAIFormat } from './credentials.ts';
-import { defaultModel } from './models.ts';
-import { timedOut, timeoutSignal } from '../../lib/timeout.ts';
+import type { AiFeatureRef } from './features.ts';
+import { type CustomModel, defaultModel, reasoningOverride } from './models.ts';
+import { type ProviderReasoning, providerReasoning, type ThinkingConfig } from './reasoning.ts';
+import type { AiError, AiGeneration, AiResult } from './result.ts';
 import { errorMessage, isRecord } from '../../lib/util.ts';
 import { sseData } from './util.ts';
-
-/** Gemini's thinking options: a level for Gemini 3, a token budget for Gemini 2.5. */
-export interface ThinkingConfig {
-  thinkingLevel?: string;
-  thinkingBudget?: number;
-}
 
 /** What one call asks for. An option for another provider than the credential's is ignored. */
 export interface GenerateOptions {
@@ -37,23 +33,21 @@ export interface GenerateOptions {
   credential: string;
   /** Default: the provider's fast model. An OpenAI-compatible server has no default. */
   model?: string;
-  /** Gemini, also through Firebase. */
-  thinkingConfig?: ThinkingConfig;
+  /**
+   * How hard the model is to think, the same for every provider: one of the values the model's
+   * descriptor lists (`AiReasoning`). The plugin puts it in the provider's own terms. A value the
+   * model does not take asks nothing.
+   */
+  reasoning?: string;
+  /** The thinking tokens for the reasoning "budget", within the limits the model's descriptor gives. */
+  reasoningBudget?: number;
   /** Gemini, also through Firebase and Antigravity. */
   temperature?: number;
   /** Gemini, also through Firebase: asks it to block no answer for its content. */
   unfiltered?: boolean;
-  deepSeekThinking?: boolean;
-  deepSeekReasoning?: string;
+  /** DeepSeek: the system prompt of a call that asks for JSON, in place of the plugin's own. */
   deepSeekJsonSystemPrompt?: string;
-  /**
-   * The reasoning effort for an OpenAI-compatible server, OpenRouter, or Codex. Left out of the request when
-   * empty, "off", or "default". For Claude, its effort: low, medium, high, xhigh, or max, and the
-   * model's own default for anything else. For Antigravity, the model's thinking level: low, medium, high, or
-   * xhigh, and the model's own default for anything else.
-   */
-  openAIReasoning?: string;
-  /** How often a failed request is sent again. Default 1. */
+  /** How often a request that failed and may succeed later is sent again. Default 1. */
   maxRetries?: number;
   /** "application/json" asks for a JSON answer, in each provider's own way. */
   responseMimeType?: string;
@@ -63,42 +57,35 @@ export interface GenerateOptions {
   maxOutputTokens?: number | null;
   /** What the call belongs to, such as a chat. A server that keeps sessions gets one per scope. */
   scope?: string;
+  /** The registered feature the call is made for (`registerFeatures`), which the session's usage counts its answers under. */
+  feature?: AiFeatureRef;
 }
 
 /** The tokens one answer took. */
 export interface Usage {
   model: string;
+  /** Both 0 when `tokens` is 'unknown'. */
   inTok: number;
   outTok: number;
-  /** Whether the provider gave no counts, so a token was taken as four characters. */
-  estimated: boolean;
+  /**
+   * Where the counts are from: the provider reported them, or it gave none and a token was taken as
+   * four characters, or it gave none and no count was made, as for an embedding.
+   */
+  tokens: 'reported' | 'estimated' | 'unknown';
   cacheHitTok: number;
   cacheMissTok: number;
   /** The call's USD cost when the provider reports it directly, as OpenRouter does. */
   cost?: number;
 }
 
-export interface GenerateResult {
-  /** The model's answer, or null with `error` saying why there is none. */
-  text: string | null;
-  /** The HTTP status of the last answer, or 0 when there was none. */
-  status: number;
-  error: string | null;
-  /** How often the request was sent again. */
-  retries: number;
-  finishReason?: string;
-  /** The tokens of every answer the provider gave, those without a usable text included. */
-  usage: Usage[];
-  /** The body of the last answer that was an HTTP error. */
-  body?: string;
-}
-
 /**
  * Sends the request at once, alongside the calls still waiting for their answers: a plugin whose
  * calls should wait for each other queues them itself. Never rejects: a call that fails resolves to
- * a result without a text.
+ * a failure, with the tokens of every answer the provider gave, those without a usable text included.
  */
-export type Generate = (prompt: string, opts: GenerateOptions) => Promise<GenerateResult>;
+export type Generate = (prompt: string, opts: GenerateOptions) => Promise<AiResult<AiGeneration>>;
+
+type Answer = AiResult<AiGeneration>;
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const SAFETY = [
@@ -123,19 +110,6 @@ const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const OPENROUTER_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 /** How long before its expiry an access token is renewed. */
 export const RENEW_MARGIN_MS = 60 * 1000;
-
-/** An answer that is no use: an HTTP error, or an OK answer without a text. */
-type Refusal = Error & { status: number; body?: string };
-
-const refusal = (message: string, status: number, body?: string): Refusal => Object.assign(new Error(message), { status, body });
-const isRefusal = (error: unknown): error is Refusal => error instanceof Error && 'status' in error;
-
-/** Whether sending again may help: any answer but one with a status in `terminal`, or the network failing. An abort never. */
-function worthRetrying(error: Error, terminal: number[]): boolean {
-  if (error.name === 'AbortError') return false;
-  if (isRefusal(error)) return !terminal.includes(error.status);
-  return /타임아웃|fetch|network|load failed/i.test(error.message);
-}
 
 // What the providers answer with, as far as this file reads it. A provider may leave any of it out.
 
@@ -308,27 +282,30 @@ function openAICompatFinishReason(json: ProviderResponse, format: string): strin
   return json.choices?.[0]?.finish_reason;
 }
 
+/** What an OK answer holds: the text, or why there is none, with what the provider said in words for the log alone, and the tokens it took either way. */
+type Read = { text: string; usage: Usage; finishReason?: string } | { error: string; said?: string; usage: Usage };
+
 /** An OK answer in an OpenAI-compatible format: its text, or the message `emptyError` gives for an answer without one. */
 function readOpenAICompat(
   body: string,
   format: string,
   model: string,
   prompt: string,
-  emptyError: (finishReason: string | undefined, json: ProviderResponse) => string,
-): { text: string; usage: Usage; finishReason?: string } | { error: string; usage: Usage } {
+  emptyError: (finishReason: string, json: ProviderResponse) => string,
+): Read {
   const json = parseJson(body);
   const rawText = openAICompatResponseText(json, format);
   const text = rawText.trim() ? rawText : null;
   const finishReason = openAICompatFinishReason(json, format);
   const usage = usageOf(model, json.usage, prompt, text);
-  return text ? { text, usage, finishReason } : { error: emptyError(finishReason, json), usage };
+  return text ? { text, usage, finishReason } : { error: emptyError(reasonWord(finishReason), json), usage };
 }
 
 /**
  * A Codex answer, which streams as server-sent events: the final response the completed (or
  * incomplete) event carries, or the text deltas when no event carried one, or why it failed.
  */
-export function readCodexStream(body: string): { response: ProviderResponse; text: string } | { error: string } {
+export function readCodexStream(body: string): { response: ProviderResponse; text: string } | { error: string; said?: string } {
   let response: ProviderResponse | null = null;
   let deltas = '';
   for (const data of sseData(body)) {
@@ -344,7 +321,7 @@ export function readCodexStream(body: string): { response: ProviderResponse; tex
     else if ((type === 'response.completed' || type === 'response.incomplete') && isRecord(event.response)) response = event.response;
     else if (type === 'response.failed' || type === 'error') {
       const failed = isRecord(event.response) && isRecord(event.response.error) ? event.response.error : event;
-      return { error: `Codex 응답 실패: ${typeof failed.message === 'string' ? failed.message : type}` };
+      return { error: 'Codex 응답 실패', ...(typeof failed.message === 'string' ? { said: failed.message } : {}) };
     }
   }
   // A server that answered with plain JSON.
@@ -368,12 +345,12 @@ function geminiResponseText(json: ProviderResponse): string | null {
   return null;
 }
 
-function geminiEmptyResponseError(json: ProviderResponse): string {
+function geminiEmptyResponseError(json: ProviderResponse): { error: string; said?: string } {
   const feedback = json.promptFeedback || {};
   const candidate = json.candidates?.[0] || {};
-  const reason = feedback.blockReason || candidate.finishReason || '';
-  const detail = feedback.blockReasonMessage || candidate.finishMessage || '';
-  return reason ? `AI 응답이 비어 있음: ${reason}${detail ? ` (${detail})` : ''}` : 'AI 응답이 비어 있음';
+  const reason = reasonWord(feedback.blockReason || candidate.finishReason);
+  const said = feedback.blockReasonMessage || candidate.finishMessage;
+  return { error: reason ? `AI 응답이 비어 있음: ${reason}` : 'AI 응답이 비어 있음', ...(said ? { said } : {}) };
 }
 
 /** The tokens of one answer. Each provider counts under its own names. */
@@ -389,7 +366,7 @@ function usageOf(model: string, usage: ProviderUsage = {}, prompt: string, text:
   return {
     model,
     ...(counted || { inTok: Math.ceil(prompt.length / 4), outTok: Math.ceil((text || '').length / 4) }),
-    estimated: !counted,
+    tokens: counted ? 'reported' : 'estimated',
     cacheHitTok: usage.prompt_cache_hit_tokens || usage.prompt_cache_hit_token_count || usage.prompt_tokens_details?.cached_tokens || 0,
     cacheMissTok: usage.prompt_cache_miss_tokens || usage.prompt_cache_miss_token_count || 0,
     ...(typeof usage.cost === 'number' && Number.isFinite(usage.cost) && usage.cost >= 0 ? { cost: usage.cost } : {}),
@@ -403,14 +380,18 @@ interface ProviderRequest {
   /** The bodies each attempt tries in turn. The one a server answered is tried first by later calls with the same `cacheKey`. */
   shapes: Shape[];
   cacheKey?: string;
-  /** The HTTP statuses that no retry can fix. */
-  terminal: number[];
-  /** What an OK answer holds: the text, or why there is no text, and the tokens it took either way. */
-  read(body: string): { text: string; usage: Usage; finishReason?: string } | { error: string; usage: Usage };
+  read(body: string): Read;
+  /** The error of an HTTP error this provider says more with than its status does. */
+  refused?(status: number, body: string): AiError | undefined;
 }
 
 /** The result of a call that was never sent. */
-const unsent = (error: string): GenerateResult => ({ text: null, status: 0, error, retries: 0, usage: [] });
+const unsent = (error: AiError): Answer => ({ ok: false, error, usage: [], retries: 0 });
+const unsigned = (message: string): Answer => unsent({ code: 'authentication', message, retryable: false });
+const incomplete = (message: string): Answer => unsent({ code: 'unsupported-operation', message, retryable: false });
+
+/** A call sent a second time, after `first` failed: the answer of the second with what both took. */
+const after = (first: Answer, again: Answer): Answer => ({ ...again, usage: first.usage.concat(again.usage), retries: first.retries + 1 + again.retries });
 
 /** A model's name as part of a URL. A name may hold slashes, as a tuned model's does. */
 function modelName(model: string): string {
@@ -425,14 +406,15 @@ function modelName(model: string): string {
 /**
  * The requester. `stored` gives the credential with an ID as it is when a call starts, and
  * `renewed` stores the tokens a ChatGPT or Antigravity sign-in was renewed with. `backoffMs` is the
- * wait before the first retry, which doubles with each one after it.
+ * wait before the first retry, which doubles with each one after it. `warn` is told what a provider
+ * said when it refused a request or answered without a text, which the result leaves out.
  */
 export function createGenerate(
   fetch: typeof globalThis.fetch,
   stored: (id: string) => Credential | undefined,
-  options: { renewed?: (id: string, tokens: Partial<Credential>) => void; backoffMs?: number } = {},
+  options: { renewed?: (id: string, tokens: Partial<Credential>) => void; backoffMs?: number; customModels?: () => readonly CustomModel[]; warn?: (message: string) => void } = {},
 ): Generate {
-  const { renewed = () => {}, backoffMs = 1000 } = options;
+  const { renewed = () => {}, backoffMs = 1000, warn = () => {} } = options;
   /** Per request kind, the ID of the shape a server answered last. */
   const shapeCache = new Map<string, string>();
   const openCodeSessions = new Map<string, string>();
@@ -440,62 +422,51 @@ export function createGenerate(
   const renewing = new Map<string, Promise<Credential>>();
 
   /**
-   * Sends a provider's request until it has an answer or sending again cannot help (worthRetrying),
-   * as often as `maxRetries` allows. Each attempt tries the request's shapes in turn, going on to the
-   * next when a server rejects an optional one with a 400 or answers a JSON one with nothing.
+   * Sends a provider's request until it has an answer, sending again cannot help, or `maxRetries`
+   * is reached. Each attempt tries the request's shapes in turn, going on to the next when a server
+   * rejects an optional one with a 400 or answers a JSON one with nothing. An answer without a text
+   * is billed like any other, and is asked for again.
    */
-  async function send(request: ProviderRequest, opts: GenerateOptions): Promise<GenerateResult> {
+  function send(request: ProviderRequest, opts: GenerateOptions): Promise<Answer> {
     const cached = request.cacheKey ? shapeCache.get(request.cacheKey) : undefined;
     const shapes = cached ? request.shapes.filter((shape) => shape.id === cached).concat(request.shapes.filter((shape) => shape.id !== cached)) : request.shapes;
     const usage: Usage[] = [];
-    let retries = -1;
-    const attempt = async (): Promise<GenerateResult> => {
-      retries++;
-      if (opts.signal?.aborted) throw new AbortError('aborted');
+    const attempt = async (): Promise<{ value: AiGeneration } | AiError> => {
       for (let index = 0; ; index++) {
         const shape = shapes[index];
         const more = index < shapes.length - 1;
-        const timeoutMs = opts.timeoutMs ?? 90000;
-        let r: Awaited<ReturnType<typeof fetch>>;
-        let body: string;
-        try {
-          r = await fetch(request.url, { method: 'POST', headers: request.headers, body: shape.body, signal: timeoutSignal(timeoutMs, opts.signal) });
-          body = await r.text();
-        } catch (error) {
-          if (timedOut(error, opts.signal)) throw new Error(`타임아웃 (${Math.round(timeoutMs / 1000)}초)`);
-          throw opts.signal?.aborted ? new AbortError('aborted') : error;
-        }
-        if (r.ok) {
-          const answer = request.read(body);
+        const response = await post(fetch, { url: request.url, headers: request.headers, body: shape.body }, opts.timeoutMs ?? 90000, opts.signal);
+        if (isError(response)) return response;
+        if (response.ok) {
+          let answer: Read;
+          try {
+            answer = request.read(response.text);
+          } catch {
+            return unreadable(response.status);
+          }
           usage.push(answer.usage);
           if ('text' in answer) {
             if (request.cacheKey) shapeCache.set(request.cacheKey, shape.id);
-            return { ...answer, usage, status: r.status, error: null, retries };
+            const finishReason = typeof answer.finishReason === 'string' ? answer.finishReason : '';
+            return { value: { text: answer.text, ...(finishReason ? { finishReason } : {}) } };
           }
-          if (!(shape.json && more)) throw refusal(answer.error, r.status);
-        } else if (!(r.status === 400 && shape.optional && more)) {
-          throw refusal(`HTTP ${r.status} ${body.slice(0, 500).replace(/\n/g, ' ')}`, r.status, body);
+          if (!(shape.json && more)) {
+            if (answer.said) warn(`The model answered without a text: ${logged(answer.said)}`);
+            return { code: 'invalid-response', message: answer.error, status: response.status, retryable: true };
+          }
+        } else if (!(response.status === 400 && shape.optional && more)) {
+          warn(`The request was refused: HTTP ${response.status} ${logged(response.text)}`);
+          return request.refused?.(response.status, response.text) ?? refused(response.status);
         }
       }
     };
-    try {
-      return await pRetry(attempt, {
-        retries: Math.max(0, Math.floor(opts.maxRetries ?? 1)),
-        minTimeout: backoffMs,
-        maxTimeout: 10 * backoffMs,
-        randomize: true,
-        shouldRetry: ({ error }) => worthRetrying(error, request.terminal),
-      });
-    } catch (error) {
-      const refused = isRefusal(error) ? error : undefined;
-      return { text: null, status: refused?.status ?? 0, error: errorMessage(error), retries, usage, body: refused?.body };
-    }
+    return retrying(attempt, { limit: Math.max(0, Math.floor(opts.maxRetries ?? 1)), backoffMs, maxBackoffMs: 10 * backoffMs, signal: opts.signal, usage });
   }
 
-  async function callDeepSeek(prompt: string, opts: GenerateOptions, credential: Credential): Promise<GenerateResult> {
+  async function callDeepSeek(prompt: string, opts: GenerateOptions, credential: Credential, reasoning: ProviderReasoning): Promise<Answer> {
     const { key } = credential;
     const model = opts.model || defaultModel('deepseek');
-    if (!key) return unsent('DeepSeek API 키 누락');
+    if (!key) return unsigned('DeepSeek API 키 누락');
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
     const jsonMode = !!opts.responseMimeType?.includes('json');
     const jsonSystemPrompt =
@@ -507,15 +478,14 @@ export function createGenerate(
     const bodyObj: Record<string, unknown> = { model, messages, stream: false };
     if (jsonMode) bodyObj.response_format = { type: 'json_object' };
     if (opts.maxOutputTokens != null) bodyObj.max_tokens = opts.maxOutputTokens;
-    const thinkingOn = opts.deepSeekThinking !== false;
+    const thinkingOn = reasoning.deepSeekThinking !== false;
     bodyObj.thinking = { type: thinkingOn ? 'enabled' : 'disabled' };
-    if (thinkingOn) bodyObj.reasoning_effort = opts.deepSeekReasoning === 'max' || opts.deepSeekReasoning === 'xhigh' ? 'max' : 'high';
+    if (thinkingOn) bodyObj.reasoning_effort = reasoning.deepSeekReasoning === 'max' ? 'max' : 'high';
     return send(
       {
         url: 'https://api.deepseek.com/chat/completions',
         headers,
         shapes: only(JSON.stringify(bodyObj)),
-        terminal: [400, 401, 403, 404],
         read(body) {
           const json = parseJson(body);
           const choice = json.choices?.[0];
@@ -524,13 +494,11 @@ export function createGenerate(
           const finishReason = choice?.finish_reason;
           const usage = usageOf(model, json.usage, prompt, text);
           if (text?.trim()) return { text, usage, finishReason };
-          const reasoning = choice?.message?.reasoning_content || '';
+          const thought = choice?.message?.reasoning_content || '';
+          const why = reasonWord(finishReason);
           return {
             usage,
-            error:
-              finishReason === 'length'
-                ? 'DeepSeek 응답이 max_tokens 또는 컨텍스트 제한으로 잘림'
-                : `DeepSeek 최종 응답이 비어 있음${reasoning ? ' (reasoning_content만 반환됨)' : ''}${finishReason ? ` [${finishReason}]` : ''}`,
+            error: why === 'length' ? 'DeepSeek 응답이 max_tokens 또는 컨텍스트 제한으로 잘림' : `DeepSeek 최종 응답이 비어 있음${thought ? ' (reasoning_content만 반환됨)' : ''}${why ? ` [${why}]` : ''}`,
           };
         },
       },
@@ -538,58 +506,49 @@ export function createGenerate(
     );
   }
 
-  async function callAnthropic(prompt: string, opts: GenerateOptions, credential: Credential): Promise<GenerateResult> {
+  async function callAnthropic(prompt: string, opts: GenerateOptions, credential: Credential, reasoning: ProviderReasoning): Promise<Answer> {
     const { key } = credential;
-    if (!key) return unsent('Anthropic API 키 누락');
+    if (!key) return unsigned('Anthropic API 키 누락');
     const model = opts.model || defaultModel('anthropic');
     // Current models think adaptively and take no thinking budget: the effort sets how much.
     const bodyObj: Record<string, unknown> = { model, max_tokens: opts.maxOutputTokens ?? ANTHROPIC_MAX_TOKENS, messages: [{ role: 'user', content: prompt }] };
     if (opts.responseMimeType?.includes('json')) bodyObj.system = OPENAI_JSON_SYSTEM;
-    const effort = (opts.openAIReasoning || '').trim().toLowerCase();
+    const effort = reasoning.effort || '';
     if (ANTHROPIC_EFFORTS.includes(effort)) bodyObj.output_config = { effort };
     return send(
       {
         url: ANTHROPIC_URL,
         headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
         shapes: only(JSON.stringify(bodyObj)),
-        terminal: [400, 401, 403, 404],
         read(body) {
           const json = parseJson(body);
           const text = openAICompatResponseText(json, 'anthropic_messages');
           const finishReason = json.stop_reason;
           const usage = usageOf(model, json.usage, prompt, text || null);
           if (text.trim()) return { text, usage, finishReason };
-          return {
-            usage,
-            error:
-              finishReason === 'max_tokens'
-                ? 'Claude 응답이 max_tokens 제한으로 잘림'
-                : finishReason === 'refusal'
-                  ? 'Claude가 응답을 거부함'
-                  : `Claude 최종 응답이 비어 있음${finishReason ? ` [${finishReason}]` : ''}`,
-          };
+          const why = reasonWord(finishReason);
+          return { usage, error: why === 'max_tokens' ? 'Claude 응답이 max_tokens 제한으로 잘림' : why === 'refusal' ? 'Claude가 응답을 거부함' : `Claude 최종 응답이 비어 있음${why ? ` [${why}]` : ''}` };
         },
       },
       opts,
     );
   }
 
-  async function callOpenRouter(prompt: string, opts: GenerateOptions, credential: Credential): Promise<GenerateResult> {
+  async function callOpenRouter(prompt: string, opts: GenerateOptions, credential: Credential, reasoning: ProviderReasoning): Promise<Answer> {
     const { key } = credential;
-    if (!key) return unsent('OpenRouter API 키 누락');
+    if (!key) return unsigned('OpenRouter API 키 누락');
     const model = opts.model || defaultModel('openrouter');
     const jsonMode = !!opts.responseMimeType?.includes('json');
     const messages: { role: string; content: string }[] = [];
     if (jsonMode) messages.push({ role: 'system', content: OPENAI_JSON_SYSTEM });
     messages.push({ role: 'user', content: prompt });
-    const effort = (opts.openAIReasoning || '').trim().toLowerCase();
-    const reasoning = OPENROUTER_EFFORTS.includes(effort) ? effort : '';
+    const effort = OPENROUTER_EFFORTS.includes(reasoning.effort || '') ? reasoning.effort : '';
 
     const makeShape = (withJson: boolean, withReasoning: boolean): Shape => {
       const bodyObj: Record<string, unknown> = { model, messages, stream: false };
       if (opts.maxOutputTokens != null) bodyObj.max_tokens = opts.maxOutputTokens;
       if (withJson) bodyObj.response_format = { type: 'json_object' };
-      if (withReasoning) bodyObj.reasoning = { effort: reasoning };
+      if (withReasoning) bodyObj.reasoning = { effort };
       return {
         id: `${withJson ? 'json' : 'plain'}|${withReasoning ? 'reasoning' : 'none'}`,
         body: JSON.stringify(bodyObj),
@@ -599,9 +558,9 @@ export function createGenerate(
     };
 
     const shapes: Shape[] = [];
-    if (jsonMode && reasoning) shapes.push(makeShape(true, true), makeShape(true, false), makeShape(false, true), makeShape(false, false));
+    if (jsonMode && effort) shapes.push(makeShape(true, true), makeShape(true, false), makeShape(false, true), makeShape(false, false));
     else if (jsonMode) shapes.push(makeShape(true, false), makeShape(false, false));
-    else if (reasoning) shapes.push(makeShape(false, true), makeShape(false, false));
+    else if (effort) shapes.push(makeShape(false, true), makeShape(false, false));
     else shapes.push(makeShape(false, false));
 
     return send(
@@ -609,8 +568,7 @@ export function createGenerate(
         url: OPENROUTER_URL,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
         shapes,
-        cacheKey: ['openrouter', model, jsonMode ? 'json' : 'text', opts.maxOutputTokens != null ? 'tokens' : 'no_tokens', reasoning].join('|'),
-        terminal: [400, 401, 402, 403, 404, 422],
+        cacheKey: ['openrouter', model, jsonMode ? 'json' : 'text', opts.maxOutputTokens != null ? 'tokens' : 'no_tokens', effort].join('|'),
         read: (body) =>
           readOpenAICompat(body, 'chat_completions', model, prompt, (finishReason, json) => {
             const message = json.choices?.[0]?.message;
@@ -642,36 +600,35 @@ export function createGenerate(
     return headers;
   }
 
-  async function callOpenAICompat(prompt: string, opts: GenerateOptions, credential: Credential): Promise<GenerateResult> {
+  async function callOpenAICompat(prompt: string, opts: GenerateOptions, credential: Credential, reasoning: ProviderReasoning): Promise<Answer> {
     const { key } = credential;
     const model = opts.model || '';
     const maxOutputTokens = opts.maxOutputTokens;
     const { format } = credential;
     const url = normalizeOpenAICompatUrl(credential.baseUrl, format);
-    if (!url) return unsent('OpenAI 호환 URL 누락');
-    if (!key) return unsent('OpenAI 호환 API 키 누락');
-    if (!model) return unsent('OpenAI 호환 모델명 누락');
+    if (!url) return incomplete('OpenAI 호환 URL 누락');
+    if (!key) return unsigned('OpenAI 호환 API 키 누락');
+    if (!model) return incomplete('OpenAI 호환 모델명 누락');
     const headers = openAICompatHeaders(url, key, format, opts.scope || 'global');
     const jsonMode = !!opts.responseMimeType?.includes('json');
     const messages: { role: string; content: string }[] = [];
     if (jsonMode) messages.push({ role: 'system', content: OPENAI_JSON_SYSTEM });
     messages.push({ role: 'user', content: prompt });
-    const reasoning = (opts.openAIReasoning || '').trim();
+    const effort = reasoning.effort || '';
 
     const makeBody = (variant: Variant): string => {
       const bodyObj: Record<string, unknown> = { model, messages, stream: false };
       if (maxOutputTokens != null && variant.tokenField) bodyObj[variant.tokenField] = maxOutputTokens;
       if (variant.withJsonMode && jsonMode) bodyObj.response_format = { type: 'json_object' };
-      if (reasoning && variant.reasoningStyle === 'nested') bodyObj.reasoning = { effort: reasoning };
-      else if (reasoning && variant.reasoningStyle === 'flat') bodyObj.reasoning_effort = reasoning;
+      if (effort && variant.reasoningStyle === 'nested') bodyObj.reasoning = { effort };
+      else if (effort && variant.reasoningStyle === 'flat') bodyObj.reasoning_effort = effort;
       return JSON.stringify(bodyObj);
     };
-    const rawReasoning = reasoning.toLowerCase();
-    const reasons = !!rawReasoning && rawReasoning !== 'off' && rawReasoning !== 'default';
+    const reasons = !!effort && effort !== 'off';
     // OpenRouter documents the nested form; most other servers take the flat one.
     const reasoningStyles: ('flat' | 'nested')[] = !reasons ? [] : /openrouter\.ai/i.test(credential.baseUrl) ? ['nested', 'flat'] : ['flat', 'nested'];
     // The request shapes to try in turn: the format's own, or for chat completions the ones servers differ on.
-    const specialized = buildOpenAIFormatVariants(format, prompt, { jsonMode, model, maxOutputTokens, reasoning });
+    const specialized = buildOpenAIFormatVariants(format, prompt, { jsonMode, model, maxOutputTokens, reasoning: effort });
     const shapes: Shape[] = specialized
       ? specialized.map((body) => ({ id: [body.text ? 'json' : 'plain', body.reasoning ? 'reasoning' : 'no_reasoning'].join('|'), body: JSON.stringify(body), json: !!body.text, optional: !!(body.text || body.reasoning) }))
       : buildOpenAICompatVariants(jsonMode, maxOutputTokens != null, reasoningStyles).map((variant) => ({
@@ -680,7 +637,7 @@ export function createGenerate(
           json: variant.withJsonMode,
           optional: variant.withJsonMode || variant.tokenField === 'max_tokens' || variant.reasoningStyle !== 'none',
         }));
-    const cacheKey = [format, url, model, jsonMode ? 'json' : 'text', maxOutputTokens != null ? 'tokens' : 'no_tokens', rawReasoning].join('|');
+    const cacheKey = [format, url, model, jsonMode ? 'json' : 'text', maxOutputTokens != null ? 'tokens' : 'no_tokens', effort].join('|');
 
     return send(
       {
@@ -688,7 +645,6 @@ export function createGenerate(
         headers,
         shapes,
         cacheKey,
-        terminal: [400, 401, 403, 404],
         read: (body) =>
           readOpenAICompat(body, format, model, prompt, (finishReason) =>
             finishReason === 'length' ? 'OpenAI 호환 응답이 max_tokens 또는 컨텍스트 제한으로 잘림' : `OpenAI 호환 최종 응답이 비어 있음${finishReason ? ` [${finishReason}]` : ''}`,
@@ -699,8 +655,8 @@ export function createGenerate(
   }
 
   /** A generateContent call, which the Gemini API and Firebase AI Logic take in the same shape at different addresses. */
-  function callGenerateContent(prompt: string, opts: GenerateOptions, at: { url: string; headers: Record<string, string>; model: string; firebase: boolean }): Promise<GenerateResult> {
-    const thinking = opts.thinkingConfig && Object.keys(opts.thinkingConfig).length > 0 ? opts.thinkingConfig : undefined;
+  function callGenerateContent(prompt: string, opts: GenerateOptions, at: { url: string; headers: Record<string, string>; model: string; firebase: boolean }, reasoning: ProviderReasoning): Promise<Answer> {
+    const thinking = reasoning.thinkingConfig && Object.keys(reasoning.thinkingConfig).length > 0 ? reasoning.thinkingConfig : undefined;
     const body = (thinkingConfig: ThinkingConfig | undefined) => {
       const generationConfig: { temperature?: number; thinkingConfig?: ThinkingConfig; responseMimeType?: string; maxOutputTokens?: number } = {};
       if (opts.temperature != null) generationConfig.temperature = opts.temperature;
@@ -723,29 +679,28 @@ export function createGenerate(
             ]
           : only(body(thinking)),
         cacheKey: minimal ? `${at.url}|minimal` : undefined,
-        terminal: [400, 403, 404],
         read(body) {
           const json = parseJson(body);
           const text = geminiResponseText(json);
           const usage = usageOf(at.model, json.usageMetadata, prompt, text);
-          return text ? { text, usage } : { error: geminiEmptyResponseError(json), usage };
+          return text ? { text, usage, finishReason: json.candidates?.[0]?.finishReason } : { ...geminiEmptyResponseError(json), usage };
         },
       },
       opts,
     );
   }
 
-  async function callGemini(prompt: string, opts: GenerateOptions, credential: Credential): Promise<GenerateResult> {
+  async function callGemini(prompt: string, opts: GenerateOptions, credential: Credential, reasoning: ProviderReasoning): Promise<Answer> {
     const model = opts.model || defaultModel('gemini');
-    if (!credential.key) return unsent('API 키 누락');
+    if (!credential.key) return unsigned('API 키 누락');
     const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': credential.key };
-    return callGenerateContent(prompt, opts, { url: `${GEMINI_BASE}${modelName(model)}:generateContent`, headers, model, firebase: false });
+    return callGenerateContent(prompt, opts, { url: `${GEMINI_BASE}${modelName(model)}:generateContent`, headers, model, firebase: false }, reasoning);
   }
 
-  async function callFirebase(prompt: string, opts: GenerateOptions, credential: Credential): Promise<GenerateResult> {
+  async function callFirebase(prompt: string, opts: GenerateOptions, credential: Credential, reasoning: ProviderReasoning): Promise<Answer> {
     const model = opts.model || defaultModel('firebase');
     const app = firebaseApp(credential.firebaseConfig);
-    if (!app.apiKey || !app.projectId) return unsent('Firebase 설정에서 apiKey와 projectId를 찾지 못함');
+    if (!app.apiKey || !app.projectId) return unsigned('Firebase 설정에서 apiKey와 projectId를 찾지 못함');
     const project = `projects/${encodeURIComponent(app.projectId)}`;
     const path =
       credential.firebaseBackend === 'vertexAI'
@@ -753,7 +708,7 @@ export function createGenerate(
         : `${project}/models/${modelName(model)}`;
     const headers: Record<string, string> = { 'Content-Type': 'application/json', 'x-goog-api-key': app.apiKey, 'x-goog-api-client': 'gl-js/fire-cuai' };
     if (app.appId) headers['X-Firebase-Appid'] = app.appId;
-    return callGenerateContent(prompt, opts, { url: `${FIREBASE_BASE}${path}:generateContent`, headers, model, firebase: true });
+    return callGenerateContent(prompt, opts, { url: `${FIREBASE_BASE}${path}:generateContent`, headers, model, firebase: true }, reasoning);
   }
 
   /** The sign-in with a new access token. */
@@ -778,11 +733,11 @@ export function createGenerate(
     return pending;
   }
 
-  async function callCodex(prompt: string, opts: GenerateOptions, credential: Credential): Promise<GenerateResult> {
-    if (!credential.refreshToken) return unsent('ChatGPT 로그인 필요');
+  async function callCodex(prompt: string, opts: GenerateOptions, credential: Credential, reasoning: ProviderReasoning): Promise<Answer> {
+    if (!credential.refreshToken) return unsigned('ChatGPT 로그인 필요');
     const model = opts.model || defaultModel('codex');
     const jsonMode = !!opts.responseMimeType?.includes('json');
-    const reasoning = (opts.openAIReasoning || '').trim().toLowerCase();
+    const effort = reasoning.effort || '';
     const bodyObj: Record<string, unknown> = {
       model,
       instructions: jsonMode ? OPENAI_JSON_SYSTEM : CODEX_INSTRUCTIONS,
@@ -790,7 +745,7 @@ export function createGenerate(
       store: false,
       stream: true,
     };
-    if (reasoning && !['off', 'default', 'none'].includes(reasoning)) bodyObj.reasoning = { effort: reasoning };
+    if (effort && !['off', 'none'].includes(effort)) bodyObj.reasoning = { effort };
     const request = (tokens: CodexTokens): ProviderRequest => {
       const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: `Bearer ${tokens.accessToken}`, originator: 'codex_cli_rs' };
       if (tokens.accountId) headers['ChatGPT-Account-ID'] = tokens.accountId;
@@ -798,13 +753,13 @@ export function createGenerate(
         url: CODEX_URL,
         headers,
         shapes: only(JSON.stringify(bodyObj)),
-        terminal: [400, 401, 403, 404],
         read(body) {
           const answer = readCodexStream(body);
-          if ('error' in answer) return { error: answer.error, usage: usageOf(model, {}, prompt, null) };
+          if ('error' in answer) return { ...answer, usage: usageOf(model, {}, prompt, null) };
           const usage = usageOf(model, answer.response.usage, prompt, answer.text);
           const finishReason = openAICompatFinishReason(answer.response, 'responses');
-          return answer.text.trim() ? { text: answer.text, usage, finishReason } : { error: `Codex 최종 응답이 비어 있음${finishReason ? ` [${finishReason}]` : ''}`, usage };
+          const why = reasonWord(finishReason);
+          return answer.text.trim() ? { text: answer.text, usage, finishReason } : { error: `Codex 최종 응답이 비어 있음${why ? ` [${why}]` : ''}`, usage };
         },
       };
     };
@@ -813,21 +768,21 @@ export function createGenerate(
       if (!tokens.accessToken || (tokens.expiresAt && tokens.expiresAt - Date.now() < RENEW_MARGIN_MS)) tokens = await renew(credential);
       let result = await send(request(tokens), opts);
       // An access token the server no longer takes: renewed once, and the call made again.
-      if (result.status === 401) {
+      if (!result.ok && result.error.status === 401) {
         tokens = await renew({ ...credential, ...tokens });
-        const again = await send(request(tokens), opts);
-        result = { ...again, usage: result.usage.concat(again.usage) };
+        result = after(result, await send(request(tokens), opts));
       }
       return result;
     } catch (error) {
-      return unsent(`ChatGPT 로그인 갱신 실패. 다시 로그인할 것: ${errorMessage(error)}`);
+      warn(`Cannot renew the ChatGPT sign-in: ${logged(errorMessage(error))}`);
+      return unsigned('ChatGPT 로그인 갱신 실패. 다시 로그인할 것');
     }
   }
 
-  async function callAntigravity(prompt: string, opts: GenerateOptions, credential: Credential): Promise<GenerateResult> {
-    if (!credential.refreshToken) return unsent('Google 로그인 필요');
+  async function callAntigravity(prompt: string, opts: GenerateOptions, credential: Credential, reasoning: ProviderReasoning): Promise<Answer> {
+    if (!credential.refreshToken) return unsigned('Google 로그인 필요');
     const requested = opts.model || defaultModel('antigravity');
-    const model = wireModel(requested, opts.openAIReasoning);
+    const model = wireModel(requested, reasoning.effort);
     // Under the catalog's name, which no price list prices: the calls count against the account's quota.
     const usageModel = `antigravity-${model}`;
     const body = antigravityBody(
@@ -839,13 +794,17 @@ export function createGenerate(
       // The agy CLI's headers. React Native's fetch asks for gzip and unpacks it itself.
       headers: { 'User-Agent': AGY_USER_AGENT, Authorization: `Bearer ${signedIn.accessToken}`, 'Content-Type': 'application/json' },
       shapes: only(body),
-      terminal: [400, 401, 403, 404],
       read(body) {
         const answer = readAntigravityStream(body);
         const usage = usageOf(usageModel, answer.usage, prompt, answer.text || null);
         if (answer.text.trim()) return { text: answer.text, usage, finishReason: answer.finishReason };
-        const reason = answer.blocked || answer.finishReason;
+        const reason = reasonWord(answer.blocked || answer.finishReason);
         return { error: reason ? `AI 응답이 비어 있음: ${reason}` : 'AI 응답이 비어 있음', usage };
+      },
+      refused(status, body) {
+        if (!modelUnavailable(status, body)) return undefined;
+        const label = ANTIGRAVITY_MODELS.find(([, id]) => id === requested)?.[0] ?? requested;
+        return { code: 'provider', message: `이 Google 계정은 Antigravity에서 ${label} 모델을 쓸 수 없음. 다른 모델을 고를 것`, status, retryable: false };
       },
     });
     let signedIn = credential;
@@ -854,52 +813,55 @@ export function createGenerate(
       const [daily, prod] = ANTIGRAVITY_ENDPOINTS;
       let result = await send(request(daily, signedIn), opts);
       // An access token the server no longer takes: renewed once, and the call made again.
-      if (result.status === 401) {
+      if (!result.ok && result.error.status === 401) {
         signedIn = await renew(signedIn);
-        const again = await send(request(daily, signedIn), opts);
-        result = { ...again, usage: result.usage.concat(again.usage) };
+        result = after(result, await send(request(daily, signedIn), opts));
       }
-      // The daily host out of capacity or down: production, once, as the agy CLI falls back.
-      if (result.text == null && !opts.signal?.aborted && (result.status === 0 || result.status === 429 || result.status >= 500)) {
-        const again = await send(request(prod, signedIn), opts);
-        result = { ...again, usage: result.usage.concat(again.usage) };
-      }
-      if (modelUnavailable(result.status, result.body)) {
-        const label = ANTIGRAVITY_MODELS.find(([, id]) => id === requested)?.[0] ?? requested;
-        return { ...result, error: `이 Google 계정은 Antigravity에서 ${label} 모델을 쓸 수 없음. 다른 모델을 고를 것` };
+      // The daily host out of capacity, down, or out of reach: production, once, as the agy CLI falls back.
+      if (!result.ok && !opts.signal?.aborted && (result.error.code === 'network' || result.error.code === 'timeout' || result.error.code === 'rate-limit' || (result.error.status ?? 0) >= 500)) {
+        result = after(result, await send(request(prod, signedIn), opts));
       }
       return result;
     } catch (error) {
-      return unsent(`Google 로그인 갱신 실패. 다시 로그인할 것: ${errorMessage(error)}`);
+      warn(`Cannot renew the Google sign-in: ${logged(errorMessage(error))}`);
+      return unsigned('Google 로그인 갱신 실패. 다시 로그인할 것');
     }
   }
 
-  function callNow(prompt: string, opts: GenerateOptions, credential: Credential): Promise<GenerateResult> {
+  /** The call's reasoning as the credential's provider takes it. A call that names none asks for the model's own. */
+  function reasoningOf(opts: GenerateOptions, { provider }: Credential): ProviderReasoning {
+    const model = opts.model || defaultModel(provider);
+    const reasoning = opts.reasoning ?? (opts.reasoningBudget == null ? 'default' : 'budget');
+    return providerReasoning(provider, model, reasoning, opts.reasoningBudget, reasoningOverride(provider, model, options.customModels?.() ?? []));
+  }
+
+  function callNow(prompt: string, opts: GenerateOptions, credential: Credential): Promise<Answer> {
+    const reasoning = reasoningOf(opts, credential);
     switch (credential.provider) {
       case 'antigravity':
-        return callAntigravity(prompt, opts, credential);
+        return callAntigravity(prompt, opts, credential, reasoning);
       case 'codex':
-        return callCodex(prompt, opts, credential);
+        return callCodex(prompt, opts, credential, reasoning);
       case 'deepseek':
-        return callDeepSeek(prompt, opts, credential);
+        return callDeepSeek(prompt, opts, credential, reasoning);
       case 'anthropic':
-        return callAnthropic(prompt, opts, credential);
+        return callAnthropic(prompt, opts, credential, reasoning);
       case 'openrouter':
-        return callOpenRouter(prompt, opts, credential);
+        return callOpenRouter(prompt, opts, credential, reasoning);
       case 'openai':
-        return callOpenAICompat(prompt, opts, credential);
+        return callOpenAICompat(prompt, opts, credential, reasoning);
       case 'firebase':
-        return callFirebase(prompt, opts, credential);
+        return callFirebase(prompt, opts, credential, reasoning);
       case 'gemini':
-        return callGemini(prompt, opts, credential);
+        return callGemini(prompt, opts, credential, reasoning);
     }
   }
 
   return (prompt, opts) => {
     // Read when the call starts, so that it has the tokens a call before it renewed.
     const credential = stored(opts.credential);
-    if (!credential) return Promise.resolve(unsent('API 연결을 찾지 못함'));
-    if (opts.signal?.aborted) return Promise.resolve(unsent('aborted'));
+    if (!credential) return Promise.resolve(unsent(missingConnection()));
+    if (opts.signal?.aborted) return Promise.resolve(unsent(cancelled()));
     return callNow(prompt, opts, credential);
   };
 }

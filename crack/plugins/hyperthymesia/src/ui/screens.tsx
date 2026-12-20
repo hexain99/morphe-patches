@@ -8,7 +8,7 @@
 import type { App } from '../app.ts';
 import { packBytes } from '../embed/packs.ts';
 import type { PackState } from '../embed/semantic.ts';
-import type { Destination, Destinations, Feature } from '../room/destinations.ts';
+import type { Destination, Destinations, Feature, FeatureWords } from '../room/destinations.ts';
 import type { RoomLearning } from '../room/learning.ts';
 import { type Collection, isStaleHead, type Rule } from '../store/graph.ts';
 import type { Amendment, Cited } from '../store/facts.ts';
@@ -19,10 +19,8 @@ import { BATCH_TURNS } from '../learn/learner.ts';
 import type { Consents } from '../room/consent.ts';
 import { type Entry, LEARNED_SOURCE, type RoomView } from '../store/view.ts';
 import { crack, type IconProps } from '../../../lib/crack.ts';
-import { aiHelpers } from '../../../ai/src/api.ts';
-import { type Credential, SETTINGS_PLACE } from '../../../ai/src/credentials.ts';
-import { decisionModels, decisionProviderOf, defaultDecisionModel } from '../../../ai/src/decide.ts';
-import { ButtonRow, LinkRow, Note, NumberRow, type Option, type OptionGroup, Section, SelectRow, TextRow } from '../../../lib/kit.tsx';
+import { type AiChoice, type AiConnection, type AiFeature, type Provider, SETTINGS_PLACE, useAi } from '../../../ai/src/api.ts';
+import { ButtonRow, LinkRow, Note, NumberRow, type Option, Section, SelectRow, TextRow } from '../../../lib/kit.tsx';
 import { type Component, Fragment, h, type Node, useEffect, useState, useSyncExternalStore } from '../../../lib/react.ts';
 import { defineScreen, type Navigation, ScreenPage, type ScreenProps, useVisits } from '../../../lib/screen.tsx';
 import { errorMessage } from '../../../lib/util.ts';
@@ -40,6 +38,8 @@ const CONSENT_LABEL = '메시지에 기억 붙여 보내기';
 const CONSENT_NOTE = '입력창 위의 기억을 [기억] 블록으로 붙여 보내고, 답변이 시작되면 원래 메시지로 되돌립니다.';
 const CHECK_LABEL = '연결된 기억은 판단 모델로 확인';
 const CHECK_NOTE = '쓰던 메시지를 판단 모델로 보내, 연결된 기억 중 관계있는 것만 입력창 위에 보입니다.';
+const REPLY_RECALL_LABEL = 'AI 답변으로도 기억 찾기';
+const REPLY_RECALL_NOTE = '쓰는 메시지에 더해 AI의 마지막 답변에 나온 말로도 기억을 찾아 최대 2개를 붙입니다. 쓰는 메시지로 찾은 기억이 먼저입니다.';
 const REPLY_CHECK_LABEL = '답변을 기억과 대조';
 const REPLY_CHECK_NOTE = '답변이 끝나면 기억과 어긋나는지 판단 모델로 확인해 ‘연속성 확인’을 보여 줍니다. 답변은 고치지 않습니다.';
 const REPLY_CHECK_LACKS = {
@@ -121,17 +121,16 @@ interface SharedParams {
   chatId?: string;
 }
 
-function unlistedOf(credentials: readonly Credential[], chosen: string | undefined): OptionGroup[] {
-  return !chosen ? [['', [['아직 고르지 않음', '']]]] : credentials.some((each) => each.id === chosen) ? [] : [['', [['사라진 연결', chosen]]]];
-}
+/** A stored connection ID as the choice the picker shows: the connection, or none chosen yet. */
+const choiceOf = (id: string | undefined, provider?: Provider): AiChoice => (id ? { kind: 'explicit', id, provider } : { kind: 'unselected' });
 
 /** A hook: the AI connections, none until they have loaded, and whether they have. */
-function useCredentials(app: App): { loaded: boolean; credentials: readonly Credential[] } {
+function useCredentials(app: App): { loaded: boolean; credentials: readonly AiConnection[] } {
   const [loaded] = useLoaded(async () => {
     await app.ai?.ready;
     return true;
   });
-  return { loaded: !!loaded, credentials: (loaded && app.ai?.credentials()) || [] };
+  return { loaded: !!loaded, credentials: (loaded && app.ai?.connections()) || [] };
 }
 
 /** A hook: the model every room learns with, kept current. */
@@ -143,7 +142,7 @@ function useLearnModel(app: App) {
 }
 
 /** The model a connection is asked for, by name: the one chosen, or the connection's default. */
-const modelName = (credential: Credential, model: string) => model || aiHelpers().defaultModel(credential.provider) || '연결의 기본 모델';
+const modelName = (credential: AiConnection, model: string) => model || credential.defaultModel || '연결의 기본 모델';
 
 /** Whether the chat uses this plugin, or undefined until that is known. */
 function useOwned(app: App, chatId: string): boolean | undefined {
@@ -177,7 +176,7 @@ function useLearning(app: App, chatId: string) {
 /** The room's permission to have a model read its turns and how far it has learned. The AI connection and model it asks are every room's, on the shared screen. */
 function Learning(props: RoomParams) {
   const { app, chatId } = props;
-  const { Button, Switch } = crack();
+  const { Button, Progress, Switch, View } = crack();
   const owned = useOwned(app, chatId);
   const { choice, status } = useLearning(app, chatId);
   const chosen = useLearnModel(app);
@@ -200,8 +199,10 @@ function Learning(props: RoomParams) {
       () => {},
     );
   };
+  const run = status.run;
+  const learning = !!run || status.state === 'working';
   const progress =
-    status.state === 'working'
+    learning
       ? '배우는 중입니다.'
       : status.state === 'idle'
         ? `메시지 ${status.through}개까지 배웠고, 끝난 턴 ${status.waiting}개가 기다립니다.`
@@ -217,7 +218,7 @@ function Learning(props: RoomParams) {
         <Section title={MODEL_TITLE}>
           <LinkRow
             label={LEARN_MODEL_ROW}
-            desc={asked ? `${aiHelpers().credentialLabel(asked)} · ${modelName(asked, chosen.model)}` : chosen ? '고른 연결이 사라졌습니다. 다시 골라 주세요.' : '아직 고르지 않았습니다. 처음 켜는 채팅이 첫 연결을 고릅니다.'}
+            desc={asked ? `${asked.name} · ${modelName(asked, chosen.model)}` : chosen ? '고른 연결이 사라졌습니다. 다시 골라 주세요.' : '아직 고르지 않았습니다. 처음 켜는 채팅이 첫 연결을 고릅니다.'}
             onPress={() => sharedScreen.open({ app, chatId })}
           />
         </Section>
@@ -236,9 +237,16 @@ function Learning(props: RoomParams) {
           </Section>
           <Section title="수동 학습">
             <NumberRow label="지금 배우기에서 최근 제외(턴)" value={choice.holdBack} min={0} max={50} onChange={(holdBack) => change({ holdBack })} />
-            {progress ? <Note text={progress} tone={status.state === 'working' || status.state === 'idle' ? undefined : 'error'} /> : null}
-            <Button variant="outline" size="default" fullWidth label={status.state === 'working' ? '배우는 중...' : '지금 배우기'} disabled={!owned || status.state === 'working'} onPress={learnNow} />
-            {ran && status.state !== 'working' ? <Note text={ran} tone="ok" /> : null}
+            {run && Progress ? (
+              <View gap={6}>
+                <Progress value={run.total ? (100 * run.learned) / run.total : 0} />
+                <Note text={run.total ? `끝난 턴 ${run.total}개 중 ${run.learned}개를 배웠습니다.` : '배울 턴을 세는 중입니다.'} />
+              </View>
+            ) : progress ? (
+              <Note text={progress} tone={learning || status.state === 'idle' ? undefined : 'error'} />
+            ) : null}
+            <Button variant="outline" size="default" fullWidth label={learning ? '배우는 중...' : '지금 배우기'} disabled={!owned || learning} onPress={learnNow} />
+            {ran && !learning ? <Note text={ran} tone="ok" /> : null}
           </Section>
         </Fragment>
       ) : null}
@@ -343,8 +351,10 @@ function CloudPack(props: { app: App; state: PackState; users: number }) {
   const semantic = props.app.semantic;
   if (!semantic || !pack.cloud) return null;
   const provider = pack.cloud.provider;
-  const connections = (props.app.ai?.credentials() || []).filter((credential) => credential.provider === provider);
-  const status = state.missing || (installed ? `AI 연결로 보냄${users ? ` · 채팅 ${users}개 사용 중` : ''}` : '');
+  // The ai plugin as it runs, for the rows it hands out.
+  const ai = props.app.ai && useAi();
+  // The row under the note says why a pack cannot be sent, so the note says only that it is.
+  const status = installed ? `AI 연결로 보냄${users ? ` · 채팅 ${users}개 사용 중` : ''}` : '';
   return (
     <View gap={8}>
       <View gap={4}>
@@ -353,8 +363,18 @@ function CloudPack(props: { app: App; state: PackState; users: number }) {
         </Typo>
         <Note text={`${pack.note} ${status}`.trim()} />
       </View>
-      {connections.length ? (
-        <SelectRow label={`${pack.title} AI 연결`} value={state.credential || ''} groups={[...unlistedOf(connections, state.credential), ...aiHelpers().credentialGroups(connections)]} onChange={(credential) => act(() => semantic.connect(pack.id, credential), () => {})} />
+      {ai ? (
+        <ai.AiConnectionRow
+          operation="embed"
+          providers={[provider]}
+          choice={choiceOf(state.credential, provider)}
+          label={`${pack.title} AI 연결`}
+          onChange={(_choice, connection) => {
+            if (connection) act(() => semantic.connect(pack.id, connection.id), () => {});
+          }}
+        />
+      ) : state.missing ? (
+        <Note text={state.missing} />
       ) : null}
       {state.error ? <PackError app={props.app} state={state} /> : null}
     </View>
@@ -431,14 +451,6 @@ const semanticScreen = defineScreen<RoomParams>('hyperthymesia/semantic', (props
 
 const learningScreen = defineScreen<RoomParams>('hyperthymesia/learning', (props) => <Page {...props} title={LEARN_LABEL} content={() => <Learning {...props.route.params} />} />);
 
-/** The models the chosen connection offers, with its default first. */
-function Model(props: { credential: Credential | undefined; model: string; onChange: (model: string) => void }) {
-  const helpers = aiHelpers();
-  const groups: OptionGroup[] = props.credential ? helpers.providerModels(props.credential.provider, props.credential) : [];
-  const fallback = props.credential ? helpers.defaultModel(props.credential.provider) : '';
-  return <SelectRow label="모델" value={props.model} groups={[['', [[`연결의 기본 모델${fallback ? ` (${fallback})` : ''}`, '']]], ...groups]} onChange={props.onChange} />;
-}
-
 interface RoomState {
   learned: number;
   rules: number;
@@ -455,6 +467,7 @@ function Room(props: RoomParams) {
   const consented = useGiven(app.consents, chatId);
   const rerollsOff = useGiven(app.rerollsOff, chatId);
   const checking = useGiven(app.recallChecks, chatId);
+  const replyRecalling = useGiven(app.replyRecalls, chatId);
   const replyChecking = useGiven(app.replyChecks, chatId);
   useSyncExternalStore(
     (onChange) => app.decider.onChange(onChange),
@@ -515,6 +528,14 @@ function Room(props: RoomParams) {
           value={decidable && checking}
           onValueChange={(value) => act(() => app.recallChecks.set(chatId, value), () => {})}
         />
+        <Switch
+          accessibilityLabel={REPLY_RECALL_LABEL}
+          label={REPLY_RECALL_LABEL}
+          description={REPLY_RECALL_NOTE}
+          disabled={!owned}
+          value={replyRecalling}
+          onValueChange={(value) => act(() => app.replyRecalls.set(chatId, value), () => {})}
+        />
       </Section>
       <Section title="답변 확인">
         <Switch
@@ -567,7 +588,7 @@ function Room(props: RoomParams) {
 
 /** The connections learning and the checks ask, in a line. */
 function connectionsOf(sent: Destinations): string {
-  const named = (to: Destination[], what: string) => (to.length ? [`${what}: ${aiHelpers().credentialLabel(to[0].credential)}`] : []);
+  const named = (to: Destination[], what: string) => (to.length ? [`${what}: ${to[0].credential.name}`] : []);
   return [...named(sent.turns, '학습'), ...named(sent.replies, '판단')].join(' · ') || 'AI 연결, 뜻으로 찾기 모델, 규칙 모음, 기억 파일';
 }
 
@@ -1252,6 +1273,9 @@ const SENT: readonly [what: 'turns' | 'drafts' | 'memories' | 'replies', label: 
 ];
 const FEATURES: Record<Feature, string> = { learn: LEARN_LABEL, links: '연결된 기억 확인', replies: REPLY_CHECK_LABEL, checks: '판단 모델 확인', semantic: SEMANTIC_TITLE };
 
+/** The features that ask an AI connection, in this screen's words, with the page where the player chooses their connections. It opens without a chat. */
+export const aiFeatures = (app: App): AiFeature[] => app.features({ features: FEATURES, data: Object.fromEntries(SENT) as FeatureWords['data'], sameAsLearning: SAME_AS_LEARNING }, { place: `앱 설정 > ${SHARED_TITLE}`, open: () => sharedScreen.open({ app }) });
+
 /** What sends to a destination and from which chats, in a line. */
 function featureOf({ feature, pack, learnersOnly }: Destination): string {
   return [FEATURES[feature], ...(pack ? [pack.title, `채팅 ${pack.rooms}개`] : []), ...(learnersOnly ? ['대화에서 배우는 채팅만'] : [])].join(' · ');
@@ -1271,7 +1295,7 @@ function Sent(props: { sent: Destinations }) {
             {props.sent[what].length ? (
               props.sent[what].map((each) => (
                 <View key={`${each.feature}:${each.credential.id}:${each.model}`} gap={2}>
-                  <Typo size="xs" weight="medium">{`${aiHelpers().credentialLabel(each.credential)} · ${modelName(each.credential, each.model)}`}</Typo>
+                  <Typo size="xs" weight="medium">{`${each.credential.name} · ${modelName(each.credential, each.model)}`}</Typo>
                   <Typo size="xs" fontColor="mutedForeground">
                     {featureOf(each)}
                   </Typo>
@@ -1296,7 +1320,8 @@ function Sent(props: { sent: Destinations }) {
  */
 function Shared(props: SharedParams) {
   const { app, chatId } = props;
-  const { ai } = app;
+  // The ai plugin as it runs, for the picker it hands out.
+  const ai = app.ai && useAi();
   const chosen = useLearnModel(app);
   const decider = useSyncExternalStore(
     (onChange) => app.decider.onChange(onChange),
@@ -1312,12 +1337,9 @@ function Shared(props: SharedParams) {
     await app.ready;
     return (await app.graph.collections()).length;
   });
-  const helpers = ai ? aiHelpers() : undefined;
-  const decidable = credentials.filter((each) => decisionProviderOf(each.provider));
   const asked = chosen && credentials.find((each) => each.id === chosen.credential);
-  const deciding = decidable.find((each) => each.id === (decider || chosen?.credential));
-  const decidingProvider = deciding && decisionProviderOf(deciding.provider);
-  const decisionGroups = decidingProvider ? decisionModels(decidingProvider) : [];
+  const deciding = credentials.find((each) => each.id === (decider || chosen?.credential));
+  const decidingProvider = ai && deciding && ai.decisionProviderOf(deciding.provider);
   const sent = app.destinations();
   const installed = semantic ? semantic.packs.filter((each) => each.installed) : [];
   const packs = [`내려받은 모델 ${installed.filter((each) => !each.pack.cloud).length}개`, `연결된 클라우드 모델 ${installed.filter((each) => each.pack.cloud).length}개`].join(' · ');
@@ -1331,34 +1353,40 @@ function Shared(props: SharedParams) {
       </Section>
       <Section title="AI 학습">
         <Note text={MODEL_NOTE} />
-        {!ai ? <Note text="AI 플러그인이 없는 앱이라 쓸 수 없습니다." /> : loaded && !credentials.length ? <Note text={`AI 연결이 없습니다. ${SETTINGS_PLACE}에서 추가하면 고를 수 있습니다.`} /> : null}
-        {helpers && credentials.length ? (
-          <SelectRow label="AI 연결" value={chosen?.credential || ''} groups={[...unlistedOf(credentials, chosen?.credential), ...helpers.credentialGroups(credentials)]} onChange={(credential) => act(() => app.learning.setModel({ credential, model: '' }), () => {})} />
-        ) : null}
-        {chosen && asked ? <Model credential={asked} model={chosen.model} onChange={(name) => act(() => app.learning.setModel({ ...chosen, model: name }), () => {})} /> : null}
+        {ai ? (
+          <ai.AiModelPicker
+            operation="generate"
+            selection={{ connection: choiceOf(chosen?.credential), model: chosen?.model ?? '' }}
+            labels={{ connection: 'AI 연결', model: '모델', defaultModel: `연결의 기본 모델${asked?.defaultModel ? ` (${asked.defaultModel})` : ''}` }}
+            onChange={(selection, connection) => {
+              if (connection) act(() => app.learning.setModel({ credential: connection.id, model: selection.model }), () => {});
+            }}
+          />
+        ) : (
+          <Note text="AI 플러그인이 없는 앱이라 쓸 수 없습니다." />
+        )}
       </Section>
-      {helpers && loaded ? (
+      {ai && loaded ? (
         <Section title="판단 모델">
-          {decidable.length ? (
-            <SelectRow
-              label={DECIDER_LABEL}
-              desc={DECIDER_NOTE}
-              value={decider}
-              groups={[['', [[SAME_AS_LEARNING, '']]], ...(decider ? unlistedOf(decidable, decider) : []), ...helpers.credentialGroups(decidable)]}
-              onChange={(credential) => act(() => app.decider.set(credential), () => {})}
-            />
-          ) : (
-            <Note text={`판단 모델이 있는 AI 연결이 없습니다. ${SETTINGS_PLACE}에서 Gemini API Key, OpenAI 호환, OpenRouter 연결을 추가하면 고를 수 있습니다.`} />
-          )}
-          {decidingProvider ? (
-            <SelectRow
-              label={DECISION_MODEL_LABEL}
-              desc={DECISION_MODEL_NOTE}
-              value={decisionGroups.some(([, options]) => options.some(([, id]) => id === decisionModel)) ? decisionModel : ''}
-              groups={[['', [[`연결의 기본 판단 모델 (${defaultDecisionModel(decidingProvider)})`, '']]], ...decisionGroups]}
-              onChange={(name) => act(() => app.decider.setModel(name), () => {})}
-            />
-          ) : null}
+          <ai.AiModelPicker
+            operation="decide"
+            selection={{ connection: decider ? choiceOf(decider) : { kind: 'inherited' }, model: decisionModel }}
+            inherited={{ label: SAME_AS_LEARNING, choice: choiceOf(chosen?.credential) }}
+            labels={{
+              connection: DECIDER_LABEL,
+              connectionDesc: DECIDER_NOTE,
+              model: DECISION_MODEL_LABEL,
+              modelDesc: DECISION_MODEL_NOTE,
+              defaultModel: `연결의 기본 판단 모델${decidingProvider ? ` (${ai.defaultDecisionModel(decidingProvider)})` : ''}`,
+            }}
+            onChange={(selection) => {
+              const credential = selection.connection.kind === 'explicit' ? selection.connection.id : '';
+              act(async () => {
+                if (credential !== decider) await app.decider.set(credential);
+                if (selection.model !== decisionModel) await app.decider.setModel(selection.model);
+              }, () => {});
+            }}
+          />
         </Section>
       ) : null}
       <Section title="기기 공통 관리">

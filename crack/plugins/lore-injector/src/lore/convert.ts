@@ -2,7 +2,7 @@
 // with a model. Follows the userscript's importFromText and importFromUrl: the text goes in pieces
 // of 3,000 characters, each asked about with its import prompt, and the entries every piece gave
 // are stored together only when every piece answered.
-import type { Credential } from '../../../ai/src/credentials.ts';
+import type { Ai } from '../../../ai/src/api.ts';
 import type { BackgroundHold } from '../../../lib/background.ts';
 import type { AbortSignalLike } from '@azure/abort-controller';
 import { timedOut, timeoutSignal } from '../../../lib/timeout.ts';
@@ -38,7 +38,8 @@ export interface ConverterDeps {
   store: Store;
   state: ChatState;
   generate: Generate;
-  credentials: () => readonly Credential[];
+  /** Which of the ai plugin's connections a stored choice stands for now, or why none. */
+  resolve: Ai['resolve'];
   embeddings: Embeddings;
   /** Fetches the page a URL conversion reads. */
   fetch: typeof fetch;
@@ -122,7 +123,7 @@ export function convertReportLine(report: ConvertReport): string {
 }
 
 export function createConverter(deps: ConverterDeps): Converter {
-  const { store, state, generate, credentials, embeddings } = deps;
+  const { store, state, generate, resolve, embeddings } = deps;
   const now = deps.now || Date.now;
   const wait = deps.wait || sleep;
   const backoffMs = deps.backoffMs ?? 1000;
@@ -147,11 +148,11 @@ export function createConverter(deps: ConverterDeps): Converter {
   async function embed(packName: string, chatKey: string, onProgress: (step: string) => void): Promise<EmbedResult> {
     const config = store.settings.config;
     if (!config.embeddingEnabled) return { skipped: '의미 검색이 꺼져 있음' };
-    const missing = apiMissingReason(config, credentials(), 'embed');
+    const missing = apiMissingReason(config, resolve, 'embed');
     if (missing) return { skipped: missing };
     try {
       onProgress('생성한 로어를 검색 준비 중');
-      const opts = buildEmbeddingOpts(config, credentials(), {}, { feature: 'importEmbed', chatKey });
+      const opts = buildEmbeddingOpts(config, resolve, {}, { feature: 'importEmbed', chatKey });
       return { count: await embeddings.embedPack(packName, opts, (done, total) => onProgress(`생성한 로어를 검색 준비 중: ${done}/${total}`)) };
     } catch (error) {
       return { failed: errorMessage(error) };
@@ -163,7 +164,7 @@ export function createConverter(deps: ConverterDeps): Converter {
     const packName = requestedName.trim();
     if (!text.trim()) throw new Error('변환할 텍스트가 비어 있습니다.');
     if (!packName) throw new Error('저장할 로어팩 이름을 입력해 주세요.');
-    const missing = apiMissingReason(config, credentials(), 'generate');
+    const missing = apiMissingReason(config, resolve, 'generate');
     if (missing) throw new Error(missing);
     const stopIfCutOff = () => {
       if (signal.aborted) throw new Error('지식 변환이 중단됨.');

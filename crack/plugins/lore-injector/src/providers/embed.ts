@@ -1,19 +1,18 @@
 // Gemini embeddings, the vectors behind similarity search, and their storage per lore entry.
-// Follows the userscript's embedTexts and core-embedding.js.
-import pRetry from 'p-retry';
+// Follows the userscript's embedTexts and core-embedding.js. The ai plugin makes the requests.
 import { buildEmbeddingText, type EmbeddingField, EMBEDDING_SCHEMA_VERSION } from '../core/embedding-text.ts';
-import { aiHelpers } from '../../../ai/src/api.ts';
-import type { Credential } from '../../../ai/src/credentials.ts';
+import type { Ai } from '../../../ai/src/api.ts';
 import { CORE_DEFAULTS, type Config } from '../defaults.ts';
 import type { Database } from '../store/db.ts';
 import type { EmbeddingRow, LoreEntry } from '../types.ts';
 import { serial, simpleHash } from '../util.ts';
-import { timedOut, timeoutSignal } from '../../../lib/timeout.ts';
-import { errorMessage, isRecord, sleep } from '../../../lib/util.ts';
+import { errorMessage, sleep } from '../../../lib/util.ts';
 import type { CostContext, CostLog } from './cost.ts';
+import { embeddingChoice, featureRef } from './generate.ts';
 
 export interface EmbeddingOpts {
-  key?: string;
+  /** The ID of the ai plugin's Gemini connection to ask. */
+  credential?: string;
   model?: string;
   dimensions?: number;
   taskType?: string;
@@ -29,20 +28,6 @@ export interface EmbeddingOpts {
 /** Resolves to one unit-length vector per text. Rejects when the API fails. */
 export type EmbedTexts = (texts: string[], opts?: EmbeddingOpts) => Promise<number[][]>;
 
-const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
-
-/** Gemini's answer to an embedding call: one embedding, or one per text of a batch. */
-interface EmbedResponse {
-  embedding?: { values?: number[] };
-  embeddings?: { values?: number[] }[];
-}
-
-/** Gemini Embedding 2 takes its task as a prefix on the text instead of a request field. */
-const TASK_PREFIX: Partial<Record<string, (text: string) => string>> = {
-  RETRIEVAL_QUERY: (text) => `task: search result | query: ${text}`,
-  RETRIEVAL_DOCUMENT: (text) => `title: none | text: ${text}`,
-};
-
 export function normalizeVector(vector: number[]): number[] {
   let norm = 0;
   for (let i = 0; i < vector.length; i++) norm += vector[i] * vector[i];
@@ -50,93 +35,55 @@ export function normalizeVector(vector: number[]): number[] {
   return norm === 0 ? vector : vector.map((value) => value / norm);
 }
 
-function assertVectors(vectors: unknown, expectedCount: number): asserts vectors is number[][] {
-  if (!Array.isArray(vectors) || vectors.length !== expectedCount) throw new Error('임베딩 결과 수가 요청 수와 다릅니다.');
-  if (vectors.some((vector) => !Array.isArray(vector) || !vector.length || vector.some((value: unknown) => !Number.isFinite(value)))) {
-    throw new Error('임베딩 결과에 사용할 수 없는 벡터가 포함되어 있습니다.');
-  }
-}
-
-/** Whether a failed embedding call is worth repeating later: rate limits, server errors, and network trouble. */
+/** Whether a failed embedding call is worth repeating later: rate limits, server errors, time limits, and network trouble. */
 export function isTransientEmbeddingFailure(error: unknown): boolean {
-  return timedOut(error) || /\b(?:408|409|425|429|5\d{2})\b|failed to fetch|networkerror|network request failed|load failed|fetch/i.test(errorMessage(error));
+  return (error as { transient?: unknown } | null)?.transient === true;
 }
 
-/** `backoffMs` is the wait before the first retry, which doubles with each one after it. */
-export function createEmbedTexts(fetch: typeof globalThis.fetch, costs: CostLog, backoffMs = 1500): EmbedTexts {
+/**
+ * The embedding calls, which the ai plugin makes on the connection a call names and retries as
+ * often as the call allows. Here they are queued, their vectors scaled to unit length, and their
+ * cost logged from the tokens the provider reported.
+ */
+export function createEmbedTexts(ai: Pick<Ai, 'embed'>, costs: CostLog): EmbedTexts {
   /** One embedding call at a time, at most one a second, to stay under the API's rate limit. */
   const queue = serial(1000);
 
-  function fetchJson(url: string, key: string, body: unknown, errorPrefix: string, opts: EmbeddingOpts): Promise<EmbedResponse> {
-    const request = async (): Promise<EmbedResponse> => {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify(body),
-        signal: timeoutSignal(opts.timeoutMs || 45000),
-      });
-      const text = await response.text();
-      if (!response.ok) {
-        throw Object.assign(new Error(`${errorPrefix}: ${response.status}${text ? ` ${text.slice(0, 300).replace(/\n/g, ' ')}` : ''}`), { status: response.status });
-      }
-      const parsed: unknown = JSON.parse(text);
-      return isRecord(parsed) ? parsed : {};
-    };
-    return pRetry(request, {
-      retries: Math.max(0, Math.min(5, Math.floor(opts.maxRetries ?? 4))),
-      minTimeout: backoffMs,
-      maxTimeout: 20 * backoffMs,
-      randomize: true,
-      shouldRetry: ({ error }) => isTransientEmbeddingFailure(error),
-    });
-  }
-
   async function embedNow(texts: string[], opts: EmbeddingOpts): Promise<number[][]> {
     const model = opts.model || CORE_DEFAULTS.embeddingModel;
-    const dimensions = opts.dimensions || CORE_DEFAULTS.embeddingDimensions;
-    const taskType = opts.taskType || CORE_DEFAULTS.embeddingTaskType;
-    if (!opts.key) throw new Error('API 키 누락');
-    const prefix = model === 'gemini-embedding-2' ? TASK_PREFIX[taskType] : undefined;
-    const apiTexts = prefix ? texts.map(prefix) : texts;
-    const takesTaskType = model.includes('embedding-001');
-    const vectorOf = (embedding: { values?: number[] } | undefined) => normalizeVector(embedding?.values || []);
-    let vectors: number[][];
-    if (apiTexts.length === 1) {
-      const body: Record<string, unknown> = { content: { parts: [{ text: apiTexts[0] }] }, output_dimensionality: dimensions };
-      if (takesTaskType) body.taskType = taskType;
-      const json = await fetchJson(`${GEMINI_BASE}${model}:embedContent`, opts.key, body, '임베딩 API 실패', opts);
-      vectors = (json.embeddings || [json.embedding]).map(vectorOf);
-    } else {
-      const requests = apiTexts.map((text) => {
-        const request: Record<string, unknown> = { model: `models/${model}`, content: { parts: [{ text }] }, outputDimensionality: dimensions };
-        if (takesTaskType) request.taskType = taskType;
-        return request;
-      });
-      const json = await fetchJson(`${GEMINI_BASE}${model}:batchEmbedContents`, opts.key, { requests }, '배치 임베딩 API 실패', opts);
-      if (!json.embeddings) throw new Error('임베딩 결과가 없습니다.');
-      vectors = json.embeddings.map(vectorOf);
-    }
+    if (!opts.credential) throw new Error('API 키 누락');
+    const result = await ai.embed(texts, {
+      credential: opts.credential,
+      model,
+      dimensions: opts.dimensions || CORE_DEFAULTS.embeddingDimensions,
+      task: opts.taskType || CORE_DEFAULTS.embeddingTaskType,
+      timeoutMs: opts.timeoutMs || 45000,
+      retries: opts.maxRetries ?? 4,
+      feature: featureRef(null, 'embed'),
+    });
     try {
       const ctx = opts.costContext || { feature: 'embed', chatKey: 'global' };
-      const inputChars = texts.reduce((sum, text) => sum + text.length, 0);
-      costs.record({ chatKey: ctx.chatKey, feature: ctx.feature, model, inTok: Math.ceil(inputChars / 4), outTok: 0, estimated: true });
+      // Only the tokens the provider reported are logged. An answer without them is logged as a call of unknown cost, never with a guess.
+      for (const usage of result.usage) costs.record({ chatKey: ctx.chatKey, feature: ctx.feature, model, inTok: usage.tokens === 'reported' ? usage.inTok : 0, outTok: usage.tokens === 'reported' ? usage.outTok : 0, uncounted: usage.tokens !== 'reported' });
     } catch {
       // The cost log is not worth failing an embedding for.
     }
-    assertVectors(vectors, texts.length);
-    return vectors;
+    if (!result.ok) throw Object.assign(new Error(`${texts.length === 1 ? '임베딩 API 실패' : '배치 임베딩 API 실패'}: ${result.error.message}`), { status: result.error.status, transient: result.error.retryable });
+    return result.value.vectors.map(normalizeVector);
   }
 
   return (texts, opts = {}) => (opts.skipEmbeddingQueue ? embedNow(texts, opts) : queue(() => embedNow(texts, opts)));
 }
 
 /**
- * The embedding options the settings call for, with the key of the Gemini credential they choose
- * among the ai plugin's. The key is empty when there is none.
+ * The embedding options the settings call for, with the ID of the Gemini connection they choose
+ * among the ai plugin's. The ID is empty when there is none, the one chosen has no key, or the one
+ * chosen was removed: no other is taken in its place.
  */
-export function buildEmbeddingOpts(config: Config, credentials: readonly Credential[], overrides: EmbeddingOpts = {}, costContext: CostContext | null = null): EmbeddingOpts {
+export function buildEmbeddingOpts(config: Config, resolve: Ai['resolve'], overrides: EmbeddingOpts = {}, costContext: CostContext | null = null): EmbeddingOpts {
+  const chosen = resolve('embed', embeddingChoice(config));
   return {
-    key: aiHelpers().chooseCredential(credentials, 'gemini', config.embeddingCredential)?.key ?? '',
+    credential: chosen.ok ? chosen.connection.id : '',
     model: config.embeddingModel || 'gemini-embedding-001',
     costContext,
     ...overrides,

@@ -9,11 +9,11 @@
     "lint": "oxlint lib test */src */test",
     "build": "node build.mjs",
     "migrations": "node migrations.mjs",
-    "test": "node --import ./test/templates.ts --test \"test/*.test.ts\" \"*/test/**/*.test.ts\"",
+    "test": "vitest run",
     "check": "node migrations.mjs --check && npm run typecheck && npm run lint && npm test && npm run build"
   },
   "devDependencies": {
-    "@swc/core": "1.16.31",
+    "@swc/core": "1.16.32",
     "@types/http-cache-semantics": "4.2.0",
     "@types/node": "^26.0.0",
     "drizzle-kit": "0.31.11",
@@ -24,7 +24,8 @@
     "react": "19.2.0",
     "react-test-renderer": "19.2.0",
     "rolldown": "1.5.1",
-    "typescript": "7.1.2"
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   },
   "dependencies": {
     "@azure/abort-controller": "2.2.0",

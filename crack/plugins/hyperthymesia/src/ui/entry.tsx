@@ -4,7 +4,7 @@
 // either. A Crack whose components cannot be found gets no row.
 import type { App } from '../app.ts';
 import { CHAT_SETTINGS_FIRST_TITLE, type ChatSettingItemProps, type ChatSettingTitleProps, useChatOfSettingsScreen, useCrackComponent } from '../../../lib/chat-screen.ts';
-import { SETTINGS_TITLE } from '../../../ai/src/credentials.ts';
+import { SETTINGS_TITLE } from '../../../ai/src/api.ts';
 import { findDesignSystem } from '../../../lib/crack.ts';
 import { type Component, Fragment, h } from '../../../lib/react.ts';
 import { registerSettingRow } from '../../../lib/setting-list.ts';

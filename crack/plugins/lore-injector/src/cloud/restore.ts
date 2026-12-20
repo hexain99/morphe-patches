@@ -21,9 +21,9 @@ async function embedTouchedPacks(app: App, packNames: string[], onStatus: (messa
   const packs = Array.from(new Set(packNames.filter(Boolean)));
   if (!packs.length) return { skipped: true, reason: '복원된 로어팩 없음' };
   const config = app.store.settings.config;
-  const missing = apiMissingReason(config, app.ai.credentials(), 'embed');
+  const missing = apiMissingReason(config, app.ai.resolve, 'embed');
   if (missing) return { skipped: true, reason: missing };
-  const opts = buildEmbeddingOpts(config, app.ai.credentials(), { model: config.embeddingModel || 'gemini-embedding-001' }, { feature: 'serverRestoreEmbed', chatKey: 'global' });
+  const opts = buildEmbeddingOpts(config, app.ai.resolve, { model: config.embeddingModel || 'gemini-embedding-001' }, { feature: 'serverRestoreEmbed', chatKey: 'global' });
   let count = 0;
   try {
     for (let i = 0; i < packs.length; i++) {

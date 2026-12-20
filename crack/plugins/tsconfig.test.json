@@ -3,6 +3,6 @@
   // lib/env.d.ts is left out, so the sources are checked against Node.js's fetch and timers here.
   "extends": "./tsconfig.json",
   "compilerOptions": { "types": ["node"], "allowJs": true, "checkJs": false },
-  "include": ["lib", "*/src", "test", "*/test"],
+  "include": ["lib", "*/src", "test", "*/test", "vitest.config.ts"],
   "exclude": ["lib/env.d.ts", "node_modules"]
 }

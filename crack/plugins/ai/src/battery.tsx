@@ -2,23 +2,28 @@ import { crack } from '../../lib/crack.ts';
 import { ButtonRow, Note, Section } from '../../lib/kit.tsx';
 import { h, native, useEffect, useState } from '../../lib/react.ts';
 import { defineScreen, type Navigation, ScreenPage } from '../../lib/screen.tsx';
-import { registerSettingRow } from '../../lib/setting-list.ts';
 import { errorMessage } from '../../lib/util.ts';
-import { SETTINGS_TITLE } from './credentials.ts';
 
-const TITLE = '배터리 최적화 해제';
+export const BATTERY_TITLE = '배터리 최적화 해제';
 
-function BatteryScreen(props: { navigation: Navigation }) {
-  const { Button } = crack();
-  const { AppState, Linking } = native();
+/** A hook: whether Android exempts the app from battery optimization, read again whenever the app comes back. */
+export function useBatteryExempt(): boolean {
+  const { AppState } = native();
   const [exempt, setExempt] = useState(() => palace.native.ignoresBatteryOptimizations());
-  const [problem, setProblem] = useState('');
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') setExempt(palace.native.ignoresBatteryOptimizations());
     });
     return () => subscription.remove();
   }, []);
+  return exempt;
+}
+
+function BatteryScreen(props: { navigation: Navigation }) {
+  const { Button } = crack();
+  const { Linking } = native();
+  const exempt = useBatteryExempt();
+  const [problem, setProblem] = useState('');
 
   function request() {
     setProblem('');
@@ -30,7 +35,7 @@ function BatteryScreen(props: { navigation: Navigation }) {
   }
 
   return (
-    <ScreenPage title={TITLE} navigation={props.navigation}>
+    <ScreenPage title={BATTERY_TITLE} navigation={props.navigation}>
       <Section>
         <Note text="AI 응답 대기처럼 시간이 걸리는 작업은 앱을 나가도 알림을 띄운 채 계속 진행됨. 하지만 배터리 최적화가 켜져 있으면 안드로이드가 앱을 멈춰 작업이 끊길 수 있음." />
         {exempt ? (
@@ -40,7 +45,7 @@ function BatteryScreen(props: { navigation: Navigation }) {
         )}
         {exempt ? null : (
           <ButtonRow>
-            <Button label={TITLE} size="small" onPress={request} />
+            <Button label={BATTERY_TITLE} size="small" onPress={request} />
           </ButtonRow>
         )}
         {problem ? <Note text={problem} tone="error" /> : null}
@@ -55,12 +60,4 @@ function BatteryScreen(props: { navigation: Navigation }) {
   );
 }
 
-export function installBatteryUi(): () => void {
-  const screen = defineScreen('ai/battery', (props) => <BatteryScreen navigation={props.navigation} />);
-  const unregister = screen.register();
-  const unwrap = registerSettingRow(TITLE, () => screen.open(), SETTINGS_TITLE);
-  return () => {
-    unwrap();
-    unregister();
-  };
-}
+export const batteryScreen = defineScreen('ai/battery', (props) => <BatteryScreen navigation={props.navigation} />);

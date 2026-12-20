@@ -6,7 +6,10 @@ import * as v from 'valibot';
 import type { Option, OptionGroup } from '../../lib/kit.tsx';
 import { ANTIGRAVITY_DEFAULT_MODEL, antigravityModels } from './antigravity.ts';
 import { CODEX_DEFAULT_MODEL, CODEX_MODELS } from './codex.ts';
+import type { AiOperation } from './connections.ts';
 import { type Credential, type Provider, providerSchema } from './credentials.ts';
+import { decisionModels, decisionProviderOf } from './decide.ts';
+import { type AiBudget, REASONING_OVERRIDES, reasoningControls, type ReasoningOverride } from './reasoning.ts';
 import { lineField, listById, record, textField } from './util.ts';
 
 /** A model the user added in AI settings, shown in every plugin's model picker for its provider. */
@@ -18,6 +21,8 @@ const customModelSchema = v.object({
   model: lineField,
   /** What pickers show for the model, as typed. Falls back to `model` when empty. */
   label: textField,
+  /** How the model takes its reasoning, when its provider and name do not tell: '' leaves it to them. */
+  reasoning: v.fallback(v.picklist(['', ...REASONING_OVERRIDES]), ''),
 });
 export type CustomModel = v.InferOutput<typeof customModelSchema>;
 
@@ -208,4 +213,87 @@ export function providerModelIds(provider: Provider, customModels: readonly Cust
 /** The model a call asks when it names none: the provider's fast one. '' for a provider that has no default. */
 export function defaultModel(provider: Provider): string {
   return DEFAULT_MODEL[provider];
+}
+
+/** The embedding models of the providers that list them. An OpenAI-compatible server's is a typed name. */
+const EMBEDDING_MODELS: Partial<Record<Provider, OptionGroup[]>> = {
+  gemini: [
+    [
+      'Gemini Embedding',
+      [
+        ['gemini-embedding-001', 'gemini-embedding-001'],
+        ['gemini-embedding-2', 'gemini-embedding-2'],
+      ],
+    ],
+  ],
+};
+
+/**
+ * A model as a plugin's picker and its calls need to know it: what to show, what it can be asked,
+ * and how hard it can be asked to think. Plain data, made anew whenever it is asked for.
+ */
+export interface AiModel {
+  /** The name a call asks for it by. */
+  id: string;
+  label: string;
+  /** The heading a picker shows it under. '' for a typed name. */
+  group: string;
+  provider: Provider;
+  /** The operations the provider lists it for. A typed name has the one it was described for. */
+  operations: readonly AiOperation[];
+  /** The reasoning values a writing call may name, as the options a picker shows. Empty for a model that does not write. */
+  reasoning: Option[];
+  /** The limits of `reasoningBudget`, when `reasoning` has "budget". */
+  budget?: AiBudget;
+  /** Whether a list has it. False for a name the user typed, which the provider may serve all the same. */
+  listed: boolean;
+  /** False when the provider lists it and the connection's account cannot call it. A typed name is taken on the user's word. */
+  available: boolean;
+}
+
+const idsOf = (groups: readonly OptionGroup[]): string[] => groups.flatMap(([, options]) => options.map(([, id]) => id));
+
+/** The models a provider lists for an operation, whichever connection calls it. */
+function listedGroups(operation: AiOperation, provider: Provider, customModels: readonly CustomModel[]): OptionGroup[] {
+  if (operation === 'generate') return providerModels(provider, undefined, customModels);
+  if (operation === 'embed') return EMBEDDING_MODELS[provider] ?? [];
+  const decisions = decisionProviderOf(provider);
+  return decisions ? decisionModels(decisions) : [];
+}
+
+const OPERATIONS: readonly AiOperation[] = ['generate', 'decide', 'embed'];
+
+/** What a custom model says of its own reasoning, or '' for a built-in model, a typed name, and a custom model that says nothing. */
+export function reasoningOverride(provider: Provider, model: string, customModels: readonly CustomModel[]): ReasoningOverride | '' {
+  if (idsOf(MODELS[provider]()).includes(model)) return '';
+  const entry = customModels.find((each) => each.model === model && (each.provider === provider || (provider === 'firebase' && each.provider === 'gemini')));
+  return entry ? entry.reasoning : '';
+}
+
+function descriptor(provider: Provider, id: string, label: string, group: string, described: AiOperation, customModels: readonly CustomModel[], listed: boolean, available: boolean): AiModel {
+  const listedFor = OPERATIONS.filter((operation) => idsOf(listedGroups(operation, provider, customModels)).includes(id));
+  const operations = listedFor.includes(described) ? listedFor : [...listedFor, described];
+  const controls = operations.includes('generate') ? reasoningControls(provider, id, reasoningOverride(provider, id, customModels)) : { reasoning: [] };
+  return { id, label, group, provider, operations, ...controls, listed, available };
+}
+
+/**
+ * The models a provider offers for an operation, in the order a picker shows them. `writing` is the
+ * writing models of one connection, which may be fewer than the provider's; without it they are the
+ * provider's.
+ */
+export function modelDescriptors(operation: AiOperation, provider: Provider, customModels: readonly CustomModel[] = [], writing?: readonly OptionGroup[]): AiModel[] {
+  const groups = operation === 'generate' && writing ? writing : listedGroups(operation, provider, customModels);
+  return groups.flatMap(([group, options]) => options.map(([label, id]) => descriptor(provider, id, label, group, operation, customModels, true, true)));
+}
+
+/**
+ * One model of a provider for an operation: the listed one with the name, or the name as the user
+ * typed it, which gets what every model of the provider takes and nothing its name does not tell.
+ */
+export function describeModel(operation: AiOperation, provider: Provider, id: string, customModels: readonly CustomModel[] = [], writing?: readonly OptionGroup[]): AiModel {
+  const offered = modelDescriptors(operation, provider, customModels, writing).find((model) => model.id === id);
+  if (offered) return offered;
+  const elsewhere = idsOf(listedGroups(operation, provider, customModels)).includes(id);
+  return descriptor(provider, id, id, '', operation, customModels, false, !elsewhere);
 }

@@ -1,66 +1,67 @@
-// API 설정 > API 및 모델: which provider the injector calls, with which of the ai plugin's
-// credentials, and which model each feature uses. The credentials themselves are entered in the ai
+// API 설정 > API 및 모델: which provider the injector calls, on which of the ai plugin's
+// connections, and which model each feature uses. The connections themselves are entered in the ai
 // plugin's own settings screen.
-import { aiHelpers } from '../../../../ai/src/api.ts';
-import { type Credential, type Provider, SETTINGS_PLACE } from '../../../../ai/src/credentials.ts';
+import { type Ai, SETTINGS_PLACE } from '../../../../ai/src/api.ts';
 import type { Config } from '../../defaults.ts';
-import { apiMissingReason, apiTypeOf, buildGenerationOpts, CUSTOM_MODEL_SETTING, geminiBudgetSetting, generationFallbackModel, type ModelSetting, providerOf } from '../../providers/generate.ts';
-import { apiTypeLabel, CUSTOM_MODEL, modelGroups, normalizeApiModelDefaults, REASONING_FEATURES, reasoningChoice } from '../../providers/models.ts';
+import { apiMissingReason, apiTypeOf, buildGenerationOpts, configuredModel, connectionChoice, CUSTOM_MODEL_SETTING, embeddingChoice, generationFallbackModel, type ModelSetting, providerOf } from '../../providers/generate.ts';
+import { apiTypeLabel, CUSTOM_MODEL, keepOfferedModels, normalizeApiModelDefaults, REASONING_FEATURES, reasoningChoice } from '../../providers/models.ts';
 import { errorMessage } from '../../../../lib/util.ts';
-import { type Field, type FieldSection, Fields, note, select, toggle, text } from '../fields.tsx';
+import { custom, type Field, type FieldSection, Fields, note, select, toggle } from '../fields.tsx';
 import { crack } from '../../../../lib/crack.ts';
 import { Note, Section } from '../../../../lib/kit.tsx';
 import { Fragment, h, useState } from '../../../../lib/react.ts';
 import type { Screen, Ui } from '../ui.ts';
 
 /**
- * The choice among a provider's credentials. It shows the one a call would use, which is the first
- * while the setting names none of them. Without any, it says where to add one.
+ * The choice among the Gemini connections for embeddings, which are Gemini's whichever API
+ * generates. It shows the one a call would use, which is the first while the setting names none.
+ * One that was chosen and then removed stays on show as removed, and nothing is embedded until the
+ * user chooses again.
  */
-function credentialField(label: string, credentials: readonly Credential[], provider: Provider, key: 'autoExtCredential' | 'embeddingCredential', desc?: string): Field {
-  const { chooseCredential, credentialLabel, missingCredential } = aiHelpers();
-  const ofProvider = credentials.filter((credential) => credential.provider === provider);
-  if (!ofProvider.length) return note(`${label}: ${missingCredential(undefined, provider)}`);
-  return {
-    kind: 'select',
-    label,
-    desc,
-    options: ofProvider.map((credential) => [credentialLabel(credential), credential.id]),
-    get: (config) => chooseCredential(credentials, provider, config[key])?.id ?? '',
-    set: (config, value) => void (config[key] = value),
-  };
+function embeddingField(config: Config): Field {
+  return custom('embedding', (ui) => (
+    <ui.app.ai.AiConnectionRow
+      operation="embed"
+      providers={['gemini']}
+      choice={embeddingChoice(config)}
+      label="의미 검색용 연결"
+      desc="의미 검색 준비에는 API 종류와 상관없이 Gemini API 키 연결을 사용함."
+      onChange={(_choice, connection) => {
+        if (connection) ui.change((target) => void (target.embeddingCredential = connection.id));
+      }}
+    />
+  ));
 }
 
-/** One feature's model: the provider's list, or a typed name when the provider has no listed models. */
-function modelFields(config: Config, credential: Credential | null | undefined, label: string, modelKey: ModelSetting, main: boolean): Field[] {
+/**
+ * One feature's model among those the chosen connection offers, or a typed name, which the settings
+ * keep apart from a listed one. A feature other than the extraction may have none, and then uses
+ * the extraction's. DeepSeek takes only its own models.
+ */
+function modelField(config: Config, label: string, modelKey: ModelSetting, main: boolean): Field {
   const apiType = config.autoExtApiType || 'key';
   const customKey = CUSTOM_MODEL_SETTING[modelKey];
-  const groups = modelGroups(apiType, credential);
-  if (!groups.length) {
-    return [
-      {
-        kind: 'text',
-        label,
-        placeholder: main ? 'openrouter/model-name 또는 로컬 모델명' : '비워두면 로어 추출/변환 모델 사용',
-        get: (target) => target[customKey],
-        set(target, value) {
-          target[modelKey] = CUSTOM_MODEL;
-          target[customKey] = value.trim();
-        },
-      },
-    ];
-  }
-  const fields: Field[] = [
-    {
-      kind: 'select',
-      label,
-      groups,
-      get: (target) => target[modelKey] || (main || apiType === 'deepseek' ? generationFallbackModel(target) : ''),
-      set: (target, value) => void (target[modelKey] = value),
-    },
-  ];
-  if (config[modelKey] === CUSTOM_MODEL) fields.push(text('', customKey, { placeholder: '모델명 직접 입력', trim: true }));
-  return fields;
+  const inherits = !main && apiType !== 'deepseek';
+  return custom(modelKey, (ui) => (
+    <ui.app.ai.AiModelRow
+      operation="generate"
+      connection={connectionChoice(providerOf(apiType) ?? 'gemini', config.autoExtCredential)}
+      model={configuredModel(config, modelKey) || (inherits ? '' : generationFallbackModel(config))}
+      label={label}
+      defaultLabel={inherits ? '로어 추출/변환 모델과 같음' : undefined}
+      typed={apiType !== 'deepseek'}
+      placeholder={!main ? '비워두면 로어 추출/변환 모델 사용' : apiType === 'openai' ? 'openrouter/model-name 또는 로컬 모델명' : undefined}
+      onChange={(model, listed) =>
+        ui.change((target) => {
+          if (listed) target[modelKey] = model;
+          else {
+            target[modelKey] = CUSTOM_MODEL;
+            target[customKey] = model;
+          }
+        })
+      }
+    />
+  ));
 }
 
 function reasoningFields(config: Config): Field[] {
@@ -73,8 +74,8 @@ function reasoningFields(config: Config): Field[] {
       fields.push({
         kind: 'number',
         label: `${label} 예산(토큰)`,
-        min: -1,
-        get: (target) => geminiBudgetSetting(target, feature),
+        ...choice.budget,
+        get: (target) => target[budgetKey] || target.autoExtBudget || 2048,
         set: (target, value) => void (target[budgetKey] = value),
       });
     }
@@ -82,7 +83,7 @@ function reasoningFields(config: Config): Field[] {
   return fields;
 }
 
-export function apiSections(config: Config, credentials: readonly Credential[]): { connection: FieldSection; rest: FieldSection[] } {
+export function apiSections(config: Config, ai: Pick<Ai, 'resolve' | 'models'>): { connection: FieldSection; rest: FieldSection[] } {
   const apiType = config.autoExtApiType || 'key';
   const provider = providerOf(apiType);
   const openAI = apiType === 'openai';
@@ -90,31 +91,37 @@ export function apiSections(config: Config, credentials: readonly Credential[]):
   const antigravity = apiType === 'antigravity';
   const openAIReasoning = openAI || apiType === 'openrouter' || apiType === 'codex' || apiType === 'anthropic' || antigravity;
   const deepSeek = apiType === 'deepseek';
-  const { chooseCredential, credentialGroups } = aiHelpers();
-  const chosen = provider && chooseCredential(credentials, provider, config.autoExtCredential);
+  /** The connection the calls go to, filled in or not. None when the stored choice was removed or is another provider's. */
+  const chosen = provider && ai.resolve('generate', connectionChoice(provider, config.autoExtCredential)).connection;
   const fields: Field[] = [
     note(`현재 방식: ${apiTypeLabel(apiType)} · 추출, 장면 판단, 후보 재정렬, 응답 교정 호출이 이 API를 사용함. API 키 등 연결 정보는 ${SETTINGS_PLACE}에서 등록함.`),
   ];
-  // The API type follows the chosen credential's provider. While the type has none, such as a
-  // restored backup's Vertex mode or DeepSeek without a DeepSeek credential, the note says so.
-  if (!chosen) fields.push(note(`사용할 연결: ${apiMissingReason(config, credentials)}`));
-  if (credentials.length) {
-    fields.push({
-      kind: 'select',
-      label: '사용할 연결',
-      groups: credentialGroups(credentials),
-      get: () => chosen?.id ?? '',
-      set(target, value) {
-        const credential = credentials.find(({ id }) => id === value);
-        if (!credential) return;
-        target.autoExtCredential = credential.id;
-        const type = apiTypeOf(credential.provider);
-        if ((target.autoExtApiType || 'key') === type) return;
-        target.autoExtApiType = type;
-        normalizeApiModelDefaults(target);
-      },
-    });
-  }
+  // A restored backup's Vertex mode has no connection to show: the row then waits for a choice.
+  if (!provider) fields.push(note(`사용할 연결: ${apiMissingReason(config, ai.resolve)}`));
+  // The API type follows the chosen connection's provider. A connection the type has none of, or a
+  // chosen one that was removed, is the row's to say.
+  fields.push(
+    custom('connection', (ui) => (
+      <ui.app.ai.AiConnectionRow
+        operation="generate"
+        choice={provider ? connectionChoice(provider, config.autoExtCredential) : { kind: 'unselected' }}
+        label="사용할 연결"
+        onChange={(_choice, credential) => {
+          if (!credential) return;
+          ui.change((target) => {
+            target.autoExtCredential = credential.id;
+            const type = apiTypeOf(credential.provider);
+            if ((target.autoExtApiType || 'key') !== type) {
+              target.autoExtApiType = type;
+              normalizeApiModelDefaults(target);
+            }
+            // Another account of the same provider may offer fewer models.
+            keepOfferedModels(target, credential);
+          });
+        }}
+      />
+    )),
+  );
   if (deepSeek) {
     fields.push(
       toggle('DeepSeek 추론 사용', '끄면 빠르고 저렴하게 호출함. 켜면 V4 추론 모드 사용함.', 'autoExtDeepSeekThinking'),
@@ -124,18 +131,18 @@ export function apiSections(config: Config, credentials: readonly Credential[]):
       ]),
     );
   }
-  fields.push(credentialField('의미 검색용 연결', credentials, 'gemini', 'embeddingCredential', '의미 검색 준비에는 API 종류와 상관없이 Gemini API 키 연결을 사용함.'));
+  fields.push(embeddingField(config));
   return {
     connection: { title: 'API 연결', fields },
     rest: [
       {
         title: '모델 선택',
         fields: [
-          note(openAI && !modelGroups(apiType, chosen).length ? 'OpenAI 호환은 기능별 모델명을 직접 입력함. 같은 API 키로 OpenRouter, Ollama 등 여러 모델을 나눠 쓸 수 있음.' : 'API를 쓰는 기능별 모델을 여기서 한 번에 관리합니다.'),
-          ...modelFields(config, chosen, '로어 추출/변환 모델', 'autoExtModel', true),
-          ...modelFields(config, chosen, '후보 재정렬 모델', 'rerankModel', false),
-          ...modelFields(config, chosen, '과거 장면 판단 모델', 'temporalRecallJudgeModel', false),
-          ...modelFields(config, chosen, '응답 교정 모델', 'refinerModel', false),
+          note(openAI && !ai.models('generate', chosen ? { connection: chosen.id } : { provider: 'openai' }).length ? 'OpenAI 호환은 기능별 모델명을 직접 입력함. 같은 API 키로 OpenRouter, Ollama 등 여러 모델을 나눠 쓸 수 있음.' : 'API를 쓰는 기능별 모델을 여기서 한 번에 관리합니다.'),
+          modelField(config, '로어 추출/변환 모델', 'autoExtModel', true),
+          modelField(config, '후보 재정렬 모델', 'rerankModel', false),
+          modelField(config, '과거 장면 판단 모델', 'temporalRecallJudgeModel', false),
+          modelField(config, '응답 교정 모델', 'refinerModel', false),
         ],
       },
       {
@@ -171,7 +178,7 @@ function ApiTest(props: { ui: Ui }) {
 
   async function run() {
     const config = app.store.settings.config;
-    const missing = apiMissingReason(config, app.ai.credentials());
+    const missing = apiMissingReason(config, app.ai.resolve);
     if (missing) {
       ui.alert(missing);
       return;
@@ -198,7 +205,7 @@ function ApiTest(props: { ui: Ui }) {
 
 function Api(props: { ui: Ui }) {
   const { ui } = props;
-  const sections = apiSections(ui.app.store.settings.config, ui.app.ai.credentials());
+  const sections = apiSections(ui.app.store.settings.config, ui.app.ai);
   const apiType = ui.app.store.settings.config.autoExtApiType || 'key';
   return (
     <Fragment>

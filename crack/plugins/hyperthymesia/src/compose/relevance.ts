@@ -5,8 +5,7 @@
 // the one part of recall that leaves the device, so only rooms whose player turned it on ask, and
 // the composer asks only once the draft rests (composer.ts).
 import type { AbortSignalLike } from '@azure/abort-controller';
-import type { Ai } from '../../../ai/src/api.ts';
-import type { NoulQuestion } from '../../../ai/src/decide.ts';
+import type { Ai, NoulQuestion } from '../../../ai/src/api.ts';
 import renderQuestion from './question.hbs';
 import { type Recalled, statement } from './recall.ts';
 
@@ -45,11 +44,11 @@ export function createCheckLinks(deps: RelevanceDeps): CheckLinks {
     if (!credential || !linked.length) return null;
     const questions = Object.fromEntries(linked.map((found, index) => [`memory_${index}`, question(found)]));
     const answer = await deps.ai.decide({ player_message: draft }, questions, { credential, timeoutMs: TIMEOUT_MS, signal });
-    if ('error' in answer) {
-      if (!signal.aborted) deps.warn(`Cannot check which linked reminders chat ${chatId}'s draft is about, so none is added: ${answer.error}`);
+    if (!answer.ok) {
+      if (answer.error.code !== 'cancelled') deps.warn(`Cannot check which linked reminders chat ${chatId}'s draft is about, so none is added: ${answer.error.message}`);
       return null;
     }
-    deps.log(`Link check for chat ${chatId}: ${linked.length} reminders, ${answer.inTok} in, ${answer.outTok} out`);
-    return new Set(linked.flatMap((found, index) => (answer.nouls[`memory_${index}`] >= RELEVANT ? [found.entry.revision] : [])));
+    for (const usage of answer.usage) deps.log(`Link check for chat ${chatId}: ${linked.length} reminders, ${usage.inTok} in, ${usage.outTok} out`);
+    return new Set(linked.flatMap((found, index) => (answer.value.probabilities[`memory_${index}`] >= RELEVANT ? [found.entry.revision] : [])));
   };
 }
