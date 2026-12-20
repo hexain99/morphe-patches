@@ -1,0 +1,120 @@
+name: Sync Crack patches
+
+# Brings what the Crack patches gained upstream into main as one commit, once a day.
+# A run started by hand on another branch still works on main.
+
+on:
+  schedule:
+    # 08:00 in Seoul
+    - cron: '0 23 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-crack
+
+env:
+  # Keep in sync with CHANGIE_VERSION in .github/workflows/release.yml.
+  CHANGIE_VERSION: 1.27.0
+  CHANGIE_SHA256: c913a4147606a1a4e692ae232b99af5b8c539416f5110d7e94cff431d0b3d685
+
+jobs:
+  sync:
+    name: Sync
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Cache josh-filter
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/bin/josh-filter
+          key: josh-filter-${{ runner.os }}-${{ hashFiles('.agents/bin/install-josh') }}
+
+      - name: Install josh-filter
+        run: |
+          .agents/bin/install-josh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Sync the Crack patches
+        id: merge
+        env:
+          # The authenticated clone URL of a read-only Git credential for the source repository.
+          CRACK_SOURCE_URL: ${{ secrets.CRACK_SOURCE_URL }}
+        run: |
+          before=$(git rev-parse HEAD)
+          .agents/bin/sync-crack
+          if [ "$(git rev-parse HEAD)" != "$before" ]; then
+            echo "merged=true" >> "$GITHUB_OUTPUT"
+            # The rewritten upstream commits the sync brought. Without a base it brought all of them.
+            range=refs/crack/filtered
+            if git rev-parse --quiet --verify refs/crack/base >/dev/null; then
+              range="refs/crack/base..$range"
+            fi
+            echo "range=$range" >> "$GITHUB_OUTPUT"
+            git config user.name "$(git log -1 --format=%an)"
+            git config user.email "$(git log -1 --format=%ae)"
+          fi
+
+      - name: Install Changie
+        if: steps.merge.outputs.merged == 'true'
+        run: |
+          archive="changie_${CHANGIE_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$archive" \
+            "https://github.com/miniscruff/changie/releases/download/v${CHANGIE_VERSION}/$archive"
+          echo "$CHANGIE_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c --quiet
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" changie
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      # The release notes come from change fragments, so a model writes them from the upstream commits' messages.
+      # A sync without its fragments stays off main: the run fails, and the next run tries again.
+      - name: Write change fragments
+        if: steps.merge.outputs.merged == 'true'
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          .agents/bin/crack-change-fragments "${{ steps.merge.outputs.range }}"
+          git add .changes/unreleased
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(Crack): Describe the merged changes for the release notes"
+          fi
+
+      - name: Setup Java
+        if: steps.merge.outputs.merged == 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Node.js
+        if: steps.merge.outputs.merged == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+          cache: 'npm'
+
+      - name: Install the native toolchain
+        if: steps.merge.outputs.merged == 'true'
+        run: .agents/bin/install-crack-toolchain
+
+      # Installs hermesc, which compiles the Crack plugins. The Gradle build installs the plugins' own packages.
+      - name: Install npm dependencies
+        if: steps.merge.outputs.merged == 'true'
+        run: npm ci
+
+      # A sync that does not build stays off main. The run fails, and the next run tries again.
+      - name: Verify project compiles
+        if: steps.merge.outputs.merged == 'true'
+        run: ./gradlew :patches:buildAndroid --no-daemon
+
+      # Nothing is released here: the fragments wait on main until someone runs the Release workflow.
+      # If main moved during this run the push is refused, and the next run syncs again.
+      - name: Push
+        if: steps.merge.outputs.merged == 'true'
+        run: git push origin HEAD:main

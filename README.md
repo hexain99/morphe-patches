@@ -68,6 +68,22 @@ the Crack plugins to Hermes bytecode, and the NDK, CMake and Rust toolchain that
 `.agents/bin/install-crack-toolchain` installs, which build the Inject extension's native libraries. The Gradle plugin in `palace-gradle-plugin`, which comes with the
 Crack patches, installs the plugins' own packages from `crack/plugins/package-lock.json` and builds them.
 
+### 🔄 Crack patches
+
+The Crack patches are developed in another repository and brought into `main` once a day by the
+`Sync Crack patches` workflow. It runs `.agents/bin/sync-crack`, which rewrites that repository's
+history with [Josh](https://github.com/josh-project/josh) using the filter in `.agents/crack.josh`
+and commits what the result gained since the last sync as one commit. `.agents/crack.HEAD` records
+the upstream commit that sync brought. The workflow then checks that the patches file builds, and
+pushes `main`. The synced patches ship with the next release, which someone starts by running the
+Release workflow. For the release notes, `.agents/bin/crack-change-fragments` has a model write
+change fragments from the upstream commits' messages. The workflow reads the repository's URL from
+the `CRACK_SOURCE_URL` secret and the model's OpenRouter key from `OPENROUTER_API_KEY`.
+The filter lists what comes from there (the `app/crack` patches, the `inject` extension, `palace-gradle-plugin`,
+the record in `crack/hot-updates`, a copy of the license in `crack/morphe-patches`, and
+`crack/plugins`). Do not edit those files here: change them
+upstream, or the next sync overwrites the change.
+
 See the [Morphe documentation](https://github.com/MorpheApp/morphe-documentation) for more information.
 
 ## 📜 License
