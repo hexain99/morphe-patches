@@ -1,7 +1,376 @@
 {
-  "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.2.3",
+  "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file. If you are not using semantic release, then on every release regenerate this file by running \"./gradlew generatePatchesList\" and commit patches-list.json with patches-bundle.json",
+  "version": "2026.12.0",
   "patches": [
+    {
+      "name": "Disable hot updates",
+      "description": "Stops Crack from downloading JavaScript updates over the air and runs the bundle in the APK, so an update the patches were not checked against never runs. With Pin last-known-good bundle, Crack runs that one bundle instead.",
+      "default": true,
+      "category": "Hot updates",
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Extract chat text",
+      "description": "Adds \"대화 텍스트 추출\" to a story chat's settings: saves the last turns, a range of turns or messages, or the whole chat as txt files in the Download folder.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Extract native libraries",
+      "description": "Makes Android unpack Crack's native libraries at install. Needed to run the app on x86_64 emulators that translate arm64. Not needed on phones.",
+      "default": false,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Fill cut-off footers",
+      "description": "Completes the footer of a story's reply, such as a status panel, when the reply's length limit cut it off: a decision model of your AI connection judges each reply against the ones before it, and a text model writes the missing part. Off in every chat until you turn it on in the chat's settings.",
+      "default": false,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Hide adult story chats in Recents",
+      "description": "Adds \"성인 스토리 최근 앱 화면 가리기\" to 채팅방 설정 → 전체 설정. When it is on, the app shows blank in the Recents list while an adult story chat is open, and screenshots still work.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Hyperthymesia",
+      "description": "Adds a memory plugin that a story chat can choose in place of the lore injector, from the chat's settings, or that every story chat uses when Lore injector is not applied. A chat can opt in, keep rules, preview and send them as reminders, and let a model of an AI connection learn from its completed turns in the background; each of these is off until the chat turns it on.",
+      "default": false,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": [
+        {
+          "key": "encoderPacksUrl",
+          "title": "Encoder packs URL",
+          "description": "HTTPS URL of the directory the plugin downloads its on-device encoder models from, as <URL>/<pack>/<file>, when the player asks for one in the chat's settings. Leave empty to offer no download.",
+          "required": false,
+          "type": "kotlin.String",
+          "default": null,
+          "values": null
+        }
+      ]
+    },
+    {
+      "name": "Inject JavaScript",
+      "description": "Runs a bundle of your own, such as a Palace plugin that is not part of these patches, in Crack's React Native runtime before Crack's bundle: the bundle downloaded from the bundle URL, or else the embedded bundle file. Scripts are written against the Palace runtime, globalThis.palace, which finds and hooks Crack's modules and calls Java. Not needed for this file's own features.",
+      "default": false,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": [
+        {
+          "key": "bundleUrl",
+          "title": "Bundle URL",
+          "description": "URL of a JavaScript or Hermes bytecode bundle to download at every launch and run before Crack's bundle, instead of the embedded bundle file when the download succeeds.",
+          "required": false,
+          "type": "kotlin.String",
+          "default": null,
+          "values": null
+        },
+        {
+          "key": "bundleFile",
+          "title": "Embedded bundle file",
+          "description": "Path, on the device or computer doing the patching, of a JavaScript or Hermes bytecode file to embed in the app. It runs when no downloaded bundle exists. Set this, the bundle URL, or both.",
+          "required": false,
+          "type": "kotlin.String",
+          "default": null,
+          "values": null
+        }
+      ]
+    },
+    {
+      "name": "Install plugins from URLs",
+      "description": "Adds \"플러그인 관리\" to the app's settings, where you install a Palace plugin by the URL of its manifest. A plugin runs as soon as you approve it and at every launch, updates itself from that URL without asking, and can do everything the app can, so install only plugins whose author you trust. Changes nothing until you install one.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Lore injector",
+      "description": "Adds a lorebook that is injected into chat messages, extracted from chats with your own Gemini, DeepSeek, OpenAI-compatible, or Firebase AI Logic key, and synced with the 에리의 크랙 로어 인젝터 userscript's cloud saves. Open it from the app's settings or a chat's settings.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "My works tab instead of Kuji",
+      "description": "Removes the 쿠지 tab from the bottom bar and adds a 내 작품 tab in its place.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
     {
       "name": "NewX: Custom account order",
       "description": "Lets you reorder your logged-in accounts in the account switcher, the side menu, and the post composer's account picker. Change the order in Piko Settings > Accounts. Requires Piko's NewX patches.",
@@ -73,6 +442,264 @@
           "targets": [
             {
               "version": "12.50.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "No seasonal app icons",
+      "description": "Keeps Crack's usual launcher icon instead of seasonal icons such as Christmas and Halloween, and puts the usual icon back on a phone that already shows a seasonal one.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Number chat turns",
+      "description": "Shows the turn number above each of the story's replies in story chats.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Pin last-known-good bundle",
+      "description": "Keeps Crack on the last-known-good hot update bundle of its version, the newest JavaScript the patches were checked against. Whenever Crack runs any other bundle, it downloads that bundle from Wrtn's server and restarts into it.",
+      "default": true,
+      "category": "Hot updates",
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": [
+        {
+          "key": "lastKnownGood",
+          "title": "Last-known-good bundle",
+          "description": "Path of an lkg.json or of its directory, such as crack/hot-updates in the patches repository. It must be for the APK's version. Leave empty to use the one this patches file carries when it is for the APK's version; otherwise Crack runs the bundle in the APK.",
+          "required": false,
+          "type": "kotlin.String",
+          "default": null,
+          "values": null
+        }
+      ]
+    },
+    {
+      "name": "Redirect Cracker shop to web",
+      "description": "Disables the in-app Cracker shop and purchase sheet, and opens the web shop in the browser instead.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": [
+        {
+          "key": "shopUrl",
+          "title": "Shop URL",
+          "description": "Web page to open instead of the in-app Cracker shop.",
+          "required": true,
+          "type": "kotlin.String",
+          "default": "https://crack.wrtn.ai/cracker",
+          "values": null
+        }
+      ]
+    },
+    {
+      "name": "Show developer tools",
+      "description": "Adds Crack's internal \"개발자 도구\" row to Settings, with Storybook and its example screens.",
+      "default": false,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Spoof package name",
+      "description": "Reports Crack's own package name, com.wrtn.character, to servers even when the app is installed under another package name, such as a build with Clone app.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "User note AI",
+      "description": "Adds a section under the user note that compresses and reviews the note with your own Gemini, DeepSeek, OpenAI-compatible, or Firebase AI Logic key, ported from the userscript Crack 유저노트 AI 정리·압축기.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": null,

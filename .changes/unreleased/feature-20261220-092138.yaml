@@ -1,3 +1,0 @@
-kind: feature
-body: '**Crack:** Add Inject JavaScript patch that runs a bundle of your own from a file or URL before Crack''s own bundle, off by default and failing without a bundle file or URL'
-time: 2026-12-20T09:21:38.403091515Z
