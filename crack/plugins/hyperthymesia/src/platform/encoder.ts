@@ -1,4 +1,4 @@
-// The text encoders of the Inject extension (EmbedMethods.java): downloads a pack's files, loads
+// The text encoders of the Inject extension (EmbedMethods.kt): downloads a pack's files, loads
 // one pack at a time into the Tract runtime, and turns a text into a vector, all off the JS thread.
 import type { EncoderHost } from '../embed/semantic.ts';
 

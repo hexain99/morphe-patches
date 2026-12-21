@@ -1,6 +1,7 @@
-// Keeping the app running while a plugin's task does, through BackgroundService.java in the Inject
+// Keeping the app running while a plugin's task does, through BackgroundService.kt in the Inject
 // extension. Android freezes the app soon after the user leaves it, which cuts off the requests a
-// task waits on. While a task holds the app, Android shows a notification with its title instead.
+// task waits on. While a task holds the app, Android shows a notification with its title instead;
+// tasks that report progress each get their own.
 
 import { uid } from 'uid/single';
 

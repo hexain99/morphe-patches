@@ -3,7 +3,7 @@
 // the device (index.ts) and on fakes in tests.
 //
 // The index file is the only record of what is installed. This file writes it, and the loader in
-// Java reads it at every launch and runs the enabled plugins before Crack's bundle (UrlPlugins.java).
+// Java reads it at every launch and runs the enabled plugins before Crack's bundle (UrlPlugins.kt).
 //
 // An installed plugin follows its manifest's URL. Each time the app opens, checkForUpdates asks for
 // the manifest of every enabled plugin again, as its server's cache headers allow (cache.ts). When
@@ -64,7 +64,7 @@ export interface ManagerPlatform {
     delete(path: string): Promise<void>;
   };
   fetch: typeof fetch;
-  /** The loader's bridge methods (UrlPlugins.java). */
+  /** The loader's bridge methods (UrlPlugins.kt). */
   loader: {
     bytecodeVersion(): Promise<number>;
     /** Downloads the bytecode and keeps it only when it has the SHA-256. */

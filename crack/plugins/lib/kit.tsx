@@ -1,7 +1,7 @@
 // The building blocks of a plugin's settings screens: Crack's components (crack.ts) put together
 // the way its own settings screens put them together, so a screen reads as rows and sections.
 import { crack, type Color } from './crack.ts';
-import { Fragment, h, type Node, useState } from './react.ts';
+import { Fragment, h, native, type Node, useState } from './react.ts';
 
 /** A choice as [label, value]. */
 export type Option = [label: string, value: string];
@@ -49,14 +49,14 @@ export function Note(props: { text: string; tone?: 'ok' | 'error' }) {
 }
 
 /** A row's title with what it means underneath. */
-function Label(props: { label: string; desc?: string }) {
+function Label(props: { label: string; desc?: string; tone?: 'ok' | 'error' }) {
   const { Typo, View } = crack();
   return (
     <View flex gap={4}>
       <Typo size="sm" weight="medium">
         {props.label}
       </Typo>
-      {props.desc ? <Note text={props.desc} /> : null}
+      {props.desc ? <Note text={props.desc} tone={props.tone} /> : null}
     </View>
   );
 }
@@ -254,11 +254,28 @@ function Chevron(props: { direction: keyof typeof CHEVRONS }) {
   );
 }
 
+/** React Native's small spinner in the chevron's color, in the chevron's place. */
+function Spinner() {
+  const { ActivityIndicator } = native();
+  const { View } = crack();
+  const theme = palace.modules.lookupModule(palace.modules.withProps('Typo', 'useColors'))[0] as
+    | { useColors(): { colors: Record<Color, string> } }
+    | undefined;
+  const color = theme?.useColors().colors.lineGray1;
+  return (
+    <View width={24} height={24} items="center" justify="center">
+      <ActivityIndicator size="small" color={color} />
+    </View>
+  );
+}
+
 /** A row to press. It leads to another screen, or with `expanded` set it shows or hides what is under it. */
 export function LinkRow(props: {
   label: string;
   desc?: string;
   expanded?: boolean;
+  /** Shows a spinner in place of the chevron, while what the row leads to loads. */
+  loading?: boolean;
   onPress: () => void;
 }) {
   const { Pressable } = crack();
@@ -275,8 +292,18 @@ export function LinkRow(props: {
       onPress={props.onPress}
     >
       <Label label={props.label} desc={props.desc} />
-      <Chevron direction={direction} />
+      {props.loading ? <Spinner /> : <Chevron direction={direction} />}
     </Pressable>
+  );
+}
+
+/** A row laid out as a LinkRow that leads nowhere, for the items of a list where only some lead somewhere. */
+export function ItemRow(props: { label: string; desc?: string; tone?: 'ok' | 'error' }) {
+  const { View } = crack();
+  return (
+    <View row items="center" gap={12} pv={4}>
+      <Label label={props.label} desc={props.desc} tone={props.tone} />
+    </View>
   );
 }
 

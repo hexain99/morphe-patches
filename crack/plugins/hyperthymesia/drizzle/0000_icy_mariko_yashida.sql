@@ -69,7 +69,8 @@ CREATE TABLE `inline_consent` (
 CREATE TABLE `learn_consent` (
 	`chat_id` text PRIMARY KEY NOT NULL,
 	`auto` integer DEFAULT true NOT NULL,
-	`hold_back` integer DEFAULT 0 NOT NULL
+	`hold_back` integer DEFAULT 0 NOT NULL,
+	`turns` integer DEFAULT 4 NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE `node` (
@@ -93,6 +94,10 @@ CREATE TABLE `pin` (
 );
 --> statement-breakpoint
 CREATE TABLE `recall_check` (
+	`chat_id` text PRIMARY KEY NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE `reply_check` (
 	`chat_id` text PRIMARY KEY NOT NULL
 );
 --> statement-breakpoint
@@ -148,6 +153,13 @@ CREATE TABLE `setting` (
 	`value` text NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE `shared_vector` (
+	`space` text NOT NULL,
+	`digest` text NOT NULL,
+	`data` text NOT NULL,
+	PRIMARY KEY(`space`, `digest`)
+);
+--> statement-breakpoint
 CREATE TABLE `span` (
 	`id` integer PRIMARY KEY NOT NULL,
 	`checkpoint_id` integer NOT NULL,
@@ -163,10 +175,13 @@ CREATE TABLE `span` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `span_place` ON `span` (`checkpoint_id`,`pos`,`lo`,`hi`);--> statement-breakpoint
-CREATE TABLE `vector_cache` (
+CREATE TABLE `vector_ref` (
 	`space` text NOT NULL,
 	`rev` integer NOT NULL,
-	`data` text NOT NULL,
+	`digest` text NOT NULL,
 	PRIMARY KEY(`space`, `rev`),
-	FOREIGN KEY (`rev`) REFERENCES `revision`(`id`) ON UPDATE no action ON DELETE cascade
+	FOREIGN KEY (`rev`) REFERENCES `revision`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`space`,`digest`) REFERENCES `shared_vector`(`space`,`digest`) ON UPDATE no action ON DELETE cascade
 );
+--> statement-breakpoint
+CREATE INDEX `vector_ref_vector` ON `vector_ref` (`space`,`digest`);

@@ -6,7 +6,7 @@ import { hkdf } from '@noble/hashes/hkdf.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { scryptAsync } from '@noble/hashes/scrypt.js';
 import { sha256 } from '@noble/hashes/sha2.js';
-import { fromBytes, toBytes } from '../../../lib/binary.ts';
+import { fromBytes, toBytes } from './binary.ts';
 
 const VERSION = 'age-encryption.org/v1';
 const BEGIN = '-----BEGIN AGE ENCRYPTED FILE-----';
@@ -20,7 +20,7 @@ const CHUNK = 64 * 1024;
 const TAG = 16;
 
 export const WRONG_PASSWORD = '비밀번호가 맞지 않음';
-const DAMAGED = '암호화된 기억 파일이 손상됨';
+const DAMAGED = '암호화된 파일이 손상됨';
 
 /** Bytes of an ASCII string. */
 function ascii(text: string): Uint8Array {

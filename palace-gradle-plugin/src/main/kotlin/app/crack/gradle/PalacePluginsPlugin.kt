@@ -71,7 +71,9 @@ abstract class PalacePluginsExtension @Inject constructor(objects: ObjectFactory
  * open-source notices of what the app gets for the about plugin.
  *
  * In a patches project, it builds the plugins of `palacePlugins.source` into resources of the
- * patches file, crack-inject/plugins/, where the Palace patch's embedPalacePlugin finds them. It
+ * patches file, where the Palace patch's embedPalacePlugin finds them: the bytecode of them all
+ * and of their chunks as one tar archive in XZ, crack-inject/plugins.tar.xz, and their other files in
+ * crack-inject/plugins/. It
  * compiles the Palace runtime of `palacePlugins.palace` the same way into crack-inject/palace.hbc,
  * where embedPalace finds it, and copies the record `palacePlugins.lastKnownGood` names to
  * crack-hot-updates/lkg.json, which the Pin last-known-good bundle patch reads. The
@@ -101,6 +103,7 @@ class PalacePluginsPlugin @Inject constructor(private val exec: ExecOperations) 
         val source = extension.source
         extension.license.convention(source.file("../morphe-patches/LICENSE"))
         val generated = project.layout.buildDirectory.dir("generated/palace-plugins")
+        val built = project.layout.buildDirectory.dir("palace/plugins")
         val extensions = project.configurations.create("palaceExtensions") {
             description = "The extensions whose libraries the about plugin lists and whose native libraries the patches file carries."
             isCanBeConsumed = false
@@ -125,7 +128,6 @@ class PalacePluginsPlugin @Inject constructor(private val exec: ExecOperations) 
         val build = project.tasks.register("buildPlugins", Exec::class.java) {
             description = "Builds every Palace plugin. Needs node on PATH."
             dependsOn(install)
-            val output = generated.map { it.dir("crack-inject/plugins") }
             workingDir(source)
             inputs.files(
                 source.map {
@@ -140,12 +142,12 @@ class PalacePluginsPlugin @Inject constructor(private val exec: ExecOperations) 
             inputs.files(notices)
             // build.mjs reads this LICENSE, Palace's own, for the about plugin.
             inputs.file(extension.license).withPropertyName("palacePlugins.license")
-            outputs.dir(output)
+            outputs.dir(built)
             doFirst {
-                project.delete(output)
+                project.delete(built)
                 environment("PALACE_LICENSE", extension.license.get().asFile.absolutePath)
                 environment("PALACE_LIBRARY_NOTICES", notices.files.joinToString(File.pathSeparator) { it.absolutePath })
-                commandLine("node", "build.mjs", "--out-dir", output.get().asFile.absolutePath)
+                commandLine("node", "build.mjs", "--out-dir", built.get().asFile.absolutePath)
             }
         }
 
@@ -155,7 +157,26 @@ class PalacePluginsPlugin @Inject constructor(private val exec: ExecOperations) 
             into(generated.map { it.dir("crack-inject/lib") })
         }
 
-        addResources(project, generated, build, unpackLibraries)
+        val pack = project.tasks.register("packPlugins") {
+            description = "Packs the plugins' bytecode into one tar archive in XZ in the patches file's resources."
+            val others = generated.map { it.dir("crack-inject/plugins") }
+            val bytecode = generated.map { it.file("crack-inject/plugins.tar.xz") }
+            dependsOn(build)
+            inputs.dir(built)
+            outputs.dir(others)
+            outputs.file(bytecode)
+            doLast {
+                project.delete(others)
+                project.copy {
+                    from(built) { exclude("**/*.hbc") }
+                    into(others)
+                    includeEmptyDirs = false
+                }
+                packBytecode(built.get().asFile, bytecode.get().asFile)
+            }
+        }
+
+        addResources(project, generated, pack, unpackLibraries)
 
         // The Palace patch unpacks the native libraries with it.
         project.dependencies.add("implementation", XZ_MODULE)

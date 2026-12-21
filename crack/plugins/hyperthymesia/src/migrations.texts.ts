@@ -14,11 +14,12 @@ export const migrations: Migration[] = [
       "\nCREATE TABLE `evidence` (\n\t`rev` integer NOT NULL,\n\t`span_id` integer NOT NULL,\n\tPRIMARY KEY(`rev`, `span_id`),\n\tFOREIGN KEY (`rev`) REFERENCES `revision`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`span_id`) REFERENCES `span`(`id`) ON UPDATE no action ON DELETE no action\n);\n",
       "\nCREATE TABLE `extraction_work` (\n\t`chat_id` text PRIMARY KEY NOT NULL,\n\t`target` integer NOT NULL,\n\t`ticket` text,\n\t`batch_key` text,\n\tFOREIGN KEY (`chat_id`) REFERENCES `room`(`chat_id`) ON UPDATE no action ON DELETE cascade\n);\n",
       "\nCREATE TABLE `inline_consent` (\n\t`chat_id` text PRIMARY KEY NOT NULL\n);\n",
-      "\nCREATE TABLE `learn_consent` (\n\t`chat_id` text PRIMARY KEY NOT NULL,\n\t`auto` integer DEFAULT true NOT NULL,\n\t`hold_back` integer DEFAULT 0 NOT NULL\n);\n",
+      "\nCREATE TABLE `learn_consent` (\n\t`chat_id` text PRIMARY KEY NOT NULL,\n\t`auto` integer DEFAULT true NOT NULL,\n\t`hold_back` integer DEFAULT 0 NOT NULL,\n\t`turns` integer DEFAULT 4 NOT NULL\n);\n",
       "\nCREATE TABLE `node` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`kind` text NOT NULL,\n\t`predicate` text NOT NULL,\n\tCONSTRAINT \"node_kind\" CHECK(\"node\".\"kind\" IN ('entity','scene','rule','state','promise','report','knowledge'))\n);\n",
       "\nCREATE TABLE `opt_in` (\n\t`chat_id` text PRIMARY KEY NOT NULL\n);\n",
       "\nCREATE TABLE `pin` (\n\t`checkpoint_id` integer NOT NULL,\n\t`collection_id` text NOT NULL,\n\t`release` integer,\n\tPRIMARY KEY(`checkpoint_id`, `collection_id`),\n\tFOREIGN KEY (`checkpoint_id`) REFERENCES `checkpoint`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`collection_id`,`release`) REFERENCES `checkpoint`(`collection_id`,`id`) ON UPDATE no action ON DELETE no action\n);\n",
       "\nCREATE TABLE `recall_check` (\n\t`chat_id` text PRIMARY KEY NOT NULL\n);\n",
+      "\nCREATE TABLE `reply_check` (\n\t`chat_id` text PRIMARY KEY NOT NULL\n);\n",
       "\nCREATE TABLE `reroll_opt_out` (\n\t`chat_id` text PRIMARY KEY NOT NULL\n);\n",
       "\nCREATE TABLE `revision` (\n\t`id` integer PRIMARY KEY NOT NULL,\n\t`checkpoint_id` integer NOT NULL,\n\t`seq` integer NOT NULL,\n\t`pos` integer NOT NULL,\n\t`node_id` text NOT NULL,\n\t`op` text NOT NULL,\n\t`origin` text NOT NULL,\n\t`audience` text NOT NULL,\n\t`title` text,\n\t`body` text,\n\t`value` text,\n\tFOREIGN KEY (`checkpoint_id`) REFERENCES `checkpoint`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`node_id`) REFERENCES `node`(`id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT \"revision_seq\" CHECK(\"revision\".\"seq\" >= 0),\n\tCONSTRAINT \"revision_pos\" CHECK(\"revision\".\"pos\" >= 0),\n\tCONSTRAINT \"revision_op\" CHECK(\"revision\".\"op\" IN ('put','remove')),\n\tCONSTRAINT \"revision_origin\" CHECK(\"revision\".\"origin\" IN ('authored','player','scene','inferred')),\n\tCONSTRAINT \"revision_audience\" CHECK(\"revision\".\"audience\" IN ('public','restricted')),\n\tCONSTRAINT \"revision_content\" CHECK((\"revision\".\"op\" = 'put' AND \"revision\".\"title\" IS NOT NULL AND \"revision\".\"body\" IS NOT NULL) OR (\"revision\".\"op\" = 'remove' AND \"revision\".\"title\" IS NULL AND \"revision\".\"body\" IS NULL AND \"revision\".\"value\" IS NULL))\n);\n",
       "\nCREATE UNIQUE INDEX `revision_order` ON `revision` (`checkpoint_id`,`seq`);",
@@ -27,38 +28,14 @@ export const migrations: Migration[] = [
       "\nCREATE INDEX `incoming` ON `role` (`target`,`name`,`rev`);",
       "\nCREATE TABLE `room` (\n\t`chat_id` text PRIMARY KEY NOT NULL,\n\t`head` integer NOT NULL,\n\t`history_rev` text NOT NULL,\n\tFOREIGN KEY (`head`) REFERENCES `checkpoint`(`id`) ON UPDATE no action ON DELETE no action\n);\n",
       "\nCREATE TABLE `setting` (\n\t`name` text PRIMARY KEY NOT NULL,\n\t`value` text NOT NULL\n);\n",
+      "\nCREATE TABLE `shared_vector` (\n\t`space` text NOT NULL,\n\t`digest` text NOT NULL,\n\t`data` text NOT NULL,\n\tPRIMARY KEY(`space`, `digest`)\n);\n",
       "\nCREATE TABLE `span` (\n\t`id` integer PRIMARY KEY NOT NULL,\n\t`checkpoint_id` integer NOT NULL,\n\t`pos` integer NOT NULL,\n\t`message_hash` text NOT NULL,\n\t`lo` integer NOT NULL,\n\t`hi` integer NOT NULL,\n\t`quote` text NOT NULL,\n\tFOREIGN KEY (`checkpoint_id`) REFERENCES `checkpoint`(`id`) ON UPDATE no action ON DELETE no action,\n\tCONSTRAINT \"span_pos\" CHECK(\"span\".\"pos\" >= 0),\n\tCONSTRAINT \"span_lo\" CHECK(\"span\".\"lo\" >= 0),\n\tCONSTRAINT \"span_hi\" CHECK(\"span\".\"hi\" > \"span\".\"lo\")\n);\n",
       "\nCREATE UNIQUE INDEX `span_place` ON `span` (`checkpoint_id`,`pos`,`lo`,`hi`);",
-      "\nCREATE TABLE `vector_cache` (\n\t`space` text NOT NULL,\n\t`rev` integer NOT NULL,\n\t`data` text NOT NULL,\n\tPRIMARY KEY(`space`, `rev`),\n\tFOREIGN KEY (`rev`) REFERENCES `revision`(`id`) ON UPDATE no action ON DELETE cascade\n);\n"
-    ],
-    "folderMillis": 1797600554573,
-    "hash": "769b82971dec91fc8483ffc5002d2462c280b288c2503f3d0c517975ba88f10d"
-  },
-  {
-    "sql": [
-      "CREATE TABLE `reply_check` (\n\t`chat_id` text PRIMARY KEY NOT NULL\n);\n"
-    ],
-    "folderMillis": 1797701175240,
-    "hash": "2a5a73359af17f0aa6c6d527d07e1e3588063538d2cf0b312fa3e7a2ec688451"
-  },
-  {
-    "sql": [
-      "ALTER TABLE `learn_consent` ADD `turns` integer DEFAULT 4 NOT NULL;"
-    ],
-    "folderMillis": 1797746053026,
-    "hash": "8869e25cb71d661b2e976f2117058113c3b02a8a165d46caee1f7b0ba6581f5e"
-  },
-  {
-    "sql": [
-      "CREATE TABLE `shared_vector` (\n\t`space` text NOT NULL,\n\t`digest` text NOT NULL,\n\t`data` text NOT NULL,\n\tPRIMARY KEY(`space`, `digest`)\n);\n",
       "\nCREATE TABLE `vector_ref` (\n\t`space` text NOT NULL,\n\t`rev` integer NOT NULL,\n\t`digest` text NOT NULL,\n\tPRIMARY KEY(`space`, `rev`),\n\tFOREIGN KEY (`rev`) REFERENCES `revision`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`space`,`digest`) REFERENCES `shared_vector`(`space`,`digest`) ON UPDATE no action ON DELETE cascade\n);\n",
-      "\nCREATE INDEX `vector_ref_vector` ON `vector_ref` (`space`,`digest`);",
-      "\nINSERT INTO `shared_vector` (`space`, `digest`, `data`) SELECT `space`, 'rev:' || `rev`, `data` FROM `vector_cache`;\n",
-      "\nINSERT INTO `vector_ref` (`space`, `rev`, `digest`) SELECT `space`, `rev`, 'rev:' || `rev` FROM `vector_cache`;\n",
-      "\nDROP TABLE `vector_cache`;\n"
+      "\nCREATE INDEX `vector_ref_vector` ON `vector_ref` (`space`,`digest`);"
     ],
     "folderMillis": 1797748704864,
-    "hash": "ac079a5ea7327dc3b5b29daed677712f1d3dc557dd27fdc3d7641b799f8bdf86"
+    "hash": "46bb76a3b9f19f8753c4fc6c66aeb80d9c589314e201d550f98739d453a1195c"
   },
   {
     "sql": [

@@ -1,5 +1,5 @@
 // CrackBridge, the Nitro module behind palace.native: each method of nitro/src/CrackBridge.nitro.ts
-// calls the static method of the same name on Bridge.java.
+// calls the static method of the same name on Bridge.kt.
 #pragma once
 
 #include "HybridCrackBridgeSpec.hpp"

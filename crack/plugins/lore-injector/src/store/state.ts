@@ -108,7 +108,7 @@ export function createValues(changed: () => void): StoredValues {
     changed();
   }
 
-  /** The value as stored, or undefined for none: JSON leaves out an undefined value, as the file of earlier builds did. */
+  /** The value as stored, or undefined for none: JSON leaves out an undefined value. */
   const text = (key: string): string | undefined =>
     Object.prototype.hasOwnProperty.call(values, key) ? JSON.stringify(values[key]) : undefined;
 

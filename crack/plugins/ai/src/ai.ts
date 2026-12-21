@@ -47,8 +47,11 @@ import {
   type OpenRouterAuthorization,
   openRouterAuthorize,
 } from './openrouter.ts';
+import { decrypt, encrypt, isAgeArmor } from '../../lib/age.ts';
+import { type Binary, fromBytes, toBytes } from '../../lib/binary.ts';
 import type { Documents } from '../../lib/documents.ts';
-import { errorMessage, sleep } from '../../lib/util.ts';
+import type { UserFiles } from '../../lib/user-files.ts';
+import { errorMessage, isRecord, sleep } from '../../lib/util.ts';
 
 export interface AiPlatform {
   /** The plugin's documents, in its database. */
@@ -61,6 +64,23 @@ export interface AiPlatform {
   wait?: (ms: number) => Promise<void>;
   /** The wait before a model call's first retry. Default 1 second. */
   backoffMs?: number;
+  /** Where an export is saved and opened from, and what encrypts it. Without them nothing can be exported or imported. */
+  files?: {
+    userFiles: UserFiles;
+    binary: Pick<Binary, 'utf8Encode' | 'utf8Decode' | 'randomBytes'>;
+  };
+}
+
+/** The format an export names, and the start of its file's name. */
+export const EXPORT_FORMAT = 'ai-connections';
+const EXPORT_VERSION = 1;
+const NOT_AN_EXPORT = 'AI 연결 내보내기 파일이 아님';
+
+/** What an export file holds. */
+export interface CredentialsExport {
+  /** When it was exported, in milliseconds since 1970, or 0 when the file does not say. */
+  exportedAt: number;
+  credentials: Credential[];
 }
 
 /** What other plugins get (Ai) apart from the helpers, and what only this plugin's own settings screen gets: the credentials and the means to change them. */
@@ -72,6 +92,24 @@ export interface AiStore extends Omit<Ai, keyof AiHelpers | keyof AiPicker> {
   /** Stores a changed credential in place of the one with its ID. */
   change(credential: Credential): void;
   remove(id: string): void;
+  /** Whether the platform can save an export and open one. */
+  canExport: boolean;
+  /**
+   * Saves every credential, with its keys and sign-in tokens, to a file encrypted to the password
+   * as an armored age file, and resolves to where it is and how many credentials it holds.
+   */
+  exportCredentials(password: string): Promise<{ where: string; count: number }>;
+  /**
+   * Lets the user pick an export file and reads it with the password, or resolves to null when
+   * they back out. Changes nothing. Rejects, with why for the user, for anything else.
+   */
+  openExport(password: string): Promise<({ name: string } & CredentialsExport) | null>;
+  /**
+   * Stores the credentials of an export: each in place of the one with its ID, so the features
+   * that chose it keep it, and the rest after the ones there are now. Resolves to how many were
+   * added and how many replaced.
+   */
+  importCredentials(imported: readonly Credential[]): { added: number; replaced: number };
   /** The features the running plugins registered, each as its plugin describes it now. */
   features(): RegisteredFeature[];
   /** What the answers since the plugin started took, by connection, model, and feature. */
@@ -259,8 +297,10 @@ export function createAi(platform: AiPlatform): AiStore {
     };
   }
 
+  const ready = Promise.all([load(), loadCustomModels()]).then(() => {});
+
   return {
-    ready: Promise.all([load(), loadCustomModels()]).then(() => {}),
+    ready,
     credentials: () => credentials,
     connections: (operation) =>
       operation
@@ -282,6 +322,66 @@ export function createAi(platform: AiPlatform): AiStore {
     },
     remove(id) {
       save(credentials.filter((credential) => credential.id !== id));
+    },
+    canExport: !!platform.files,
+    async exportCredentials(password) {
+      const { files } = platform;
+      if (!files) throw new Error('이 앱에서는 파일을 저장할 수 없음');
+      if (!password) throw new Error('비밀번호 필요');
+      await ready;
+      const exported = credentials;
+      const now = new Date();
+      const bytes = async (text: string) => toBytes(await files.binary.utf8Encode(text));
+      const text = await encrypt(
+        async (count) => toBytes(await files.binary.randomBytes(count)),
+        await bytes(password),
+        await bytes(
+          JSON.stringify({
+            format: EXPORT_FORMAT,
+            version: EXPORT_VERSION,
+            exportedAt: now.getTime(),
+            credentials: exported,
+          }),
+        ),
+      );
+      const two = (n: number) => String(n).padStart(2, '0');
+      const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}`;
+      const where = await files.userFiles.saveText(
+        `${EXPORT_FORMAT}-${stamp}.age.txt`,
+        text,
+        'text/plain',
+      );
+      return { where, count: exported.length };
+    },
+    async openExport(password) {
+      const { files } = platform;
+      if (!files) throw new Error('이 앱에서는 파일을 열 수 없음');
+      if (!password) throw new Error('비밀번호 필요');
+      const picked = await files.userFiles.openText();
+      if (!picked) return null;
+      if (!isAgeArmor(picked.text)) throw new Error(NOT_AN_EXPORT);
+      const plain = await decrypt(toBytes(await files.binary.utf8Encode(password)), picked.text);
+      let raw: unknown;
+      try {
+        raw = JSON.parse(await files.binary.utf8Decode(fromBytes(plain)));
+      } catch {
+        throw new Error(NOT_AN_EXPORT);
+      }
+      if (!isRecord(raw) || raw.format !== EXPORT_FORMAT) throw new Error(NOT_AN_EXPORT);
+      if (raw.version !== EXPORT_VERSION)
+        throw new Error(`이 버전에서 읽을 수 없는 파일 (버전 ${String(raw.version)})`);
+      return {
+        name: picked.name,
+        exportedAt: typeof raw.exportedAt === 'number' ? raw.exportedAt : 0,
+        credentials: readCredentials(raw),
+      };
+    },
+    importCredentials(imported) {
+      const byId = new Map(imported.map((credential) => [credential.id, credential]));
+      const kept = credentials.map((credential) => byId.get(credential.id) ?? credential);
+      const added = imported.filter((credential) => !stored(credential.id));
+      save(kept.concat(added));
+      return { added: added.length, replaced: imported.length - added.length };
     },
     customModels: () => customModels,
     addModel(provider) {

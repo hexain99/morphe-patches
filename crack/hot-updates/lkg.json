@@ -2,12 +2,12 @@
   "appVersion": "2.2.12",
   "channel": "crack-prod",
   "minBundleId": "01a27e8f-4813-7000-8000-000000000000",
-  "bundleId": "01a28845-529b-7bba-b2ce-cca9525d816d",
-  "message": "fix(crack): 팔로우 넛지 횟수와 실험 배정 동기화 (#3097 → 2.2.12) [force,r:100] (#3115)",
+  "bundleId": "01a29775-d9df-7f3b-8fd6-160f347ddb0f",
+  "message": "feat(crack): 세계관 위키 탭과 채팅 위키 대화 활용을 추가한다 (#2811 → ota(crack)/2.2.12 동기화) [tc:qa] (#3177)",
   "shouldForceUpdate": true,
-  "fileUrl": "https://hot-updater.wrtn.ai/01a28845-529b-7bba-b2ce-cca9525d816d/bundle.zip",
-  "fileHash": "c5f9ccc54f8e72db09957d85baff976995aae0f5bc142c2fc7ee2215d329ef3e",
-  "manifestFileHash": "01a2130e02792e1b69063420661326700721169e6956315280949147d7422053",
+  "fileUrl": "https://hot-updater.wrtn.ai/01a29775-d9df-7f3b-8fd6-160f347ddb0f/bundle.zip",
+  "fileHash": "eda969d3bacd6f6ff4f1a7e5bb6fe5f33a415856ea3d707d41285417c5645dd6",
+  "manifestFileHash": "01546ead7feb96dc75073644f3bbfc20345b60e42d2bd27475691d9eb76fbe62",
   "hermesBytecodeVersion": 96,
-  "fetchedAt": "2026-12-18T18:01:33.439Z"
+  "fetchedAt": "2026-12-21T09:54:29.329Z"
 }

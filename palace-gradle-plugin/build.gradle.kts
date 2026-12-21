@@ -7,6 +7,8 @@ group = "app.crack"
 dependencies {
     // Compresses the extensions' native libraries. The patches file packs the same library to unpack them.
     implementation(palaceLibs.xz)
+    // Writes the tar archive of the plugins' bytecode.
+    implementation(palaceLibs.commons.compress)
 }
 
 // The plugin adds XZ for Java to the patches project it is applied to, at the version it compresses with.

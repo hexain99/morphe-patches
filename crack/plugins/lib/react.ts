@@ -71,6 +71,7 @@ interface ReactNative {
     contentContainerStyle?: Style;
     children?: Node;
   }>;
+  ActivityIndicator: Component<{ size?: 'small' | 'large'; color?: string }>;
   Keyboard: { isVisible(): boolean; dismiss(): void };
   /** Android's back button. A handler that returns true takes the press; the one added last asks first. */
   BackHandler: {

@@ -9,6 +9,7 @@ import {
   isElement,
   isFragment,
   isFunctionComponent,
+  native,
   type Node,
   withChildren,
 } from './react.ts';
@@ -34,14 +35,23 @@ function hasTitle(node: Node, title: string): boolean {
  * The list with the row added, or undefined when it is not groups of rows. The row goes right after
  * the row titled `after`, or, without one, first in the first group of rows that lead somewhere. It
  * is modeled on the first row that leads somewhere: the same component with the same chevron.
+ * Crack's settings screen does not scroll, so the list goes in a scroll view unless it is in one.
  */
-function addRow(list: Node, title: string, onPress: () => void, after?: string): Node | undefined {
+function addRow(
+  list: Node,
+  title: string,
+  onPress: () => void,
+  after?: string,
+  scrolled = false,
+): Node | undefined {
   if (!isElement(list)) return undefined;
   const children = childrenOf(list);
-  if (isFragment(list)) {
-    // Another plugin's wrapper rendered this: the list is one of the fragment's children.
+  const { ScrollView } = native();
+  const isScroll = list.type === ScrollView;
+  if (isFragment(list) || isScroll) {
+    // Another plugin's wrapper rendered this: the list is one of the fragment's or scroll view's children.
     for (let i = 0; i < children.length; i++) {
-      const changed = addRow(children[i], title, onPress, after);
+      const changed = addRow(children[i], title, onPress, after, scrolled || isScroll);
       if (changed !== undefined)
         return withChildren(list, ...children.slice(0, i), changed, ...children.slice(i + 1));
     }
@@ -72,17 +82,19 @@ function addRow(list: Node, title: string, onPress: () => void, after?: string):
   const rows = childrenOf(group);
   const index =
     byAfter >= 0 && after !== undefined ? rows.findIndex((node) => hasTitle(node, after)) + 1 : 0;
-  return withChildren(
+  const changed = withChildren(
     list,
     ...children.slice(0, at),
     withChildren(group, ...rows.slice(0, index), row, ...rows.slice(index)),
     ...children.slice(at + 1),
   );
+  return scrolled ? changed : h(ScrollView, null, changed);
 }
 
 /**
  * Adds a row titled `title` to Crack's settings list, right after the row titled `after`, or first
- * among its rows without one or when there is no such row. Crack's list renders as part of the
+ * among its rows without one or when there is no such row, and makes the list scroll, since the
+ * added rows can push Crack's past the bottom of the screen. Crack's list renders as part of the
  * wrapper, hooks and all, so that the row goes among its rows instead of next to the list. A list
  * that is not groups of rows, as a later Crack's might be, and a Crack whose design system cannot
  * be found get no row. Returns the undo.

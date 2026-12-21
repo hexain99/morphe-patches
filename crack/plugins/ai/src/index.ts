@@ -2,7 +2,9 @@
 // own settings, and the requester that calls a provider with the one a call names. Plugins reach it
 // with useAi() (api.ts); the patches that embed such a plugin embed this one too.
 import { keepRunning } from '../../lib/background.ts';
+import { nativeBinary } from '../../lib/binary.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
+import { nativeUserFiles } from '../../lib/user-files.ts';
 import { migrations } from './migrations.texts.ts';
 import { createAi } from './ai.ts';
 import type { Ai } from './api.ts';
@@ -31,6 +33,7 @@ palace.plugin({
           ),
       },
       warn: (message) => logger.warn(message),
+      files: { userFiles: nativeUserFiles(), binary: nativeBinary() },
     });
     const settings = installSettingsUi(ai);
     // Other plugins get the connections, the requester, and the helpers: not the credentials, and not the means to change them.

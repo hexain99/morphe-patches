@@ -87,9 +87,9 @@ export const isStaleHead = (error: unknown): boolean =>
 export interface Step {
   id: number;
   parentId: number | null;
-  /** When it was written, or null for a checkpoint from before that was kept. */
-  at: number | null;
-  /** What wrote it, or null for a checkpoint from before that was kept. */
+  /** When it was written. */
+  at: number;
+  /** What wrote it, or null for a room's empty root and a collection's release. */
   cause: CheckpointCause | null;
   throughPos: number;
   /** Whether it is a batch learned from the chat. */
@@ -98,9 +98,6 @@ export interface Step {
   rewoundFrom: number | null;
   /** For a learned batch, the model's summary of what it learned, or ''. */
   summary: string;
-  /** How many revisions it adds, and how many of them remove a node. */
-  revisions: number;
-  removals: number;
   /** The collections it turns on, to another release, or with null off. */
   pins: { collectionId: string; release: number | null }[];
 }
@@ -218,8 +215,6 @@ history(cp, distance) AS (
   SELECT c.parent_id, h.distance + 1 FROM history h JOIN checkpoint c ON c.id = h.cp WHERE c.parent_id IS NOT NULL
 )
 SELECT c.id, c.parent_id, c.created_at, c.cause, c.through_pos, c.input_hash, c.rewound_from, c.summary,
-  (SELECT count(*) FROM revision r WHERE r.checkpoint_id = c.id) AS revisions,
-  (SELECT count(*) FROM revision r WHERE r.checkpoint_id = c.id AND r.op = 'remove') AS removals,
   (SELECT json_group_array(json_object('collectionId', p.collection_id, 'release', p.release)) FROM pin p WHERE p.checkpoint_id = c.id) AS pins
 FROM history h JOIN checkpoint c ON c.id = h.cp ORDER BY h.distance`;
 
@@ -516,14 +511,12 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
       return rows.map((row) => ({
         id: number(row.id),
         parentId: typeof row.parent_id === 'number' ? row.parent_id : null,
-        at: typeof row.created_at === 'number' ? row.created_at : null,
+        at: number(row.created_at),
         cause: typeof row.cause === 'string' ? (row.cause as CheckpointCause) : null,
         throughPos: number(row.through_pos),
         learned: text(row.input_hash) !== '',
         rewoundFrom: typeof row.rewound_from === 'number' ? row.rewound_from : null,
         summary: text(row.summary),
-        revisions: number(row.revisions),
-        removals: number(row.removals),
         pins: (
           JSON.parse(text(row.pins) || '[]') as { collectionId: string; release: number | null }[]
         ).map(({ collectionId, release }) => ({ collectionId, release })),

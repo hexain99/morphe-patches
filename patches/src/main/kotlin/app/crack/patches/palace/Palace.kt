@@ -4,9 +4,13 @@ import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.listApkEntries
 import app.morphe.patcher.patch.resourceFile
 import org.tukaani.xz.XZInputStream
+import java.io.DataInputStream
 
 private const val RESOURCES = "crack-inject"
 private const val ASSETS = "assets/crack-inject"
+
+/** The size of a tar archive's headers, and what it pads each file to a multiple of. */
+private const val TAR_BLOCK = 512
 
 /** Reads a resource of this patches file, or null when it has none of that name. */
 private fun patchResourceOrNull(name: String): ByteArray? =
@@ -85,9 +89,41 @@ internal fun embedPalace() = writeAsset("palace.hbc", patchResource("$RESOURCES/
 internal const val AI_PLUGIN = "ai"
 
 /**
- * Embeds the Palace plugin `crack-inject/plugins/<id>.hbc` in the app. Call it from the `execute` block
+ * The Hermes bytecode of every plugin and chunk, by its path in the plugins' build output, such as
+ * `about.hbc` or `chunks/<name>.hbc`. The patches file carries them all as one tar archive in XZ,
+ * `crack-inject/plugins.tar.xz`, which the Gradle task `packPlugins` writes and the first plugin
+ * embedded unpacks whole. This reads what that task writes, plain files with paths under 100
+ * characters, and fails on any other entry. Reading to the end of the stream has the reader check
+ * it against the checksum it ends with.
+ */
+private val pluginBytecodes: Map<String, ByteArray> by lazy {
+    DataInputStream(XZInputStream(patchResource("$RESOURCES/plugins.tar.xz").inputStream())).use { input ->
+        val files = HashMap<String, ByteArray>()
+        val header = ByteArray(TAR_BLOCK)
+        fun field(offset: Int, length: Int) =
+            String(header, offset, length, Charsets.ISO_8859_1).substringBefore('\u0000').trim()
+        while (true) {
+            input.readFully(header)
+            if (header.all { it == 0.toByte() }) break
+            val path = field(0, 100)
+            val type = header[156].toInt().toChar()
+            if (type != '0' && type != '\u0000') throw PatchException("The patches file's plugin bytecode has $path, which is not a plain file")
+            val content = ByteArray(field(124, 12).toInt(8)).also { input.readFully(it) }
+            input.readFully(ByteArray((TAR_BLOCK - content.size % TAR_BLOCK) % TAR_BLOCK))
+            files[path] = content
+        }
+        input.readBytes()
+        files
+    }
+}
+
+private fun pluginBytecode(path: String): ByteArray =
+    pluginBytecodes[path] ?: throw PatchException("The patches file has no plugin bytecode $path")
+
+/**
+ * Embeds the Palace plugin `<id>.hbc` in the app. Call it from the `execute` block
  * of a patch that depends on [palacePatch]. The Gradle task `buildPlugins` builds that
- * resource, Hermes bytecode, from the plugin's sources in `crack/plugins/<id>`. When the plugin has
+ * file, Hermes bytecode, from the plugin's sources in `crack/plugins/<id>`. When the plugin has
  * texts that the build moved out of its bytecode, `crack-inject/plugins/<id>.texts.json.gz`, they go to
  * `texts/<id>.json.gz`, where the plugin reads them with `palace.native.readAssetText`. They stay out of the
  * plugins directory, whose every file the extension runs as a script.
@@ -100,10 +136,10 @@ internal const val AI_PLUGIN = "ai"
  * The plugin reads [options] as `api.options`.
  */
 internal fun embedPalacePlugin(id: String, options: Map<String, String> = emptyMap()) {
-    writeAsset("plugins/$id.hbc", patchResource("$RESOURCES/plugins/$id.hbc"))
+    writeAsset("plugins/$id.hbc", pluginBytecode("$id.hbc"))
     patchResourceOrNull("$RESOURCES/plugins/$id.texts.json.gz")?.let { writeAsset("texts/$id.json.gz", it) }
     patchResourceOrNull("$RESOURCES/plugins/$id.chunks")?.toString(Charsets.UTF_8)?.lines()?.filter { it.isNotEmpty() }?.forEach {
-        writeAsset("chunks/$it", patchResource("$RESOURCES/plugins/chunks/$it"))
+        writeAsset("chunks/$it", pluginBytecode("chunks/$it"))
     }
     if (options.isNotEmpty()) {
         // Bytecode cannot be added to, so the options are a script of their own. Palace keeps

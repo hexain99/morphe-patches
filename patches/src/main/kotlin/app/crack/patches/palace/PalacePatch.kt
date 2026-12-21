@@ -53,8 +53,8 @@ val palacePatch = patch {
 
     execute {
         embedPalace()
-        // The extension's native libraries: palace.native's Nitro module (Bridge.java) and the
-        // SQLite of the plugins' databases (DatabaseMethods.java).
+        // The extension's native libraries: palace.native's Nitro module (Bridge.kt) and the
+        // SQLite of the plugins' databases (DatabaseMethods.kt).
         embedNativeLibraries()
         // "Palace 정보" in the app's settings: the plugins of the build and the open-source licenses.
         embedPalacePlugin("about")

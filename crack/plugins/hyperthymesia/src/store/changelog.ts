@@ -4,11 +4,8 @@
 // rewind's "before" is the head the room left, so it lists what the rewind took back.
 import type { CheckpointCause } from '../schema.ts';
 import type { Attached } from './facts.ts';
-import type { Graph, Step } from './graph.ts';
+import type { Graph } from './graph.ts';
 import { type Entry, prepareView } from './view.ts';
-
-/** What wrote a step: a stored cause, or for a batch learned before causes were kept, 'learned'. */
-export type ChangeCause = CheckpointCause | 'learned';
 
 export interface EntryChange {
   change: 'added' | 'changed' | 'removed';
@@ -20,9 +17,9 @@ export interface EntryChange {
 
 export interface LogItem {
   checkpoint: number;
-  /** When it happened, or null for a step from before that was kept. */
-  at: number | null;
-  cause: ChangeCause;
+  /** When it happened. */
+  at: number;
+  cause: CheckpointCause;
   /** For a learned batch, the messages it read. */
   messages?: { from: number; through: number };
   /** For a learned batch, the model's summary of what it learned, or ''. */
@@ -48,16 +45,7 @@ export interface ChangelogDeps {
   attached(revisions: readonly number[]): Promise<Attached>;
 }
 
-const PLAYER: readonly (ChangeCause | null)[] = ['edit', 'delete', 'restore'];
-
-/** What wrote the step, or null for one that changes nothing the player made, such as the empty root of a room's first pin. */
-function causeOf(step: Step): ChangeCause | null {
-  if (step.cause) return step.cause;
-  if (step.learned) return 'learned';
-  if (step.pins.length) return 'pin';
-  if (step.revisions) return step.removals === step.revisions ? 'delete' : 'edit';
-  return null;
-}
+const PLAYER: readonly (CheckpointCause | null)[] = ['edit', 'delete', 'restore'];
 
 /**
  * The newest `limit` steps of the room's change history. A player's step that changed only what the
@@ -130,13 +118,13 @@ export async function readChangelog(
       ]);
   }
 
-  const listed = steps.filter((step) => causeOf(step) !== null);
+  const listed = steps.filter((step) => step.cause !== null);
   const items: LogItem[] = [];
   let read = 0;
   for (const step of listed) {
     if (items.length === limit) break;
     read++;
-    const cause = causeOf(step)!;
+    const cause = step.cause!;
     const before = await viewAt(cause === 'rewind' ? step.rewoundFrom : step.parentId);
     const after = await viewAt(step.id);
     const changes: EntryChange[] = [];
@@ -163,7 +151,7 @@ export async function readChangelog(
       item.rewound = {
         from: (onto?.throughPos || 0) + 1,
         learned: taken.filter((each) => each.learned).length,
-        edits: taken.filter((each) => PLAYER.includes(causeOf(each))).length,
+        edits: taken.filter((each) => PLAYER.includes(each.cause)).length,
       };
     } else if (step.pins.length && cause !== 'reset') {
       const had = pinsBefore.get(step.id);
