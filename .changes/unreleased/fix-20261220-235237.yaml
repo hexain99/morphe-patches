@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Stop the lore injector''s refiner from sending judgments to the first OpenRouter credential when the API connection has no Decisions API, and explain on the refiner screen why no decision model is asked'
-time: 2026-12-20T23:52:37.359756573Z

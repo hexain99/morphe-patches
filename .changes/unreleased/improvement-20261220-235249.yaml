@@ -1,3 +1,0 @@
-kind: improvement
-body: '**Crack:** Show what an AI failure''s HTTP status means, such as 결제 또는 크레딧 필요 (HTTP 402), instead of the provider''s own message'
-time: 2026-12-20T23:52:49.505711592Z

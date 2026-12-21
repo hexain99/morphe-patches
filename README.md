@@ -78,9 +78,9 @@ java -jar morphe-cli.jar patch -p piko.mpp -e "NewX: Hide new posts pill" -p hex
 ## 🩹 Patches list
 
 <!-- PATCHES_START EXPANDED -->
-> **[v2026.12.0](https://github.com/hexain99/morphe-patches/releases/tag/v2026.12.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;20 patches total
+> **[v2026.12.1](https://github.com/hexain99/morphe-patches/releases/tag/v2026.12.1)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;21 patches total
 <details open>
-<summary>📦 Crack&nbsp;&nbsp;•&nbsp;&nbsp;17 patches</summary>
+<summary>📦 Crack&nbsp;&nbsp;•&nbsp;&nbsp;18 patches</summary>
 <br>
 
 **Package name:** `com.wrtn.character`
@@ -92,23 +92,24 @@ java -jar morphe-cli.jar patch -p piko.mpp -e "NewX: Hide new posts pill" -p hex
 
 | 💊&nbsp;Patch | 📜&nbsp;Description | ⚙️&nbsp;Options |
 |----------|----------------|-----------|
-| [Disable hot updates](#disable-hot-updates) | Stops Crack from downloading JavaScript updates over the air and runs the bundle in the APK, so an update the patches were not checked against never runs. With Pin last-known-good bundle, Crack runs that one bundle instead. |  |
-| [Extract chat text](#extract-chat-text) | Adds "대화 텍스트 추출" to a story chat's settings: saves the last turns, a range of turns or messages, or the whole chat as txt files in the Download folder. |  |
-| [Extract native libraries](#extract-native-libraries) | Makes Android unpack Crack's native libraries at install. Needed to run the app on x86_64 emulators that translate arm64. Not needed on phones. |  |
-| [Fill cut-off footers](#fill-cut-off-footers) | Completes the footer of a story's reply, such as a status panel, when the reply's length limit cut it off: a decision model of your AI connection judges each reply against the ones before it, and a text model writes the missing part. Off in every chat until you turn it on in the chat's settings. |  |
-| [Hide adult story chats in Recents](#hide-adult-story-chats-in-recents) | Adds "성인 스토리 최근 앱 화면 가리기" to 채팅방 설정 → 전체 설정. When it is on, the app shows blank in the Recents list while an adult story chat is open, and screenshots still work. |  |
-| [Hyperthymesia](#hyperthymesia) | Adds a memory plugin that a story chat can choose in place of the lore injector, from the chat's settings, or that every story chat uses when Lore injector is not applied. A chat can opt in, keep rules, preview and send them as reminders, and let a model of an AI connection learn from its completed turns in the background; each of these is off until the chat turns it on. | • Encoder packs URL |
-| [Inject JavaScript](#inject-javascript) | Runs a bundle of your own, such as a Palace plugin that is not part of these patches, in Crack's React Native runtime before Crack's bundle: the bundle downloaded from the bundle URL, or else the embedded bundle file. Scripts are written against the Palace runtime, globalThis.palace, which finds and hooks Crack's modules and calls Java. Not needed for this file's own features. | • Bundle URL<br>• Embedded bundle file |
-| [Install plugins from URLs](#install-plugins-from-urls) | Adds "플러그인 관리" to the app's settings, where you install a Palace plugin by the URL of its manifest. A plugin runs as soon as you approve it and at every launch, updates itself from that URL without asking, and can do everything the app can, so install only plugins whose author you trust. Changes nothing until you install one. |  |
-| [Lore injector](#lore-injector) | Adds a lorebook that is injected into chat messages, extracted from chats with your own Gemini, DeepSeek, OpenAI-compatible, or Firebase AI Logic key, and synced with the 에리의 크랙 로어 인젝터 userscript's cloud saves. Open it from the app's settings or a chat's settings. |  |
-| [My works tab instead of Kuji](#my-works-tab-instead-of-kuji) | Removes the 쿠지 tab from the bottom bar and adds a 내 작품 tab in its place. |  |
-| [No seasonal app icons](#no-seasonal-app-icons) | Keeps Crack's usual launcher icon instead of seasonal icons such as Christmas and Halloween, and puts the usual icon back on a phone that already shows a seasonal one. |  |
-| [Number chat turns](#number-chat-turns) | Shows the turn number above each of the story's replies in story chats. |  |
-| [Pin last-known-good bundle](#pin-last-known-good-bundle) | Keeps Crack on the last-known-good hot update bundle of its version, the newest JavaScript the patches were checked against. Whenever Crack runs any other bundle, it downloads that bundle from Wrtn's server and restarts into it. | • Last-known-good bundle |
-| [Redirect Cracker shop to web](#redirect-cracker-shop-to-web) | Disables the in-app Cracker shop and purchase sheet, and opens the web shop in the browser instead. | • Shop URL |
-| [Show developer tools](#show-developer-tools) | Adds Crack's internal "개발자 도구" row to Settings, with Storybook and its example screens. |  |
-| [Spoof package name](#spoof-package-name) | Reports Crack's own package name, com.wrtn.character, to servers even when the app is installed under another package name, such as a build with Clone app. |  |
-| [User note AI](#user-note-ai) | Adds a section under the user note that compresses and reviews the note with your own Gemini, DeepSeek, OpenAI-compatible, or Firebase AI Logic key, ported from the userscript Crack 유저노트 AI 정리·압축기. |  |
+| [Collapsible code blocks](#collapsible-code-blocks) | Makes AI reply code blocks collapsible, with a setting for their default state. |  |
+| [Disable hot updates](#disable-hot-updates) | Blocks over-the-air JS updates and runs the APK bundle (or the pinned one). |  |
+| [Extract chat text](#extract-chat-text) | Adds "대화 텍스트 추출" to story chat settings to save chats as txt files. |  |
+| [Extract native libraries](#extract-native-libraries) | Unpacks native libraries at install for arm64-translating x86_64 emulators. |  |
+| [Fill cut-off footers](#fill-cut-off-footers) | Uses your AI connection to finish cut-off reply footers, such as status panels. Off by default per chat. |  |
+| [Hide adult story chats in Recents](#hide-adult-story-chats-in-recents) | Adds "성인 스토리 최근 앱 화면 가리기" to blank adult story chats in Recents; screenshots still work. |  |
+| [Hyperthymesia](#hyperthymesia) | Adds a memory plugin with rules, reminders, and background AI learning. Opt-in per chat. | • Encoder packs URL |
+| [Inject JavaScript](#inject-javascript) | Runs a custom JS or Hermes bundle from a URL or file before Crack's bundle. | • Bundle URL<br>• Embedded bundle file |
+| [Install plugins from URLs](#install-plugins-from-urls) | Adds "플러그인 관리" to Settings to install auto-updating plugins from URLs. Only install trusted ones. |  |
+| [Lore injector](#lore-injector) | Adds an AI-extracted lorebook injected into chat messages, synced with 에리의 크랙 로어 인젝터. |  |
+| [My works tab instead of Kuji](#my-works-tab-instead-of-kuji) | Replaces the 쿠지 bottom tab with 내 작품. |  |
+| [No seasonal app icons](#no-seasonal-app-icons) | Keeps the default launcher icon and restores it if a seasonal one is active. |  |
+| [Number chat turns](#number-chat-turns) | Shows the turn number at the bottom of each reply in story chats. |  |
+| [Pin last-known-good bundle](#pin-last-known-good-bundle) | Pins Crack to the latest verified hot update bundle for its version. | • Last-known-good bundle |
+| [Redirect Cracker shop to web](#redirect-cracker-shop-to-web) | Replaces the in-app Cracker shop with the web shop in the browser. | • Shop URL |
+| [Show developer tools](#show-developer-tools) | Adds the internal "개발자 도구" menu and Storybook to Settings. |  |
+| [Spoof package name](#spoof-package-name) | Reports com.wrtn.character to servers even when installed under another package name. |  |
+| [User note AI](#user-note-ai) | Adds AI compression and review under the user note using your own API key. |  |
 
 </details>
 

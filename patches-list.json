@@ -1,10 +1,44 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file. If you are not using semantic release, then on every release regenerate this file by running \"./gradlew generatePatchesList\" and commit patches-list.json with patches-bundle.json",
-  "version": "2026.12.0",
+  "version": "2026.12.1",
   "patches": [
     {
+      "name": "Collapsible code blocks",
+      "description": "Makes AI reply code blocks collapsible, with a setting for their default state.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.wrtn.character",
+          "name": "Crack",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#111111",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "2.2.12",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
       "name": "Disable hot updates",
-      "description": "Stops Crack from downloading JavaScript updates over the air and runs the bundle in the APK, so an update the patches were not checked against never runs. With Pin last-known-good bundle, Crack runs that one bundle instead.",
+      "description": "Blocks over-the-air JS updates and runs the APK bundle (or the pinned one).",
       "default": true,
       "category": "Hot updates",
       "compatiblePackages": [
@@ -38,7 +72,7 @@
     },
     {
       "name": "Extract chat text",
-      "description": "Adds \"대화 텍스트 추출\" to a story chat's settings: saves the last turns, a range of turns or messages, or the whole chat as txt files in the Download folder.",
+      "description": "Adds \"대화 텍스트 추출\" to story chat settings to save chats as txt files.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -72,7 +106,7 @@
     },
     {
       "name": "Extract native libraries",
-      "description": "Makes Android unpack Crack's native libraries at install. Needed to run the app on x86_64 emulators that translate arm64. Not needed on phones.",
+      "description": "Unpacks native libraries at install for arm64-translating x86_64 emulators.",
       "default": false,
       "category": null,
       "compatiblePackages": [
@@ -106,7 +140,7 @@
     },
     {
       "name": "Fill cut-off footers",
-      "description": "Completes the footer of a story's reply, such as a status panel, when the reply's length limit cut it off: a decision model of your AI connection judges each reply against the ones before it, and a text model writes the missing part. Off in every chat until you turn it on in the chat's settings.",
+      "description": "Uses your AI connection to finish cut-off reply footers, such as status panels. Off by default per chat.",
       "default": false,
       "category": null,
       "compatiblePackages": [
@@ -140,7 +174,7 @@
     },
     {
       "name": "Hide adult story chats in Recents",
-      "description": "Adds \"성인 스토리 최근 앱 화면 가리기\" to 채팅방 설정 → 전체 설정. When it is on, the app shows blank in the Recents list while an adult story chat is open, and screenshots still work.",
+      "description": "Adds \"성인 스토리 최근 앱 화면 가리기\" to blank adult story chats in Recents; screenshots still work.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -174,8 +208,8 @@
     },
     {
       "name": "Hyperthymesia",
-      "description": "Adds a memory plugin that a story chat can choose in place of the lore injector, from the chat's settings, or that every story chat uses when Lore injector is not applied. A chat can opt in, keep rules, preview and send them as reminders, and let a model of an AI connection learn from its completed turns in the background; each of these is off until the chat turns it on.",
-      "default": false,
+      "description": "Adds a memory plugin with rules, reminders, and background AI learning. Opt-in per chat.",
+      "default": true,
       "category": null,
       "compatiblePackages": [
         {
@@ -208,17 +242,17 @@
         {
           "key": "encoderPacksUrl",
           "title": "Encoder packs URL",
-          "description": "HTTPS URL of the directory the plugin downloads its on-device encoder models from, as <URL>/<pack>/<file>, when the player asks for one in the chat's settings. Leave empty to offer no download.",
+          "description": "Base HTTPS URL for downloading on-device encoder models. Leave empty to disable downloads.",
           "required": false,
           "type": "kotlin.String",
-          "default": null,
+          "default": "https://assets.hyperthymesia.cc/models",
           "values": null
         }
       ]
     },
     {
       "name": "Inject JavaScript",
-      "description": "Runs a bundle of your own, such as a Palace plugin that is not part of these patches, in Crack's React Native runtime before Crack's bundle: the bundle downloaded from the bundle URL, or else the embedded bundle file. Scripts are written against the Palace runtime, globalThis.palace, which finds and hooks Crack's modules and calls Java. Not needed for this file's own features.",
+      "description": "Runs a custom JS or Hermes bundle from a URL or file before Crack's bundle.",
       "default": false,
       "category": null,
       "compatiblePackages": [
@@ -252,7 +286,7 @@
         {
           "key": "bundleUrl",
           "title": "Bundle URL",
-          "description": "URL of a JavaScript or Hermes bytecode bundle to download at every launch and run before Crack's bundle, instead of the embedded bundle file when the download succeeds.",
+          "description": "Bundle URL to fetch and run on launch, overriding the embedded file.",
           "required": false,
           "type": "kotlin.String",
           "default": null,
@@ -261,7 +295,7 @@
         {
           "key": "bundleFile",
           "title": "Embedded bundle file",
-          "description": "Path, on the device or computer doing the patching, of a JavaScript or Hermes bytecode file to embed in the app. It runs when no downloaded bundle exists. Set this, the bundle URL, or both.",
+          "description": "Local JS or Hermes bundle file to embed as a fallback.",
           "required": false,
           "type": "kotlin.String",
           "default": null,
@@ -271,7 +305,7 @@
     },
     {
       "name": "Install plugins from URLs",
-      "description": "Adds \"플러그인 관리\" to the app's settings, where you install a Palace plugin by the URL of its manifest. A plugin runs as soon as you approve it and at every launch, updates itself from that URL without asking, and can do everything the app can, so install only plugins whose author you trust. Changes nothing until you install one.",
+      "description": "Adds \"플러그인 관리\" to Settings to install auto-updating plugins from URLs. Only install trusted ones.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -305,7 +339,7 @@
     },
     {
       "name": "Lore injector",
-      "description": "Adds a lorebook that is injected into chat messages, extracted from chats with your own Gemini, DeepSeek, OpenAI-compatible, or Firebase AI Logic key, and synced with the 에리의 크랙 로어 인젝터 userscript's cloud saves. Open it from the app's settings or a chat's settings.",
+      "description": "Adds an AI-extracted lorebook injected into chat messages, synced with 에리의 크랙 로어 인젝터.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -339,7 +373,7 @@
     },
     {
       "name": "My works tab instead of Kuji",
-      "description": "Removes the 쿠지 tab from the bottom bar and adds a 내 작품 tab in its place.",
+      "description": "Replaces the 쿠지 bottom tab with 내 작품.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -454,7 +488,7 @@
     },
     {
       "name": "No seasonal app icons",
-      "description": "Keeps Crack's usual launcher icon instead of seasonal icons such as Christmas and Halloween, and puts the usual icon back on a phone that already shows a seasonal one.",
+      "description": "Keeps the default launcher icon and restores it if a seasonal one is active.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -488,7 +522,7 @@
     },
     {
       "name": "Number chat turns",
-      "description": "Shows the turn number above each of the story's replies in story chats.",
+      "description": "Shows the turn number at the bottom of each reply in story chats.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -522,7 +556,7 @@
     },
     {
       "name": "Pin last-known-good bundle",
-      "description": "Keeps Crack on the last-known-good hot update bundle of its version, the newest JavaScript the patches were checked against. Whenever Crack runs any other bundle, it downloads that bundle from Wrtn's server and restarts into it.",
+      "description": "Pins Crack to the latest verified hot update bundle for its version.",
       "default": true,
       "category": "Hot updates",
       "compatiblePackages": [
@@ -556,7 +590,7 @@
         {
           "key": "lastKnownGood",
           "title": "Last-known-good bundle",
-          "description": "Path of an lkg.json or of its directory, such as crack/hot-updates in the patches repository. It must be for the APK's version. Leave empty to use the one this patches file carries when it is for the APK's version; otherwise Crack runs the bundle in the APK.",
+          "description": "Path to lkg.json or its directory. Leave empty to use the bundled record or fall back to the APK.",
           "required": false,
           "type": "kotlin.String",
           "default": null,
@@ -566,7 +600,7 @@
     },
     {
       "name": "Redirect Cracker shop to web",
-      "description": "Disables the in-app Cracker shop and purchase sheet, and opens the web shop in the browser instead.",
+      "description": "Replaces the in-app Cracker shop with the web shop in the browser.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -610,7 +644,7 @@
     },
     {
       "name": "Show developer tools",
-      "description": "Adds Crack's internal \"개발자 도구\" row to Settings, with Storybook and its example screens.",
+      "description": "Adds the internal \"개발자 도구\" menu and Storybook to Settings.",
       "default": false,
       "category": null,
       "compatiblePackages": [
@@ -644,7 +678,7 @@
     },
     {
       "name": "Spoof package name",
-      "description": "Reports Crack's own package name, com.wrtn.character, to servers even when the app is installed under another package name, such as a build with Clone app.",
+      "description": "Reports com.wrtn.character to servers even when installed under another package name.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -678,7 +712,7 @@
     },
     {
       "name": "User note AI",
-      "description": "Adds a section under the user note that compresses and reviews the note with your own Gemini, DeepSeek, OpenAI-compatible, or Firebase AI Logic key, ported from the userscript Crack 유저노트 AI 정리·압축기.",
+      "description": "Adds AI compression and review under the user note using your own API key.",
       "default": true,
       "category": null,
       "compatiblePackages": [

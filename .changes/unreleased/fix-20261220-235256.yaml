@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Make Hyperthymesia wait for a 5 second pause before learning from message edits and deletions so repeated edits no longer send the same turns again'
-time: 2026-12-20T23:52:56.590382675Z

@@ -1,3 +1,0 @@
-kind: improvement
-body: '**Crack:** Stop Hyperthymesia from using a stand-in for a removed connection, so learning, checks and cloud packs send nothing until the player chooses again'
-time: 2026-12-20T23:52:41.409090672Z
