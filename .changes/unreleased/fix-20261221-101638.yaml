@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Keep manual 지금 배우기 running after leaving the app by holding the background service before reading chat history'
+time: 2026-12-21T10:16:38.40057875Z
