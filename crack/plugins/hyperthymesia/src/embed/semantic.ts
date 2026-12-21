@@ -7,7 +7,8 @@
 // are ever encoded, so nothing the view left out can be found this way. The runtime holds one pack
 // at a time: the one the room being encoded for chose.
 // While a room's entries are encoded, how far they are is in the state for the composer and the
-// pages to show. A pack that fails to encode waits for the room's next view, choice, or a retry,
+// pages to show, and in an Android notification that keeps the app running until nothing is left
+// to encode. A pack that fails to encode waits for the room's next view, choice, or a retry,
 // and its error clears once it encodes again.
 //
 // A draft is encoded on the device too, after it has rested, and compared in memory. Nothing here
@@ -21,7 +22,9 @@ import type { Entry } from '../store/view.ts';
 import type { CloudEncoder, Side } from './cloud.ts';
 import { type Pack, PACKS, passage, spaceOf } from './packs.ts';
 import { digest, dot, pack as packVector, unit, unpack } from './vector.ts';
+import type { BackgroundHold } from '../../../lib/background.ts';
 import type { Orm } from '../../../lib/database.ts';
+import type { ChatNotice } from '../platform/crack.ts';
 import { errorMessage } from '../../../lib/util.ts';
 
 /** The device's encoder runtime. Every call rejects when it fails. */
@@ -139,6 +142,11 @@ export interface SemanticDeps {
   warn(message: string): void;
   /** Tells the player why a pack could not download or encode. */
   alert(message: string): void;
+  /**
+   * Shows the room being encoded in a notification, which keeps the app running until nothing is
+   * left to encode. Without it no notification shows.
+   */
+  notice?: ChatNotice;
 }
 
 const NEAREST = 8;
@@ -149,6 +157,8 @@ export const CLOUD_REST_MS = 800;
 const CLOUD_BATCH = 32;
 /** The `setting` that holds the AI connection a cloud pack is sent on, after the pack's ID. */
 const CONNECTION = 'embed.credential.';
+/** The title of the notification Android shows while a room's entries are encoded. */
+const NOTICE_TITLE = '의미 검색 준비 중';
 
 export function createSemantic(deps: SemanticDeps): Semantic {
   const { orm, host } = deps;
@@ -196,11 +206,39 @@ export function createSemantic(deps: SemanticDeps): Semantic {
   const packOf = (chatId: string) =>
     state.packs.find((each) => each.installed && each.pack.id === state.chosen.get(chatId))?.pack;
   const progress = (chatId: string, next: IndexProgress | null) => {
+    if (next) notify(chatId, next);
     const indexing = new Map(state.indexing);
     if (next) indexing.set(chatId, next);
     else if (!indexing.delete(chatId)) return;
     publish({ indexing });
   };
+
+  /** Holds the app running while `work` encodes, and what its notification shows. */
+  let hold: BackgroundHold | null = null;
+  let shown: { chatId: string; done: number; total: number } | null = null;
+  const names = new Map<string, string>();
+
+  /** Shows the room being encoded: its name and how many of its entries have vectors, as text and a bar. A tap opens its chat. */
+  function notify(chatId: string, { done, total }: { done: number; total: number }): void {
+    const { notice } = deps;
+    if (!notice) return;
+    hold ??= notice.keepRunning(NOTICE_TITLE);
+    if (shown?.chatId !== chatId) {
+      const current = hold;
+      void notice.link(chatId).then((url) => {
+        if (url && hold === current && shown?.chatId === chatId) current.link(url);
+      });
+    }
+    shown = { chatId, done, total };
+    if (!names.has(chatId)) {
+      names.set(chatId, '');
+      void notice.title(chatId).then((name) => {
+        names.set(chatId, name);
+        if (hold && shown?.chatId === chatId) notify(chatId, shown);
+      });
+    }
+    hold.progress(`${names.get(chatId) || '채팅'} · ${done}/${total}`, done, total);
+  }
   const spaceVectors = (space: string) =>
     vectors.get(space) || vectors.set(space, new Map()).get(space)!;
 
@@ -432,6 +470,8 @@ export function createSemantic(deps: SemanticDeps): Semantic {
       }
     } finally {
       working = false;
+      hold?.release();
+      hold = shown = null;
     }
   }
 

@@ -20,9 +20,6 @@
 // build writes, for the about plugin. PALACE_LICENSE names Palace's own license file, when it is
 // not ../morphe-patches/LICENSE.
 //
-// Building every plugin prints the size of each script, and writes that table as Markdown to the
-// file PALACE_SIZE_REPORT names, when it is set (CI shows it on the build).
-//
 // A plugin with text modules also builds to <id>.texts.json.gz, its big texts (see textsModules).
 //
 // Two steps, each needed by what Crack's Hermes does (see README.md, "Hermes"):
@@ -52,7 +49,7 @@ import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { deflateRawSync, gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
 import { parseSync, transformSync } from '@swc/core';
 import { build } from 'rolldown';
 import { rolldown as tempura } from 'tempura/plugins';
@@ -145,28 +142,50 @@ function packageDir(id) {
 }
 
 /**
+ * The notices of the Master Icons drawings among the bundled modules `ids` of the package in `dir`.
+ * A drawing adapted from another icon set keeps that set's license, which the package puts in a
+ * comment at the top of the drawing's SVG files; one of Master's own has none. A notice covers a
+ * drawing at every size and corner, so each is listed once, after the names of its drawings.
+ */
+function masterIconNotices(dir, ids) {
+  const names = new Set(
+    ids
+      .map((id) => /\/dist\/data\/(?:.+\/)?([^/]+)\.js$/.exec(id.split(sep).join('/'))?.[1])
+      .filter(Boolean),
+  );
+  const drawings = new Map();
+  for (const name of [...names].sort()) {
+    const svg = readFileSync(join(dir, 'icons/24/sharp', `${name}.svg`), 'utf8');
+    const notice = /^<!--\n([\s\S]*?)\n-->/.exec(svg)?.[1].trim();
+    if (notice) drawings.set(notice, [...(drawings.get(notice) ?? []), name]);
+  }
+  return [...drawings].map(([notice, of]) => `Artwork of ${of.join(', ')}:\n\n${notice}`);
+}
+
+/**
  * The npm packages whose code Rolldown rendered into `output`, its chunks, by name and version: a
  * package the plugins import, or one those pull in, such as p-retry's is-network-error, ships once it
  * leaves code in some chunk, and one whose modules tree shaking emptied ships nothing.
  */
 function bundledPackages(output) {
-  const dirs = new Set();
+  const dirs = new Map();
   for (const chunk of output) {
     for (const [id, module] of Object.entries(chunk.modules)) {
       const dir = module.renderedLength > 0 && packageDir(id);
-      if (dir) dirs.add(dir);
+      if (dir) dirs.set(dir, [...(dirs.get(dir) ?? []), id]);
     }
   }
   return [...dirs]
-    .map((dir) => {
+    .map(([dir, ids]) => {
       const meta = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
       const url = typeof meta.repository === 'string' ? meta.repository : meta.repository?.url;
+      const artwork = meta.name === '@master/icons' ? masterIconNotices(dir, ids) : [];
       return {
         name: meta.name,
         version: meta.version,
         license: meta.license,
         url: url ? url.replace(/^git\+/, '').replace(/\.git$/, '') : '',
-        text: licenseText(dir, meta.name),
+        text: [licenseText(dir, meta.name), ...artwork].join('\n\n'),
       };
     })
     .sort(
@@ -185,7 +204,7 @@ function bundledPackages(output) {
  * or with its license's SPDX identifier (whose text is licenses/<name> or licenses/<identifier>). A
  * build without it, such as `node build.mjs` on its own, leaves them out.
  */
-function notices(output) {
+export function notices(output) {
   const packages = bundledPackages(output);
   const palace = {
     name: 'Palace',
@@ -600,46 +619,6 @@ export function writePlugins({ plugins, chunks, texts }, outDir, sources) {
 }
 
 /**
- * A Markdown table of what `writePlugins` wrote to `outDir`, largest first: each plugin with its
- * texts, and each chunk, by size and by size deflated, as the APK stores it, and their total.
- */
-function sizeReport({ plugins, chunks }, outDir) {
-  const read = (file) => (existsSync(file) ? readFileSync(file) : Buffer.alloc(0));
-  const rows = [
-    ...Object.keys(plugins).map((id) => [
-      id,
-      [join(outDir, `${id}.hbc`), textsFile(join(outDir, `${id}.hbc`))],
-    ]),
-    ...Object.keys(chunks).map((name) => [
-      `chunks/${basename(name, '.js')}`,
-      [join(outDir, 'chunks', `${basename(name, '.js')}.hbc`)],
-    ]),
-  ].map(([name, files]) => {
-    const data = files.map(read);
-    return {
-      name,
-      bytes: data.reduce((sum, d) => sum + d.length, 0),
-      deflated: data.reduce(
-        (sum, d) => sum + (d.length && deflateRawSync(d, { level: 9 }).length),
-        0,
-      ),
-    };
-  });
-  rows.sort((a, b) => b.bytes - a.bytes);
-  rows.push({
-    name: '**Total**',
-    bytes: rows.reduce((sum, row) => sum + row.bytes, 0),
-    deflated: rows.reduce((sum, row) => sum + row.deflated, 0),
-  });
-  const kib = (bytes) => `${(bytes / 1024).toFixed(1)} KiB`;
-  return [
-    '| Script | Size | Deflated |',
-    '| --- | ---: | ---: |',
-    ...rows.map((row) => `| ${row.name} | ${kib(row.bytes)} | ${kib(row.deflated)} |`),
-  ].join('\n');
-}
-
-/**
  * Compiles the scripts of the Palace runtime in `dir`, joined in name order, into one bytecode file,
  * `outFile`, as plugins are, so Crack's Hermes scopes their `let` and `const` right too. Each script
  * keeps its names in a function of its own, so joined they run as they would one after another.
@@ -693,10 +672,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     // Every plugin, split. A plugin that is named is built alone instead, as one file.
     const built = await buildPlugins();
     writePlugins(built, outDir, outIndex < 0);
-    const report = sizeReport(built, outDir);
-    console.log(`built ${pluginIds().length} plugins in ${outDir}\n\n${report}`);
-    if (process.env.PALACE_SIZE_REPORT)
-      writeFileSync(process.env.PALACE_SIZE_REPORT, `### Palace plugin sizes\n\n${report}\n`);
+    console.log(`built ${pluginIds().length} plugins in ${outDir}`);
   }
   const targets = named.map((id) => [id, pluginEntry(id)]);
   if (args.includes('--probe')) targets.push(['hermes-probe', PROBE_ENTRY]);

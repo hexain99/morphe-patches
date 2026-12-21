@@ -1,5 +1,5 @@
-# The versions of the libraries the Inject extension builds against, and of XZ for Java, which packs
-# the extensions' native libraries into the patches file. A patches project that builds the
+# The versions of the libraries the Inject extension builds against, and of XZ for Java and Commons
+# Compress, which pack the extensions' native libraries and the plugins' bytecode into the patches file. A patches project that builds the
 # extension imports this file as the catalog `palaceLibs` in its settings.gradle.kts.
 
 [versions]
@@ -11,9 +11,11 @@ fbjni = "0.7.0"
 # The Gradle plugin compresses the extensions' native libraries with it, and adds it to the patches
 # file to unpack them, so both take this version.
 xz = "1.13"
+commons-compress = "1.28.0"
 
 [libraries]
 xz = { module = "org.tukaani:xz", version.ref = "xz" }
+commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commons-compress" }
 androidx-sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled-android", version.ref = "androidx-sqlite" }
 react-android = { module = "com.facebook.react:react-android", version.ref = "react-native" }
 fbjni = { module = "com.facebook.fbjni:fbjni", version.ref = "fbjni" }

@@ -1,7 +1,7 @@
 // The plugin's settings: a row "AI 연결 설정" among the rows of Crack's own settings list, which
 // opens a screen that lists the credentials, where the user adds, names, edits, and
-// removes them, and sees under each which features of the running plugins use it and what the
-// session's answers took (summary-ui.tsx), and which links to the battery optimization screen. It is
+// removes them, and opens from each a screen of the features of the running plugins that use it,
+// and sees what the session's answers took (summary-ui.tsx), and which links to the battery optimization screen. It is
 // the only place they are edited; a plugin that calls
 // a model only stores which credential it uses. A Crack whose components cannot be found gets no row, and its settings list
 // stays as it is.
@@ -36,7 +36,12 @@ import { type CredentialField, credentialFields, withField } from './fields.ts';
 import { type CustomModel, customModelLabel, providerModelIds } from './models.ts';
 import type { OpenRouterAuthorization } from './openrouter.ts';
 import { COVERAGE, removalWarning, USAGE_TITLE } from './summary.ts';
-import { ConnectionFeatures, UnconnectedFeatures, UsageContent } from './summary-ui.tsx';
+import {
+  ConnectionFeatures,
+  ConnectionFeaturesRow,
+  UnconnectedFeatures,
+  UsageContent,
+} from './summary-ui.tsx';
 import { errorMessage } from '../../lib/util.ts';
 
 function FieldRow(props: { ai: AiStore; credential: Credential; field: CredentialField }) {
@@ -458,6 +463,7 @@ function CredentialSection(props: {
   credential: Credential;
   uses: readonly FeatureUse[];
   confirm: (message: string) => Promise<boolean>;
+  openFeatures: () => void;
 }) {
   const { ai, credential } = props;
   const { Button } = crack();
@@ -486,7 +492,7 @@ function CredentialSection(props: {
         <FieldRow key={field.key} ai={ai} credential={credential} field={field} />
       ))}
       {missing ? <Note text={missing} tone="error" /> : null}
-      <ConnectionFeatures uses={props.uses} />
+      <ConnectionFeaturesRow uses={props.uses} onPress={props.openFeatures} />
       {credential.provider === 'codex' ? (
         <CodexLogin ai={ai} credential={credential}>
           {removeButton}
@@ -507,6 +513,7 @@ function CredentialSection(props: {
 }
 
 const MODELS_TITLE = '사용자 정의 모델';
+const EXPORT_TITLE = '연결 내보내기·가져오기';
 
 const MODEL_PLACEHOLDERS: Record<Provider, string> = {
   gemini: '예: gemini-4-neon',
@@ -643,11 +650,117 @@ function UsageScreen(props: { ai: AiStore; navigation: Navigation }) {
   );
 }
 
+/** When a file was exported, in the device's time zone, such as "2026년 12월 21일 17:35". */
+function exportedWhen(at: number): string {
+  const date = new Date(at);
+  return `${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일 ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+/**
+ * Saves every connection, with its keys and sign-in tokens, to a file in the Download folder,
+ * encrypted to a password the user types, as an age file that `age -d` opens, and brings the
+ * connections of such a file back, after asking.
+ */
+function ExportScreen(props: { ai: AiStore; navigation: Navigation }) {
+  const { ai } = props;
+  const { Button, showDialog } = crack();
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ text: string; ok: boolean } | null>(null);
+
+  function run(working: string, failed: string, work: () => Promise<string | null>) {
+    setBusy(true);
+    setResult({ text: working, ok: true });
+    work()
+      .then(
+        (text) => setResult(text ? { text, ok: true } : null),
+        (error: unknown) => setResult({ text: `${failed}: ${errorMessage(error)}`, ok: false }),
+      )
+      .finally(() => setBusy(false));
+  }
+
+  const exportFile = () =>
+    run('암호화하는 중… (몇 초 걸릴 수 있음)', '내보내기 실패', async () => {
+      const { where, count } = await ai.exportCredentials(password);
+      return `연결 ${count}개를 암호화해 저장함: ${where}`;
+    });
+
+  const importFile = () =>
+    run('암호를 푸는 중… (몇 초 걸릴 수 있음)', '가져오기 실패', async () => {
+      const file = await ai.openExport(password);
+      if (!file) return null;
+      if (!file.credentials.length) return '파일에 연결이 없음.';
+      const when = file.exportedAt ? ` (${exportedWhen(file.exportedAt)})` : '';
+      const pressed = await showDialog({
+        title: EXPORT_TITLE,
+        description: `${file.name}${when}의 연결 ${file.credentials.length}개를 가져옴. 이 기기에 같은 연결이 있으면 파일의 내용으로 바뀜.`,
+        primaryLabel: '가져오기',
+        secondaryLabel: '취소',
+      });
+      if (pressed !== 'primary') return null;
+      const { added, replaced } = ai.importCredentials(file.credentials);
+      return `연결 ${added + replaced}개를 가져옴: 새 연결 ${added}개, 바뀐 연결 ${replaced}개.`;
+    });
+
+  return (
+    <ScreenPage title={EXPORT_TITLE} navigation={props.navigation}>
+      <Section>
+        <Note text="모든 연결을 API 키와 로그인 토큰까지 비밀번호로 암호화해 다운로드 폴더에 파일로 저장하고, 그 파일에서 연결을 가져옴. 파일은 age(age -d)로도 열 수 있음. 비밀번호를 잊으면 열 수 없음." />
+        <TextRow label="비밀번호" value={password} secret disabled={busy} onChange={setPassword} />
+        <Button
+          label="파일로 내보내기"
+          variant="outline"
+          size="default"
+          fullWidth
+          disabled={busy || !password}
+          onPress={exportFile}
+        />
+        <Button
+          label="파일에서 가져오기"
+          variant="outline"
+          size="default"
+          fullWidth
+          disabled={busy || !password}
+          onPress={importFile}
+        />
+        {result ? <Note text={result.text} tone={result.ok ? 'ok' : 'error'} /> : null}
+      </Section>
+    </ScreenPage>
+  );
+}
+
+const FEATURES_TITLE = '이 연결을 쓰는 기능';
+
+/** The features the connection with the ID answers, as their plugins describe them each time the screen comes back on top. */
+function ConnectionFeaturesScreen(props: { ai: AiStore; navigation: Navigation; id: string }) {
+  const { ai, id } = props;
+  const [, setTick] = useState(0);
+  useEffect(() => ai.onChange(() => setTick((tick) => tick + 1)), []);
+  useVisits(props.navigation);
+  const credential = ai.credentials().find((each) => each.id === id);
+  const uses = featureUses(ai.connections(), ai.features()).filter(
+    (use) => use.resolution.connection?.id === id,
+  );
+  return (
+    <ScreenPage title={FEATURES_TITLE} navigation={props.navigation}>
+      {credential ? (
+        <ConnectionFeatures name={credentialLabel(credential)} uses={uses} />
+      ) : (
+        <Section>
+          <Note text="삭제된 연결." />
+        </Section>
+      )}
+    </ScreenPage>
+  );
+}
+
 function CredentialsScreen(props: {
   ai: AiStore;
   navigation: Navigation;
   openModels: () => void;
+  openExport: () => void;
   openUsage: () => void;
+  openFeatures: (id: string) => void;
 }) {
   const { ai } = props;
   const { Button, showDialog } = crack();
@@ -706,6 +819,7 @@ function CredentialsScreen(props: {
           credential={credential}
           uses={uses.filter((use) => use.resolution.connection?.id === credential.id)}
           confirm={confirm}
+          openFeatures={() => props.openFeatures(credential.id)}
         />
       ))}
       <UnconnectedFeatures uses={uses.filter((use) => !use.resolution.connection)} />
@@ -733,6 +847,15 @@ function CredentialsScreen(props: {
           onPress={props.openModels}
         />
       </Section>
+      {ai.canExport ? (
+        <Section title="내보내기·가져오기">
+          <LinkRow
+            label={EXPORT_TITLE}
+            desc="모든 연결을 API 키와 로그인 토큰까지 비밀번호로 암호화해 파일로 저장하고, 그 파일에서 다시 가져옴."
+            onPress={props.openExport}
+          />
+        </Section>
+      ) : null}
       <Section title="백그라운드 실행">
         <LinkRow
           label={BATTERY_TITLE}
@@ -764,20 +887,30 @@ export function installSettingsUi(ai: AiStore): { open: () => void; remove: () =
   const modelsScreen = defineScreen('ai/models', (props) => (
     <CustomModelsScreen ai={ai} navigation={props.navigation} />
   ));
+  const exportScreen = defineScreen('ai/export', (props) => (
+    <ExportScreen ai={ai} navigation={props.navigation} />
+  ));
   const usageScreen = defineScreen('ai/usage', (props) => (
     <UsageScreen ai={ai} navigation={props.navigation} />
+  ));
+  const featuresScreen = defineScreen<{ id: string }>('ai/features', (props) => (
+    <ConnectionFeaturesScreen ai={ai} navigation={props.navigation} id={props.route.params.id} />
   ));
   const screen = defineScreen('ai/credentials', (props) => (
     <CredentialsScreen
       ai={ai}
       navigation={props.navigation}
       openModels={() => modelsScreen.open()}
+      openExport={() => exportScreen.open()}
       openUsage={() => usageScreen.open()}
+      openFeatures={(id) => featuresScreen.open({ id })}
     />
   ));
   const unregisterModels = modelsScreen.register();
+  const unregisterExport = exportScreen.register();
   const unregisterBattery = batteryScreen.register();
   const unregisterUsage = usageScreen.register();
+  const unregisterFeatures = featuresScreen.register();
   const unregister = screen.register();
   const unwrap = registerSettingRow(SETTINGS_TITLE, () => screen.open());
   return {
@@ -786,8 +919,10 @@ export function installSettingsUi(ai: AiStore): { open: () => void; remove: () =
       unwrap();
       unregister();
       unregisterModels();
+      unregisterExport();
       unregisterBattery();
       unregisterUsage();
+      unregisterFeatures();
     },
   };
 }

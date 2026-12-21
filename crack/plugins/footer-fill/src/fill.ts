@@ -27,6 +27,8 @@ function settingsSchema() {
       chats: v.fallback(v.array(v.string()), []),
       /** The connection whose decision model judges, or '' for the first that has one. */
       decisionCredential: id,
+      /** The decision model, or '' for the connection's default. */
+      decisionModel: id,
       /** The probability, in percent, at or above which a footer counts as cut off. */
       threshold: v.fallback(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(99)), 50),
       provider: v.fallback(v.custom<Provider>(isProvider), 'gemini'),
@@ -55,15 +57,30 @@ export const writerChoice = (settings: Settings): AiChoice =>
     ? { kind: 'explicit', id: settings.credential, provider: settings.provider }
     : { kind: 'automatic', provider: settings.provider };
 
+/** The decision model the settings name, when the Decisions API of the provider offers it. */
+export function decisionModelOn(settings: Settings, provider: Provider): string | undefined {
+  const helpers = aiHelpers();
+  const decisions = helpers.decisionProviderOf(provider);
+  return decisions &&
+    helpers
+      .decisionModels(decisions)
+      .some(([, options]) => options.some(([, id]) => id === settings.decisionModel))
+    ? settings.decisionModel
+    : undefined;
+}
+
 export const PLUGIN = { id: 'footer-fill', name: '잘린 하단 채우기' };
 const JUDGE: AiFeatureRef = { plugin: PLUGIN.id, feature: 'judge' };
 const WRITER: AiFeatureRef = { plugin: PLUGIN.id, feature: 'write' };
 
-/** What the settings have the plugin ask of which connection, for the ai plugin's list of the features that use each. */
-export function featuresOf(settings: Settings): AiFeature[] {
+/**
+ * What the settings have the plugin ask of which connection, for the ai plugin's list of the
+ * features that use each. `open` opens the plugin's screen in the app's settings.
+ */
+export function featuresOf(settings: Settings, open?: () => void): AiFeature[] {
   const shared = {
     chats: { enabled: settings.chats.length },
-    settings: { place: '채팅 설정 > 하단 채우기 설정' },
+    settings: { place: `앱 설정 > ${PLUGIN.name}`, open },
   };
   return [
     {
@@ -72,6 +89,7 @@ export function featuresOf(settings: Settings): AiFeature[] {
       label: '하단이 잘렸는지 판단',
       operation: 'decide',
       choice: judgeChoice(settings),
+      model: settings.decisionModel,
       sends: ['앞선 응답 3개의 끝부분', '새 응답의 끝부분'],
     },
     {
@@ -123,7 +141,7 @@ export function continuationOf(reply: string, answer: string): string {
 
 export type Tone = 'ok' | 'error' | 'plain';
 
-/** What happened to the last reply of a chat the plugin looked at. */
+/** What happened to the last reply the plugin looked at. */
 export interface Outcome {
   at: number;
   text: string;
@@ -146,8 +164,9 @@ export interface FillerDeps {
 export interface Filler {
   /** The story finished a reply in the chat. Looks at it when the chat turned the plugin on. */
   onReply(chatId: string, kind: ChatKind, reply: RawChatMessage): void;
-  last(chatId: string): Outcome | null;
-  /** Calls back when a chat's last outcome changes. Returns the undo. */
+  /** What happened to the last reply it looked at, in any chat. */
+  last(): Outcome | null;
+  /** Calls back when the last outcome changes. Returns the undo. */
   onChange(listener: () => void): () => void;
 }
 
@@ -160,7 +179,7 @@ export function createFiller(deps: FillerDeps): Filler {
   const wait = deps.wait || sleep;
   const seen = new Set<string>();
   const listeners = new Set<() => void>();
-  const last = new Map<string, Outcome>();
+  let last: Outcome | null = null;
   let queue: Promise<void> = Promise.resolve();
 
   /** The probability, in percent, that the footer is cut off, or null when the decision model cannot say. */
@@ -177,7 +196,11 @@ export function createFiller(deps: FillerDeps): Filler {
         new_reply_ending: tail(reply, NEW_TAIL),
       },
       { footer_cut_off: FOOTER_QUESTION },
-      { credential: judge.connection.id, feature: JUDGE },
+      {
+        credential: judge.connection.id,
+        model: decisionModelOn(settings, judge.connection.provider),
+        feature: JUDGE,
+      },
     );
     if (!answer.ok) {
       warn(`The decision model failed, so the writing model decides: ${answer.error.message}`);
@@ -246,7 +269,7 @@ export function createFiller(deps: FillerDeps): Filler {
         return;
       seen.add(reply.id);
       const report = (text: string, tone: Tone = 'plain') => {
-        last.set(chatId, { at: now(), text, tone });
+        last = { at: now(), text, tone };
         listeners.forEach((listener) => listener());
       };
       queue = queue.then(() =>
@@ -256,7 +279,7 @@ export function createFiller(deps: FillerDeps): Filler {
         }),
       );
     },
-    last: (chatId) => last.get(chatId) ?? null,
+    last: () => last,
     onChange(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

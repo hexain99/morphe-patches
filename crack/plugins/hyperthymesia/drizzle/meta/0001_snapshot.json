@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "ff7c1e2b-b137-4270-bfce-7a7d6c3e289c",
-  "prevId": "eddb84de-e420-412e-9122-172d259fa9dc",
+  "id": "c474da1a-98e9-473c-b9b3-20f1fdc01d38",
+  "prevId": "24670158-26e3-462b-aea6-5b5cf994e99c",
   "tables": {
     "checkpoint": {
       "name": "checkpoint",
@@ -464,6 +464,14 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
+        },
+        "turns": {
+          "name": "turns",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 4
         }
       },
       "indexes": {},
@@ -612,6 +620,23 @@
     },
     "reply_check": {
       "name": "reply_check",
+      "columns": {
+        "chat_id": {
+          "name": "chat_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "reply_recall": {
+      "name": "reply_recall",
       "columns": {
         "chat_id": {
           "name": "chat_id",
@@ -968,6 +993,45 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "shared_vector": {
+      "name": "shared_vector",
+      "columns": {
+        "space": {
+          "name": "space",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "digest": {
+          "name": "digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "data": {
+          "name": "data",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "shared_vector_space_digest_pk": {
+          "columns": [
+            "space",
+            "digest"
+          ],
+          "name": "shared_vector_space_digest_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "span": {
       "name": "span",
       "columns": {
@@ -1065,8 +1129,8 @@
         }
       }
     },
-    "vector_cache": {
-      "name": "vector_cache",
+    "vector_ref": {
+      "name": "vector_ref",
       "columns": {
         "space": {
           "name": "space",
@@ -1082,19 +1146,28 @@
           "notNull": true,
           "autoincrement": false
         },
-        "data": {
-          "name": "data",
+        "digest": {
+          "name": "digest",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "vector_ref_vector": {
+          "name": "vector_ref_vector",
+          "columns": [
+            "space",
+            "digest"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {
-        "vector_cache_rev_revision_id_fk": {
-          "name": "vector_cache_rev_revision_id_fk",
-          "tableFrom": "vector_cache",
+        "vector_ref_rev_revision_id_fk": {
+          "name": "vector_ref_rev_revision_id_fk",
+          "tableFrom": "vector_ref",
           "tableTo": "revision",
           "columnsFrom": [
             "rev"
@@ -1104,15 +1177,30 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "vector_ref_space_digest_shared_vector_space_digest_fk": {
+          "name": "vector_ref_space_digest_shared_vector_space_digest_fk",
+          "tableFrom": "vector_ref",
+          "tableTo": "shared_vector",
+          "columnsFrom": [
+            "space",
+            "digest"
+          ],
+          "columnsTo": [
+            "space",
+            "digest"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
-        "vector_cache_space_rev_pk": {
+        "vector_ref_space_rev_pk": {
           "columns": [
             "space",
             "rev"
           ],
-          "name": "vector_cache_space_rev_pk"
+          "name": "vector_ref_space_rev_pk"
         }
       },
       "uniqueConstraints": {},

@@ -1,24 +1,38 @@
-// The plugin's screen, opened for one chat from a row in that chat's settings screen: the chat's
-// switch and what happened to its last reply, and, shared by every chat, the connection whose
-// decision model judges and its threshold, and the writing model's connection and model. A Crack
-// whose components cannot be found gets no row.
-import { type Ai, SETTINGS_PLACE } from '../../ai/src/api.ts';
+// A chat's settings screen gets the chat's switch, and Crack's settings get a row, under the AI
+// connections', that opens the plugin's screen: what happened to the last reply it looked at, and,
+// shared by every chat, the decision model's connection and model and its threshold, and the
+// writing model's connection and model. A story chat's switch goes under "스토리 고급 설정"; a
+// character chat's screen has no such section, so its switch gets its own section above
+// "채팅방 설정". A Crack whose components cannot be found gets neither row.
+import { type Ai, SETTINGS_PLACE, SETTINGS_TITLE } from '../../ai/src/api.ts';
 import {
-  CHAT_SETTINGS_FIRST_TITLE,
-  type ChatSettingItemProps,
-  type ChatSettingTitleProps,
-  useChatOfSettingsScreen,
-  useCrackComponent,
+  registerChatSettingRow,
+  type ScreenChat,
+  STORY_ADVANCED_SETTINGS_TITLE,
 } from '../../lib/chat-screen.ts';
-import { crack, findDesignSystem } from '../../lib/crack.ts';
+import { crackIcon } from '../../lib/crack.ts';
 import { NumberRow, Note, Section } from '../../lib/kit.tsx';
-import { type Component, Fragment, h, useEffect, useState } from '../../lib/react.ts';
+import { h, useEffect, useState } from '../../lib/react.ts';
 import { defineScreen, type Navigation, ScreenPage } from '../../lib/screen.tsx';
-import { type Filler, judgeChoice, type Settings, writerChoice } from './fill.ts';
+import { registerSettingRow } from '../../lib/setting-list.ts';
+import { type Filler, judgeChoice, PLUGIN, type Settings, writerChoice } from './fill.ts';
 
-export const TITLE = '잘린 하단 채우기';
-const ROW_TITLE = '하단 채우기 설정';
+export const TITLE = PLUGIN.name;
 const SWITCH = '이 채팅에서 잘린 하단 채우기';
+
+/** Crack's ArrowDownSquareStroke icon. */
+const SwitchIcon = crackIcon([
+  '0 0 24 24',
+  [
+    [
+      'M12.8002 6.24023V14.928L15.7145 12.0137L16.8459 13.145L12.0002 17.9907L7.15454 13.145L8.28591 12.0137L11.2002 14.928V6.24023H12.8002Z',
+    ],
+    [
+      'M3.5002 2.19922C2.78223 2.19922 2.2002 2.78125 2.2002 3.49922V20.4992C2.2002 21.2172 2.78223 21.7992 3.5002 21.7992H20.5002C21.2182 21.7992 21.8002 21.2172 21.8002 20.4992V3.49922C21.8002 2.78125 21.2182 2.19922 20.5002 2.19922H3.5002ZM3.8002 20.1992V3.79922H20.2002V20.1992H3.8002Z',
+      true,
+    ],
+  ],
+]);
 const DEFAULT_MODEL = '기본 모델';
 
 export interface SettingsStore {
@@ -30,11 +44,9 @@ function FooterFillScreen(props: {
   ai: Ai;
   filler: Filler;
   settings: SettingsStore;
-  chatId: string;
   navigation: Navigation;
 }) {
-  const { ai, filler, chatId } = props;
-  const { Switch } = crack();
+  const { ai, filler } = props;
   const [, setTick] = useState(0);
   const refresh = () => setTick((tick) => tick + 1);
   useEffect(() => filler.onChange(refresh), []);
@@ -43,48 +55,44 @@ function FooterFillScreen(props: {
     props.settings.set(change);
     refresh();
   };
-  const last = filler.last(chatId);
-  const on = settings.chats.includes(chatId);
+  const last = filler.last();
+  const judge = ai.resolve('decide', judgeChoice(settings)).connection;
+  const judgeDecisions = judge && ai.decisionProviderOf(judge.provider);
+  const judgeDefault = judgeDecisions ? ai.defaultDecisionModel(judgeDecisions) : '';
 
   return (
     <ScreenPage title={TITLE} navigation={props.navigation}>
       <Section>
-        <Note text="응답이 길이 제한에 걸려 끝의 상태창 같은 하단이 잘리면, 판단 모델이 앞선 응답들과 비교해 잘렸는지 보고, 작성 모델이 잘린 뒤를 이어 써서 응답에 붙입니다. 켠 채팅에서만, 응답마다 판단 모델을 한 번 부르고 잘렸을 때만 작성 모델을 부릅니다." />
-        <Switch
-          accessibilityLabel={SWITCH}
-          label={SWITCH}
-          value={on}
-          onValueChange={(next) =>
-            edit({
-              chats: next
-                ? [...settings.chats.filter((id) => id !== chatId), chatId]
-                : settings.chats.filter((id) => id !== chatId),
-            })
-          }
-        />
+        <Note text="응답이 길이 제한에 걸려 끝의 상태창 같은 하단이 잘리면, 판단 모델이 앞선 응답들과 비교해 잘렸는지 보고, 작성 모델이 잘린 뒤를 이어 써서 응답에 붙입니다. 채팅 설정에서 켠 채팅에서만, 응답마다 판단 모델을 한 번 부르고 잘렸을 때만 작성 모델을 부릅니다." />
       </Section>
       <Section title="최근 결과">
         <Note
           text={
             last
               ? `${new Date(last.at).toLocaleTimeString()} · ${last.text}`
-              : '이 채팅에서 아직 살펴본 응답 없음.'
+              : '아직 살펴본 응답 없음.'
           }
           tone={last && last.tone !== 'plain' ? last.tone : undefined}
         />
       </Section>
-      <Section>
-        <Note text="아래 모델 설정은 모든 채팅에 함께 적용됩니다." />
-      </Section>
       <Section title="판단 모델">
-        <ai.AiConnectionRow
+        <ai.AiModelPicker
           operation="decide"
-          choice={judgeChoice(settings)}
-          label="판단할 연결"
-          consequence="그동안은 응답마다 작성 모델이 직접 판단합니다."
-          onChange={(_choice, connection) => {
-            if (connection) edit({ decisionCredential: connection.id });
+          selection={{ connection: judgeChoice(settings), model: settings.decisionModel }}
+          labels={{
+            connection: '판단할 연결',
+            model: '판단할 모델',
+            defaultModel: `연결의 기본 판단 모델${judgeDefault ? ` (${judgeDefault})` : ''}`,
           }}
+          consequence="그동안은 응답마다 작성 모델이 직접 판단합니다."
+          onChange={(selection, connection) =>
+            edit({
+              ...(selection.connection.kind === 'explicit' && connection
+                ? { decisionCredential: connection.id }
+                : {}),
+              decisionModel: selection.model,
+            })
+          }
         />
         <NumberRow
           label="채울 확률 기준 (%)"
@@ -114,42 +122,39 @@ function FooterFillScreen(props: {
   );
 }
 
-/** Adds the screen, and the row that opens it to the settings screens of chats. Returns the undo. */
-export function installSettingsUi(ai: Ai, filler: Filler, settings: SettingsStore): () => void {
-  const screen = defineScreen<{ chatId: string }>('footer-fill/settings', (props) => (
-    <FooterFillScreen
-      ai={ai}
-      filler={filler}
-      settings={settings}
-      chatId={props.route.params.chatId}
-      navigation={props.navigation}
-    />
+/**
+ * Adds the screen, the row that opens it to Crack's settings, and the chat's switch to the settings
+ * screens of chats. Returns what opens the screen, and the undo.
+ */
+export function installSettingsUi(
+  ai: Ai,
+  filler: Filler,
+  settings: SettingsStore,
+): { open: () => void; remove: () => void } {
+  const screen = defineScreen('footer-fill/settings', (props) => (
+    <FooterFillScreen ai={ai} filler={filler} settings={settings} navigation={props.navigation} />
   ));
   const unregister = screen.register();
-  const unwrap = palace.react.wrapComponent<Component<ChatSettingTitleProps>>(
-    'ChatRoomSettingTitle',
-    (Title) => {
-      return function FooterFillChatSettingTitle(props) {
-        const chat = useChatOfSettingsScreen();
-        const Row = useCrackComponent<ChatSettingItemProps>('ChatRoomSettingItemMenu');
-        if (!chat || !Row || !findDesignSystem() || props.title !== CHAT_SETTINGS_FIRST_TITLE)
-          return <Title {...props} />;
-        return (
-          <Fragment>
-            <Title title={TITLE} />
-            <Row
-              title={ROW_TITLE}
-              type="arrow"
-              onPress={() => screen.open({ chatId: chat.chatId })}
-            />
-            <Title {...props} />
-          </Fragment>
-        );
-      };
+  const unlist = registerSettingRow(TITLE, () => screen.open(), SETTINGS_TITLE);
+  const unswitch = registerChatSettingRow({
+    section: TITLE,
+    crackSection: (chat: ScreenChat) =>
+      chat.kind === 'episode' ? STORY_ADVANCED_SETTINGS_TITLE : undefined,
+    title: SWITCH,
+    icon: SwitchIcon,
+    value: (chat) => settings.get().chats.includes(chat.chatId),
+    onPress: (chat) => {
+      const { chats } = settings.get();
+      const others = chats.filter((id) => id !== chat.chatId);
+      settings.set({ chats: others.length < chats.length ? others : [...others, chat.chatId] });
     },
-  );
-  return () => {
-    unwrap();
-    unregister();
+  });
+  return {
+    open: () => screen.open(),
+    remove: () => {
+      unswitch();
+      unlist();
+      unregister();
+    },
   };
 }

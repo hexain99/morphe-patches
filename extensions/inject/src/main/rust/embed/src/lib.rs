@@ -1,5 +1,5 @@
 //! Text encoders for palace.native: a tokenizer and a Tract model per pack, behind JNI for
-//! EmbedMethods.java. A pack is a directory with `tokenizer.json` and `model.nnef.tar`, whose model
+//! EmbedMethods.kt. A pack is a directory with `tokenizer.json` and `model.nnef.tar`, whose model
 //! takes token IDs and their mask as two `[1, S]` i64 tensors and gives one pooled vector.
 
 use anyhow::{Context, Result, anyhow, ensure};

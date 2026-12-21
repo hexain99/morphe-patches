@@ -2,6 +2,7 @@
 // the rest of the app and follows its light and dark theme. The types say what each component takes
 // as far as the plugins use it; they were read from Crack 2.2.12's bundle (module 2523), which has
 // no types of its own. Components fall back to the light theme without Crack's theme provider.
+import type { ResolvedIcon } from '@master/icons/runtime';
 import {
   type Component,
   type Context,
@@ -149,6 +150,111 @@ export interface IconProps {
   color: string;
   width: number;
   height: number;
+}
+
+/** One of Crack's icons, from the path data of its icon modules: the viewBox, then each path and whether it fills even-odd. */
+export type IconPaths = readonly [
+  viewBox: string,
+  paths: readonly (readonly [d: string, evenOdd?: boolean])[],
+];
+
+/** A drawing of Master Icons, such as `master` of `@master/icons/data/native/24/sharp/search`. */
+export type MasterIcon = Pick<ResolvedIcon, 'nodes' | 'strokeWidth' | 'opticalSize' | 'corner'>;
+
+type SvgShape = Component<Record<string, unknown>>;
+
+interface Svg {
+  Svg: Component<{
+    width: number;
+    height: number;
+    viewBox: string;
+    fill: string;
+    color: string;
+    children?: Node;
+  }>;
+  G: SvgShape;
+  Path: SvgShape;
+  Circle: SvgShape;
+  Rect: SvgShape;
+  Ellipse: SvgShape;
+}
+
+const svgModule = () =>
+  palace.modules.lookupModule(palace.modules.withProps('Svg', 'Path', 'SvgXml'))[0] as
+    | Svg
+    | undefined;
+
+/** An icon for an IconButton, a ThemedIcon, or a chat settings row, drawn with Crack's react-native-svg. */
+export function crackIcon([viewBox, paths]: IconPaths): Component<IconProps> {
+  return ({ color, width, height }) => {
+    const svg = svgModule();
+    if (!svg) return null;
+    return h(
+      svg.Svg,
+      { width, height, viewBox, fill: 'none', color },
+      paths.map(([d, evenOdd], at) =>
+        h(svg.Path, {
+          key: at,
+          d,
+          fill: 'currentColor',
+          fillRule: evenOdd ? 'evenodd' : undefined,
+          clipRule: evenOdd ? 'evenodd' : undefined,
+        }),
+      ),
+    );
+  };
+}
+
+const MASTER_SHAPES: Record<string, Exclude<keyof Svg, 'Svg' | 'G'> | undefined> = {
+  path: 'Path',
+  circle: 'Circle',
+  rect: 'Rect',
+  ellipse: 'Ellipse',
+};
+
+/**
+ * An icon for an IconButton, a ThemedIcon, or a chat settings row from a drawing of Master Icons,
+ * drawn with Crack's react-native-svg as Master's own renderSvg draws it. Call it once, at module
+ * scope.
+ */
+export function masterIcon({
+  nodes,
+  strokeWidth,
+  opticalSize,
+  corner,
+}: MasterIcon): Component<IconProps> {
+  const shapes = nodes.map(([tag, attributes]) => {
+    const shape = MASTER_SHAPES[tag];
+    if (!shape) throw new Error(`masterIcon cannot draw <${tag}>`);
+    const props = Object.fromEntries(
+      Object.entries(attributes).map(([name, value]) => [
+        name.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase()),
+        value,
+      ]),
+    );
+    return [shape, props] as const;
+  });
+  const sharp = corner === 'sharp';
+  return ({ color, width, height }) => {
+    const svg = svgModule();
+    if (!svg) return null;
+    return h(
+      svg.Svg,
+      { width, height, viewBox: `0 0 ${opticalSize} ${opticalSize}`, fill: 'none', color },
+      h(
+        svg.G,
+        {
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth,
+          strokeLinecap: sharp ? 'square' : 'round',
+          strokeLinejoin: sharp ? 'miter' : 'round',
+          strokeMiterlimit: 3,
+        },
+        shapes.map(([shape, props], at) => h(svg[shape], { key: at, ...props })),
+      ),
+    );
+  };
 }
 
 interface IconButtonProps extends Spacing {

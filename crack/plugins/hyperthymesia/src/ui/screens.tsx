@@ -18,7 +18,7 @@ import { VALUE_ROLE } from '../learn/contract.ts';
 import { BATCH_TURNS } from '../learn/learner.ts';
 import type { Consents } from '../room/consent.ts';
 import { type Entry, LEARNED_SOURCE, type RoomView } from '../store/view.ts';
-import { crack, type IconProps } from '../../../lib/crack.ts';
+import { crack, crackIcon, type IconPaths, type IconProps, showToast } from '../../../lib/crack.ts';
 import {
   type AiChoice,
   type AiConnection,
@@ -43,6 +43,7 @@ import {
   h,
   type Node,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from '../../../lib/react.ts';
@@ -118,11 +119,18 @@ const RESET_NOTE =
   '이 채팅이 배운 기억과 직접 고친 기억, 변경 기록을 모두 지웁니다. 되돌릴 수 없습니다. 채팅 설정과 사용 중인 규칙 모음, 분기한 채팅을 포함한 다른 채팅의 기억은 그대로입니다. AI 학습이 켜져 있으면 대화를 처음부터 다시 배웁니다.';
 const STALE_NOTE = '다른 화면에서 먼저 바뀌었습니다. 화면을 다시 열어 주세요.';
 
-/** A hook: what `load` resolves to, read when the component mounts and again on `reload`. Null until then. */
-function useLoaded<T>(load: () => Promise<T>): [value: T | null, reload: () => void] {
-  const [value, setValue] = useState<T | null>(null);
+/**
+ * A hook: what `load` resolves to, read when the component mounts and again on `reload`. Null until
+ * then, or `initial` when given, which stands in for the read on mount.
+ */
+function useLoaded<T>(
+  load: () => Promise<T>,
+  initial: T | null = null,
+): [value: T | null, reload: () => void] {
+  const [value, setValue] = useState<T | null>(initial);
   const [turn, setTurn] = useState(0);
   useEffect(() => {
+    if (!turn && initial !== null) return;
     let shown = true;
     load().then(
       (loaded) => shown && setValue(loaded),
@@ -148,7 +156,7 @@ function act(action: () => Promise<unknown>, after: () => void): void {
   action().then(after, fail);
 }
 
-/** A screen whose content mounts again each time the screen comes back on top. */
+/** A screen that passes its content how many times the screen has come back on top. */
 function Page(props: ScreenProps<unknown> & { title: string; content: (visits: number) => Node }) {
   return (
     <ScreenPage title={props.title} navigation={props.navigation}>
@@ -260,7 +268,7 @@ function Learning(props: RoomParams) {
           .all(chatId)
           .then((done) =>
             setRan(
-              `이번에 ${done.batches}번 물어 ${done.stored}개를 저장했습니다 (${done.seconds}초).`,
+              `${done.stopped ? '멈췄습니다. ' : ''}이번에 ${done.batches}번 물어 ${done.stored}개를 저장했습니다 (${done.seconds}초).`,
             ),
           ),
       () => {},
@@ -342,7 +350,7 @@ function Learning(props: RoomParams) {
                 <Note
                   text={
                     run.total
-                      ? `끝난 턴 ${run.total}개 중 ${run.learned}개를 배웠습니다.`
+                      ? `${run.manual ? '' : '자동으로 배우는 중입니다. '}끝난 턴 ${run.total}개 중 ${run.learned}개를 배웠습니다.`
                       : '배울 턴을 세는 중입니다.'
                   }
                 />
@@ -357,9 +365,17 @@ function Learning(props: RoomParams) {
               variant="outline"
               size="default"
               fullWidth
-              label={learning ? '배우는 중...' : '지금 배우기'}
-              disabled={!owned || learning}
-              onPress={learnNow}
+              label={
+                run
+                  ? run.stopped
+                    ? '멈추는 중...'
+                    : '멈추기'
+                  : learning
+                    ? '배우는 중...'
+                    : '지금 배우기'
+              }
+              disabled={!owned || (run ? run.stopped : learning)}
+              onPress={run ? () => app.learner.stop(chatId) : learnNow}
             />
             {ran && !learning ? <Note text={ran} tone="ok" /> : null}
           </Section>
@@ -370,11 +386,6 @@ function Learning(props: RoomParams) {
 }
 
 const megabytes = (bytes: number) => `${Math.round(bytes / (1024 * 1024))}MB`;
-
-type IconPaths = readonly [
-  viewBox: string,
-  paths: readonly (readonly [d: string, evenOdd?: boolean])[],
-];
 
 /** Crack's own icons, from the path data of its icon modules: the viewBox, then each path and whether it fills even-odd. */
 const ICONS = {
@@ -406,44 +417,9 @@ const ICONS = {
   ],
 } satisfies Record<string, IconPaths>;
 
-interface Svg {
-  Svg: Component<{
-    width: number;
-    height: number;
-    viewBox: string;
-    fill: string;
-    color: string;
-    children?: Node;
-  }>;
-  Path: Component<{ d: string; fill: string; fillRule?: 'evenodd'; clipRule?: 'evenodd' }>;
-}
-
-/** An icon for an IconButton, drawn with Crack's react-native-svg. */
-function icon([viewBox, paths]: IconPaths): Component<IconProps> {
-  return ({ color, width, height }) => {
-    const svg = palace.modules.lookupModule(
-      palace.modules.withProps('Svg', 'Path', 'SvgXml'),
-    )[0] as Svg | undefined;
-    if (!svg) return null;
-    return (
-      <svg.Svg width={width} height={height} viewBox={viewBox} fill="none" color={color}>
-        {paths.map(([d, evenOdd], at) => (
-          <svg.Path
-            key={at}
-            d={d}
-            fill="currentColor"
-            fillRule={evenOdd ? 'evenodd' : undefined}
-            clipRule={evenOdd ? 'evenodd' : undefined}
-          />
-        ))}
-      </svg.Svg>
-    );
-  };
-}
-
-const DownloadIcon = icon(ICONS.DownloadStroke);
-const RemoveIcon = icon(ICONS.TrashStroke);
-const CancelIcon = icon(ICONS.CancelStroke);
+const DownloadIcon = crackIcon(ICONS.DownloadStroke);
+const RemoveIcon = crackIcon(ICONS.TrashStroke);
+const CancelIcon = crackIcon(ICONS.CancelStroke);
 
 function useSemantic(app: App) {
   return useSyncExternalStore(
@@ -713,7 +689,7 @@ interface RoomState {
   latest: LogItem | undefined;
 }
 
-function Room(props: RoomParams) {
+function Room(props: RoomParams & { visits: number }) {
   const { app, chatId } = props;
   const { Pressable, Switch, Typo } = crack();
   const owned = useOwned(app, chatId);
@@ -740,13 +716,34 @@ function Room(props: RoomParams) {
   });
   const { through } = status;
   useEffect(() => {
-    if (through) reload();
-  }, [through]);
+    if (through || props.visits) reload();
+  }, [through, props.visits]);
   const semantic = useSemantic(app);
   const found = semantic?.packs.find(
     (each) => each.installed && each.pack.id === semantic.chosen.get(chatId),
   );
   const indexing = semantic?.indexing.get(chatId);
+  const [opening, setOpening] = useState(false);
+  const pending = useRef(false);
+  const openMemory = () => {
+    if (pending.current) return;
+    pending.current = true;
+    setOpening(true);
+    const done = () => {
+      pending.current = false;
+      setOpening(false);
+    };
+    loadMemory(app, chatId).then(
+      (loaded) => {
+        done();
+        memoryScreen.open({ app, chatId, loaded });
+      },
+      (error) => {
+        done();
+        showToast(errorMessage(error), 'error');
+      },
+    );
+  };
   const reset = async () => {
     const pressed = await crack().showDialog({
       title: RESET_TITLE,
@@ -858,7 +855,8 @@ function Room(props: RoomParams) {
         <LinkRow
           label={MEMORY_TITLE}
           desc={state ? `배운 기억 ${state.learned}개 · 규칙 ${state.rules}개` : undefined}
-          onPress={() => memoryScreen.open({ app, chatId })}
+          loading={opening}
+          onPress={openMemory}
         />
         <LinkRow
           label={CHANGELOG_TITLE}
@@ -1298,6 +1296,17 @@ export function Details(props: { body: string; details: Detail[] }) {
 interface MemoryParams extends RoomParams {
   /** The one entry to show, open, by its node. */
   focus?: string;
+  /** What the screen shows, read before it opened, so it opens with its entries in place. */
+  loaded?: MemoryState;
+}
+
+type MemoryState = Awaited<ReturnType<typeof loadMemory>>;
+
+/** What the room remembers, with the messages each entry cites. */
+async function loadMemory(app: App, chatId: string) {
+  await app.ready;
+  const view = await app.view(chatId);
+  return { view, cited: await app.cited(view.entries.map((entry) => entry.revision)) };
 }
 
 /**
@@ -1313,11 +1322,7 @@ function Memory(props: MemoryParams & { navigation: Navigation }) {
   const [focus, setFocus] = useState(props.focus);
   const [removed, setRemoved] = useState<Entry | null>(null);
   const [query, setQuery] = useState('');
-  const [state, reload] = useLoaded(async () => {
-    await app.ready;
-    const view = await app.view(chatId);
-    return { view, cited: await app.cited(view.entries.map((entry) => entry.revision)) };
-  });
+  const [state, reload] = useLoaded(() => loadMemory(app, chatId), props.loaded);
   const { through } = status;
   useEffect(() => {
     if (through) reload();
@@ -1641,7 +1646,6 @@ const memoryScreen = defineScreen<MemoryParams>('hyperthymesia/memory', (props) 
 const CAUSES: Record<LogItem['cause'], string> = {
   learn: '자동 학습',
   learn_now: '지금 배우기',
-  learned: '대화에서 배움',
   edit: EDITED,
   delete: '삭제',
   restore: '되돌리기',
@@ -1659,8 +1663,7 @@ const CHANGES: Record<EntryChange['change'], string> = {
 const CHANGELOG_PAGE = 20;
 
 /** When a step happened, for the player, in the device's time zone. */
-function whenOf(at: number | null): string {
-  if (at === null) return '시간 기록 전';
+function whenOf(at: number): string {
   const date = new Date(at);
   const year = date.getFullYear() === new Date().getFullYear() ? '' : `${date.getFullYear()}년 `;
   return `${year}${date.getMonth() + 1}월 ${date.getDate()}일 ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
@@ -1834,7 +1837,7 @@ const roomScreen = defineScreen<RoomParams>('hyperthymesia/room', (props) => (
   <Page
     {...props}
     title={UI_TITLE}
-    content={(visits) => <Room key={visits} {...props.route.params} />}
+    content={(visits) => <Room visits={visits} {...props.route.params} />}
   />
 ));
 
@@ -2054,7 +2057,7 @@ function Sent(props: { sent: Destinations }) {
  * with, the connection whose decision model checks ask, and the pages of what the device keeps for
  * all of them.
  */
-function Shared(props: SharedParams) {
+function Shared(props: SharedParams & { visits: number }) {
   const { app, chatId } = props;
   // The ai plugin as it runs, for the picker it hands out.
   const ai = app.ai && useAi();
@@ -2069,10 +2072,13 @@ function Shared(props: SharedParams) {
   );
   const semantic = useSemantic(app);
   const { loaded, credentials } = useCredentials(app);
-  const [collections] = useLoaded(async () => {
+  const [collections, reload] = useLoaded(async () => {
     await app.ready;
     return (await app.graph.collections()).length;
   });
+  useEffect(() => {
+    if (props.visits) reload();
+  }, [props.visits]);
   const asked = chosen && credentials.find((each) => each.id === chosen.credential);
   const deciding = credentials.find((each) => each.id === (decider || chosen?.credential));
   const decidingProvider = ai && deciding && ai.decisionProviderOf(deciding.provider);
@@ -2182,7 +2188,7 @@ const sharedScreen = defineScreen<SharedParams>('hyperthymesia/shared', (props) 
   <Page
     {...props}
     title={SHARED_TITLE}
-    content={(visits) => <Shared key={visits} {...props.route.params} />}
+    content={(visits) => <Shared visits={visits} {...props.route.params} />}
   />
 ));
 

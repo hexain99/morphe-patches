@@ -20,7 +20,7 @@ import {
   room,
   span,
 } from '../schema.ts';
-import { decrypt, encrypt, isAgeArmor } from './age.ts';
+import { decrypt, encrypt, isAgeArmor } from '../../../lib/age.ts';
 import { newId } from './graph.ts';
 import type { Orm } from '../../../lib/database.ts';
 import { isRecord } from '../../../lib/util.ts';

@@ -22,6 +22,7 @@
 // A room that does not learn is read once, at its first wake, only to start a fork from that checkpoint.
 import type { Ai } from '../../../ai/src/api.ts';
 import type { BackgroundHold } from '../../../lib/background.ts';
+import type { ChatNotice } from '../platform/crack.ts';
 import type { HistoryReader } from '../platform/history.ts';
 import { featureRef } from '../room/destinations.ts';
 import type { LearnChoice } from '../room/learning.ts';
@@ -56,16 +57,6 @@ export const SETTLE_MS = 5_000;
 /** The title of the notification Android shows while rooms learn. */
 const NOTICE_TITLE = '기억 배우는 중';
 
-/** What the notification of rooms learning needs from the app. */
-export interface LearnNotice {
-  /** Holds the app running, with a notification of that title, until the hold is released. */
-  keepRunning(title: string): BackgroundHold;
-  /** The chat's name, or '' when it cannot be read. */
-  title(chatId: string): Promise<string>;
-  /** The link that opens the chat in Crack, or null. */
-  link(chatId: string): Promise<string | null>;
-}
-
 export interface LearnStatus {
   /**
    * 'off' without permission or a model, 'idle' with nothing to ask yet, 'working' while a request
@@ -81,8 +72,13 @@ export interface LearnStatus {
   requests: number;
   /** Why the room is paused, for the player. */
   note: string;
-  /** While the player's run goes on: the turns it learned, of those it found waiting, less the ones held back. */
-  run: { learned: number; total: number } | null;
+  /**
+   * While a run goes on, the player's from its start and an automatic one from its first request:
+   * the turns it learned, of those it will, whether the player started it, and whether the player
+   * stopped it. The player's run will learn what it found waiting, less the turns held back, and
+   * an automatic one the whole batches that wait.
+   */
+  run: { learned: number; total: number; manual: boolean; stopped: boolean } | null;
 }
 
 /** What a run the player asked for did. */
@@ -92,6 +88,8 @@ export interface LearnReport {
   /** How many revisions those batches stored. */
   stored: number;
   seconds: number;
+  /** Whether the player stopped it before it learned everything. */
+  stopped: boolean;
 }
 
 export interface Learner {
@@ -113,6 +111,11 @@ export interface Learner {
   deleted(chatId: string, messageId: string): Promise<void>;
   /** Learns everything that waits, the newest turn too unless the room holds turns back. Resolves to what the run did. */
   all(chatId: string): Promise<LearnReport>;
+  /**
+   * Stops the run going on, the player's or an automatic one: cancels its request and drops the
+   * answer, keeps the batches it committed, and asks nothing more until the room wakes again.
+   */
+  stop(chatId: string): void;
   /** The texts of the messages not learned yet, as last read. */
   tail(chatId: string): readonly string[];
   status(chatId: string): LearnStatus;
@@ -150,7 +153,7 @@ export interface LearnerDeps {
    * Shows the rooms whose runs asked the model in one notification, which keeps the app running
    * until the last of those runs ends. Without it no notification shows.
    */
-  notice?: LearnNotice;
+  notice?: ChatNotice;
 }
 
 const OFF: LearnStatus = { state: 'off', through: 0, waiting: 0, requests: 0, note: '', run: null };
@@ -165,10 +168,12 @@ interface Room {
   running: Promise<void> | null;
   again: boolean;
   everything: boolean;
-  /** What the player's run committed so far, and the turns it has to learn, while one runs. */
-  run: { batches: number; stored: number; learned: number; total: number } | null;
+  /** What the player's run committed so far and whether the player stopped it, while one runs. */
+  run: { batches: number; stored: number; stopped: boolean } | null;
   /** Once a run, the player's or automatic, has asked the model and until it ends: the turns it learned, of those it will. */
   shown: { learned: number; total: number } | null;
+  /** Whether the player stopped the run going on. */
+  stopped: boolean;
   failures: number;
   cancel: (() => void) | null;
   /** The wake the player's edits and deletions wait for, and who awaits it. */
@@ -196,6 +201,7 @@ export function createLearner(deps: LearnerDeps): Learner {
         everything: false,
         run: null,
         shown: null,
+        stopped: false,
         failures: 0,
         cancel: null,
         settling: null,
@@ -207,7 +213,15 @@ export function createLearner(deps: LearnerDeps): Learner {
   }
 
   function report(held: Room, status: Partial<LearnStatus>): void {
-    const run = held.run && { learned: held.run.learned, total: held.run.total };
+    const run =
+      held.run || held.shown
+        ? {
+            learned: held.shown?.learned ?? 0,
+            total: held.shown?.total ?? 0,
+            manual: !!held.run,
+            stopped: held.stopped,
+          }
+        : null;
     held.status = { ...held.status, note: '', ...status, run };
     listeners.forEach((listener) => listener());
   }
@@ -217,15 +231,13 @@ export function createLearner(deps: LearnerDeps): Learner {
   let linked: string | null = null;
   const names = new Map<string, string>();
 
-  /**
-   * Shows the rooms whose runs asked the model: the first one's name, how many others, and the turns
-   * they learned of those they will, as text and a bar. A tap opens the first one's chat.
-   */
   function notice(): void {
     const { notice: platform } = deps;
     if (!platform) return;
     const shown = [...rooms].flatMap(([chatId, held]) =>
-      held.shown ? [{ chatId, ...held.shown }] : [],
+      held.shown || (held.run && held.running)
+        ? [{ chatId, learned: held.shown?.learned ?? 0, total: held.shown?.total ?? 0 }]
+        : [],
     );
     if (!shown.length) {
       hold?.release();
@@ -252,7 +264,11 @@ export function createLearner(deps: LearnerDeps): Learner {
     const total = shown.reduce((sum, each) => sum + each.total, 0);
     const name = names.get(first.chatId) || '채팅';
     const who = shown.length > 1 ? `${name} 외 ${shown.length - 1}개 채팅` : name;
-    hold.progress(`${who} · ${learned}/${total}턴`, learned, total);
+    hold.progress(
+      total ? `${who} · ${learned}/${total}턴` : `${who} · 배울 턴 확인 중`,
+      learned,
+      total,
+    );
   }
 
   /** The chat's selected history: all of it the first time, then the newest messages read again. */
@@ -405,7 +421,8 @@ export function createLearner(deps: LearnerDeps): Learner {
       report(held, { state: 'off' });
       return false;
     }
-    if (held.failures >= FAILURES) return false;
+    const stopped = () => held.stopped;
+    if (held.failures >= FAILURES || stopped()) return false;
     await deps.ready;
     await ai.ready;
     if (!ai.connections().some((credential) => credential.id === choice.credential)) {
@@ -428,7 +445,6 @@ export function createLearner(deps: LearnerDeps): Learner {
         ? turns.filter((turn) => turn.settled)
         : [];
     const size = everything ? BATCH_TURNS : choice.turns;
-    if (everything && held.run) held.run.total = held.run.learned + waiting.length;
     if (waiting.length < (everything ? 1 : size)) {
       report(held, { state: 'idle', through: covered.through, waiting: turns.length });
       return false;
@@ -469,6 +485,10 @@ export function createLearner(deps: LearnerDeps): Learner {
     };
     await facts.begin(chatId, through, work.ticket, work.batchKey);
     const known = await deps.known(chatId);
+    if (stopped()) {
+      report(held, { state: 'idle' });
+      return false;
+    }
     const request = new AbortController();
     const { signal } = request;
     held.cancel = () => request.abort();
@@ -498,7 +518,10 @@ export function createLearner(deps: LearnerDeps): Learner {
       feature: featureRef('learn'),
     });
     held.cancel = null;
-    if (signal.aborted || !ours() || rooms.get(chatId) !== held) return false;
+    if (signal.aborted || !ours() || rooms.get(chatId) !== held) {
+      if (stopped() && rooms.get(chatId) === held) report(held, { state: 'idle' });
+      return false;
+    }
     for (const usage of answer.usage)
       deps.log(
         `Learning request for chat ${chatId}: ${usage.model} ${usage.inTok} in, ${usage.outTok} out`,
@@ -514,6 +537,10 @@ export function createLearner(deps: LearnerDeps): Learner {
       batch.some((line) => again[line.pos - 1]?.hash !== line.hash) ||
       !coverage(again, await facts.learned(chatId)).whole
     ) {
+      report(held, { state: 'idle' });
+      return false;
+    }
+    if (stopped()) {
       report(held, { state: 'idle' });
       return false;
     }
@@ -533,7 +560,6 @@ export function createLearner(deps: LearnerDeps): Learner {
     if (everything && held.run) {
       held.run.batches++;
       held.run.stored += reading.changes.length;
-      held.run.learned += taken.length;
     }
     held.shown.learned += taken.length;
     notice();
@@ -563,6 +589,7 @@ export function createLearner(deps: LearnerDeps): Learner {
     const work = async () => {
       do {
         held.again = false;
+        held.stopped = false;
         const all = held.everything;
         held.everything = false;
         let more = await pass(chatId, held, all);
@@ -577,7 +604,9 @@ export function createLearner(deps: LearnerDeps): Learner {
       .then(() => {
         held.running = null;
         held.shown = null;
+        held.stopped = false;
         notice();
+        report(held, { note: held.status.note });
       });
     return held.running;
   }
@@ -617,13 +646,24 @@ export function createLearner(deps: LearnerDeps): Learner {
       const held = room(chatId);
       const started = Date.now();
       held.failures = 0;
-      held.run = { batches: 0, stored: 0, learned: 0, total: 0 };
+      held.run = { batches: 0, stored: 0, stopped: false };
       report(held, { note: held.status.note });
-      await run(chatId, true);
-      const { batches, stored } = held.run;
+      const going = run(chatId, true);
+      notice();
+      await going;
+      const { batches, stored, stopped } = held.run;
       held.run = null;
       report(held, { note: held.status.note });
-      return { batches, stored, seconds: Math.round((Date.now() - started) / 1000) };
+      return { batches, stored, stopped, seconds: Math.round((Date.now() - started) / 1000) };
+    },
+    stop(chatId) {
+      const held = rooms.get(chatId);
+      if (!held?.running || held.stopped) return;
+      held.stopped = true;
+      if (held.run) held.run.stopped = true;
+      held.everything = held.again = false;
+      held.cancel?.();
+      report(held, { note: held.status.note });
     },
     tail: (chatId) => rooms.get(chatId)?.tail || [],
     status: (chatId) => rooms.get(chatId)?.status || OFF,

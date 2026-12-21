@@ -1,35 +1,50 @@
-// The rows the settings screen draws for the features that use the connections and for the
+// The rows the settings screens draw for the features that use the connections and for the
 // session's usage, with summary.ts's wording.
-import { LinkRow, Note, Section } from '../../lib/kit.tsx';
+import { ItemRow, LinkRow, Note, Section } from '../../lib/kit.tsx';
 import { Fragment, h } from '../../lib/react.ts';
 import type { FeatureUse, RegisteredFeature } from './features.ts';
-import { featureDetails, featureName, usageLine } from './summary.ts';
+import { COVERAGE, featureDetails, featureName, usageLine } from './summary.ts';
 import { sumUsage, usageByModel, type UsageRow } from './usage.ts';
 
-/** A feature as a row: one that opens its plugin's settings when they open without a chat, and otherwise its lines. */
+/** A feature as a row, which opens its plugin's settings when they open without a chat. */
 function FeatureRow(props: { use: FeatureUse }) {
   const { feature, resolution } = props.use;
   const open = feature.settings?.open;
   if (open)
     return <LinkRow label={featureName(feature)} desc={featureDetails(props.use)} onPress={open} />;
   return (
-    <Note
-      text={`${featureName(feature)}\n${featureDetails(props.use)}`}
+    <ItemRow
+      label={featureName(feature)}
+      desc={featureDetails(props.use)}
       tone={resolution.ok ? undefined : 'error'}
     />
   );
 }
 
-/** The features one connection answers, under the connection's own rows. */
-export function ConnectionFeatures(props: { uses: readonly FeatureUse[] }) {
-  if (!props.uses.length) return <Note text="이 연결을 쓰는 등록된 기능 없음." />;
+const NO_FEATURES = '이 연결을 쓰는 등록된 기능 없음.';
+
+/** Under the connection's own rows: how many features it answers, as a row that opens their list. */
+export function ConnectionFeaturesRow(props: { uses: readonly FeatureUse[]; onPress: () => void }) {
+  if (!props.uses.length) return <Note text={NO_FEATURES} />;
   return (
-    <Fragment>
-      <Note text={`이 연결을 쓰는 기능 ${props.uses.length}개`} />
+    <LinkRow
+      label={`이 연결을 쓰는 기능 ${props.uses.length}개`}
+      desc={props.uses.map((use) => featureName(use.feature)).join(', ')}
+      onPress={props.onPress}
+    />
+  );
+}
+
+/** The features one connection answers, each opening its settings when they open without a chat. */
+export function ConnectionFeatures(props: { name: string; uses: readonly FeatureUse[] }) {
+  return (
+    <Section title={props.name}>
+      <Note text={COVERAGE} />
+      {props.uses.length ? null : <Note text={NO_FEATURES} />}
       {props.uses.map((use, index) => (
         <FeatureRow key={`${use.feature.plugin.id}/${use.feature.id}/${index}`} use={use} />
       ))}
-    </Fragment>
+    </Section>
   );
 }
 

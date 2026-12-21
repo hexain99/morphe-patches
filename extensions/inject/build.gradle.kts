@@ -70,7 +70,7 @@ android {
     }
 }
 
-// libpalace_embed.so, the text encoders of EmbedMethods.java: a Rust library (src/main/rust/embed)
+// libpalace_embed.so, the text encoders of EmbedMethods.kt: a Rust library (src/main/rust/embed)
 // that cargo builds with the NDK's linker. It is built for arm64 only, the one ABI Crack ships, and
 // only the patches that need it add it to the app.
 val rustCrate = layout.projectDirectory.dir("src/main/rust/embed")
@@ -137,7 +137,7 @@ dependencies {
     // provides them all, so the extension packs none.
     compileOnly(palaceLibs.react.android)
     compileOnly(palaceLibs.fbjni)
-    // The plugins' databases (DatabaseMethods.java). R8 keeps its classes in the extension's dex;
+    // The plugins' databases (DatabaseMethods.kt). R8 keeps its classes in the extension's dex;
     // its native library goes into the APK from the patches file, through palace-gradle-plugin.
     implementation(palaceLibs.androidx.sqlite.bundled)
 }

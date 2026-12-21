@@ -65,10 +65,10 @@ export function customModelLabel(entry: Pick<CustomModel, 'label' | 'model'>): s
 
 /** Gemini's, with an API key or through Firebase AI Logic. */
 const GEMINI: OptionGroup[] = [
-  ['Gemini', [['Helium', 'gemini-helium']]],
   [
     'Gemini 4',
     [
+      ['Helium', 'gemini-helium'],
       ['4 Carbon', 'gemini-4-carbon'],
       ['4 Neon', 'gemini-4-neon'],
       ['4 Hydrogen', 'gemini-4-hydrogen'],

@@ -22,7 +22,19 @@
     "typescript/no-unsafe-assignment": "error",
     "typescript/no-unsafe-call": "error",
     "typescript/no-unsafe-member-access": "error",
-    "typescript/no-unsafe-return": "error"
+    "typescript/no-unsafe-return": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": ["@master/icons", "@master/icons/**", "!@master/icons/data/native/*/sharp/*"],
+            "allowTypeImports": true,
+            "message": "Import one sharp drawing, as `import { master } from '@master/icons/data/native/24/sharp/<name>'`, and draw it with masterIcon from lib/crack.ts."
+          }
+        ]
+      }
+    ]
   },
   "overrides": [
     {

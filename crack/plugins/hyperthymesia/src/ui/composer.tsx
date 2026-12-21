@@ -655,7 +655,7 @@ function SearchResults(props: {
     );
   }
   return (
-    <View border rounded={12} bg="card" style={{ overflow: 'hidden' }}>
+    <View border rounded={12} bg="card" pt={8} style={{ overflow: 'hidden' }}>
       <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: RESULTS_HEIGHT }}>
         {props.results.map((entry) => (
           <Pressable

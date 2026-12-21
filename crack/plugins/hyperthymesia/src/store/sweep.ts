@@ -1,17 +1,15 @@
 // Deletes what no room can read any more: checkpoints off every chain, with their revisions,
-// excerpts, cues, links, and pins, and stale local vectors. A rewind or an import
-// leaves such checkpoints behind, and a room's change of encoder, a deleted encoder, or an entry
-// that left the view leaves such vectors. A vector is shared by the revisions that say its text
+// excerpts, cues, links, and pins, and the vectors of models no pack is any more. A rewind or an
+// import leaves such checkpoints behind, and an upgrade that replaced a pack's weights leaves such
+// vectors. A vector of a pack stays with its revision, whichever pack its rooms choose now, so a
+// room that switches back finds it. A vector is shared by the revisions that say its text
 // (`shared_vector`), so what goes first is a revision's link to it, and the vector with its last link.
 //
 // A checkpoint stays while a room's head reaches it, while the change history of a room shows it
 // (what a rewind on the room's chain took back, store/changelog.ts), or while it is a release a
 // collection or any of those checkpoints uses. So a fork keeps what it shares with its original,
 // whatever the original does.
-import { encoderChoice } from '../schema.ts';
 import { PACKS, spaceOf } from '../embed/packs.ts';
-import { createGraph } from './graph.ts';
-import { palaceOrm } from '../../../lib/database.ts';
 
 export interface Swept {
   checkpoints: number;
@@ -67,9 +65,6 @@ const DELETE_REVISIONS = `${LIVE} DELETE FROM revision WHERE checkpoint_id IN ($
 const DELETE_CHECKPOINTS = `${LIVE} DELETE FROM checkpoint WHERE id IN (${DEAD})`;
 const DELETE_NODES = `DELETE FROM node WHERE NOT EXISTS (SELECT 1 FROM revision r WHERE r.node_id = node.id) AND NOT EXISTS (SELECT 1 FROM role o WHERE o.target = node.id)`;
 
-/** SQLite takes at most 999 parameters a statement on older Android. */
-const PARAMETERS = 900;
-
 const DELETE_UNSHARED =
   'DELETE FROM shared_vector WHERE NOT EXISTS (SELECT 1 FROM vector_ref r WHERE r.space = shared_vector.space AND r.digest = shared_vector.digest)';
 
@@ -77,7 +72,7 @@ const DELETE_UNSHARED =
 const vectorCount = async (tx: PalaceDatabase) =>
   Number((await tx.values('SELECT count(*) FROM vector_ref'))[0][0]);
 
-/** Deletes unreachable checkpoints and stale vectors in one transaction. Resolves to how much went. */
+/** Deletes unreachable checkpoints and the vectors of models no pack is in one transaction. Resolves to how much went. */
 export function sweep(db: PalaceDatabase): Promise<Swept> {
   return db.transaction(async (tx) => {
     const vectorsBefore = await vectorCount(tx);
@@ -88,37 +83,11 @@ export function sweep(db: PalaceDatabase): Promise<Swept> {
     if (revisions) await tx.execute(DELETE_NODES);
 
     if (vectorsBefore) {
-      const orm = palaceOrm(tx);
-      const graph = createGraph(tx, orm);
-      const compared = new Map<string, Set<number>>();
-      for (const { chatId, pack: packId } of await orm.select().from(encoderChoice)) {
-        const pack = PACKS.find((each) => each.id === packId);
-        if (!pack) continue;
-        const revisionsOf =
-          compared.get(spaceOf(pack)) || compared.set(spaceOf(pack), new Set()).get(spaceOf(pack))!;
-        for (const candidate of await graph.candidates(chatId)) revisionsOf.add(candidate.revision);
-      }
-      const cloud = new Set(PACKS.filter((pack) => pack.cloud).map(spaceOf));
-      const stale = new Map<string, number[]>();
-      for (const [space, rev] of await tx.values('SELECT space, rev FROM vector_ref')) {
-        if (
-          typeof space !== 'string' ||
-          typeof rev !== 'number' ||
-          cloud.has(space) ||
-          compared.get(space)?.has(rev)
-        )
-          continue;
-        stale.set(space, (stale.get(space) || []).concat(rev));
-      }
-      for (const [space, revs] of stale) {
-        for (let at = 0; at < revs.length; at += PARAMETERS) {
-          const chunk = revs.slice(at, at + PARAMETERS);
-          await tx.execute(
-            `DELETE FROM vector_ref WHERE space = ? AND rev IN (${chunk.map(() => '?').join(',')})`,
-            [space, ...chunk],
-          );
-        }
-      }
+      const spaces = PACKS.map(spaceOf);
+      await tx.execute(
+        `DELETE FROM vector_ref WHERE space NOT IN (${spaces.map(() => '?').join(',')})`,
+        spaces,
+      );
     }
     await tx.execute(DELETE_UNSHARED);
     return {

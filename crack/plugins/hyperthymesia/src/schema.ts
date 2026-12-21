@@ -103,9 +103,9 @@ export const checkpoint = sqliteTable(
     /** The last message position the checkpoint covers. */
     throughPos: integer('through_pos').notNull(),
     inputHash: text('input_hash').notNull(),
-    /** When it was written, in milliseconds since 1970. Null for checkpoints written before this was kept. */
+    /** When it was written, in milliseconds since 1970. */
     createdAt: integer('created_at'),
-    /** What wrote it, for the room's change history. Null for a collection's release and for checkpoints written before this was kept. */
+    /** What wrote it, for the room's change history. Null for a room's empty root and for a collection's release. */
     cause: text('cause').$type<CheckpointCause>(),
     /** For a rewind: the head the room left, whose checkpoints after this one's parent it no longer reads. Null once that head was deleted (store/sweep.ts). */
     rewoundFrom: integer('rewound_from').references((): AnySQLiteColumn => checkpoint.id),

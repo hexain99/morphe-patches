@@ -8,7 +8,8 @@ import type { Preview } from './compose/preview.ts';
 import { createDelivery, type Delivery } from './deliver/delivery.ts';
 import type { CloudEncoder } from './embed/cloud.ts';
 import { createSemantic, type EncoderHost, type Semantic } from './embed/semantic.ts';
-import { createLearner, type Learner, type LearnNotice } from './learn/learner.ts';
+import { createLearner, type Learner } from './learn/learner.ts';
+import type { ChatNotice } from './platform/crack.ts';
 import type { HistoryReader } from './platform/history.ts';
 import { createRoomChoices, everyRoomChoices, type RoomChoices } from './room/choice.ts';
 import { type Consents, createConsents } from './room/consent.ts';
@@ -179,8 +180,8 @@ export interface Platform {
   ai?: Pick<Ai, 'ready' | 'connections' | 'generate' | 'decide'>;
   /** Crack's stored history of a chat. Without it nothing is learned from a chat. */
   history?: HistoryReader;
-  /** Android's notification of the chats learning, which keeps the app running while they do. Without it none shows. */
-  notice?: LearnNotice;
+  /** Android's notification of the chats learning or being indexed, which keeps the app running while they are. Without it none shows. */
+  notice?: ChatNotice;
   /** The device's encoder runtime. Without it memories are found by their words only. */
   encoder?: EncoderHost;
   /** Where encoder packs are downloaded from. */
@@ -211,7 +212,7 @@ export function createApp(
       (swept) => {
         if (swept.checkpoints || swept.vectors)
           log(
-            `Deleted ${swept.checkpoints} checkpoints no chat reaches, with ${swept.revisions} revisions, and ${swept.vectors} vectors no chat compares`,
+            `Deleted ${swept.checkpoints} checkpoints no chat reaches, with ${swept.revisions} revisions, and ${swept.vectors} vectors of deleted revisions or packs`,
           );
       },
       (error: unknown) => warn(`Cannot delete what no chat reaches: ${errorMessage(error)}`),
@@ -290,6 +291,7 @@ export function createApp(
         },
         warn,
         alert: platform.alert || warn,
+        notice: platform.notice,
       })
     : undefined;
   const composer = createComposer({

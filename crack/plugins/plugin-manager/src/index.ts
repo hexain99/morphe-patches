@@ -1,7 +1,7 @@
 // The Palace plugin behind "플러그인 관리": installs Palace plugins in the app from a URL, while it
 // runs. The URL names a manifest (manifest.ts), which the user approves; the plugin's bytecode is
 // then downloaded, checked against the manifest's SHA-256, run at once, and run again by the loader
-// at every launch (UrlPlugins.java in the Palace extension). Each time the app opens, the manifest
+// at every launch (UrlPlugins.kt in the Palace extension). Each time the app opens, the manifest
 // of every installed plugin is asked for again, and a build it newly names replaces the installed
 // one from the next launch on (manager.ts). A plugin installed this way is not part of the build
 // and can do whatever a plugin of the build can.

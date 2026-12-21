@@ -1,6 +1,7 @@
 // Fills in the footer of a story's reply when the length limit cut it off (fill.ts), with a decision
 // model and a text model of the ai plugin's connections. Off in every chat until the user turns it on
-// for that chat, from "하단 채우기 설정" in the chat's settings screen.
+// for that chat, with the switch in the chat's settings screen; the models are chosen in the app's
+// settings.
 //
 // Both chat products learn that a reply is finished from Socket.IO's "characterMessageGenerated",
 // whose data is the stored message (Crack 2.2.12, modules 7986 and 7003). Socket.IO hands each event
@@ -43,8 +44,6 @@ palace.plugin({
       })
       .catch((error: unknown) => logger.error(`Cannot read the settings: ${errorMessage(error)}`));
 
-    onCleanup(ai.registerFeatures(PLUGIN, () => featuresOf(settings)));
-
     const show = nativeShowMessage();
     const filler = createFiller({
       ai,
@@ -55,20 +54,20 @@ palace.plugin({
       notify: (message) => showToast(message, 'ok'),
     });
 
-    onCleanup(
-      installSettingsUi(ai, filler, {
-        get: () => settings,
-        set(change) {
-          settings = readSettings({ ...settings, ...change });
-          const text = JSON.stringify(settings);
-          writing = writing
-            .then(() => documents.write('settings', text))
-            .catch((error: unknown) =>
-              logger.error(`Cannot save the settings: ${errorMessage(error)}`),
-            );
-        },
-      }),
-    );
+    const settingsUi = installSettingsUi(ai, filler, {
+      get: () => settings,
+      set(change) {
+        settings = readSettings({ ...settings, ...change });
+        const text = JSON.stringify(settings);
+        writing = writing
+          .then(() => documents.write('settings', text))
+          .catch((error: unknown) =>
+            logger.error(`Cannot save the settings: ${errorMessage(error)}`),
+          );
+      },
+    });
+    onCleanup(settingsUi.remove);
+    onCleanup(ai.registerFeatures(PLUGIN, () => featuresOf(settings, settingsUi.open)));
 
     /** The chat each socket entered. */
     const entered = new WeakMap<object, string>();

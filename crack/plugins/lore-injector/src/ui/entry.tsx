@@ -1,25 +1,25 @@
 // Where the settings UI opens from: a row in each chat's settings screen, which opens the UI for
 // that chat. The row is Crack's own row component, so it looks like its neighbors. A Crack whose
 // components cannot be found gets no row: its screens stay as they are.
+import { master as bookOpen } from '@master/icons/data/native/24/sharp/book-open';
 import type { App } from '../app.ts';
 import { EXTRACT_PAGE_PARAM } from '../lore/extract.ts';
 import { isRecord } from '../../../lib/util.ts';
 import {
-  CHAT_SETTINGS_FIRST_TITLE,
-  type ChatSettingItemProps,
-  type ChatSettingTitleProps,
   crackExport,
-  useChatOfSettingsScreen,
-  useCrackComponent,
+  MEMORY_SECTION_TITLE,
+  registerChatSettingRow,
   useScreenRoute,
 } from '../../../lib/chat-screen.ts';
-import { findDesignSystem } from '../../../lib/crack.ts';
-import { type Component, Fragment, h, useEffect } from '../../../lib/react.ts';
-import { openSettings, registerSettings, UI_TITLE } from './host.tsx';
+import { findDesignSystem, masterIcon } from '../../../lib/crack.ts';
+import { useEffect } from '../../../lib/react.ts';
+import { openSettings, registerSettings } from './host.tsx';
 import { extractScreen } from './screens/extract.tsx';
 import { menuScreen } from './screens/menu.tsx';
 
 const ROW_TITLE = '로어 인젝터 설정';
+
+const RowIcon = masterIcon(bookOpen);
 
 /** The part of React Navigation's navigation object the opener uses. */
 interface Navigation {
@@ -73,26 +73,14 @@ export function ExtractLinkOpener(props: { app: App }) {
 /** Adds the settings' screen, and the row that opens it to Crack's chat settings screens. Returns the undo. */
 export function installSettingsUi(app: App): () => void {
   const unregister = registerSettings();
-  const unwrap = palace.react.wrapComponent<Component<ChatSettingTitleProps>>(
-    'ChatRoomSettingTitle',
-    (Title) => {
-      return function LoreInjectorChatSettingTitle(props) {
-        const chat = useChatOfSettingsScreen();
-        const Row = useCrackComponent<ChatSettingItemProps>('ChatRoomSettingItemMenu');
-        if (!chat || !Row || !findDesignSystem() || props.title !== CHAT_SETTINGS_FIRST_TITLE)
-          return <Title {...props} />;
-        return (
-          <Fragment>
-            <Title title={UI_TITLE} />
-            <Row title={ROW_TITLE} type="arrow" onPress={() => openSettings(app, chat)} />
-            <Title {...props} />
-          </Fragment>
-        );
-      };
-    },
-  );
+  const unlist = registerChatSettingRow({
+    section: MEMORY_SECTION_TITLE,
+    title: ROW_TITLE,
+    icon: RowIcon,
+    onPress: (chat) => openSettings(app, chat),
+  });
   return () => {
-    unwrap();
+    unlist();
     unregister();
   };
 }

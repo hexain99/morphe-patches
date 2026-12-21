@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "24670158-26e3-462b-aea6-5b5cf994e99c",
-  "prevId": "fe7a329a-18f9-4c9c-9ea5-9475ecf6c884",
+  "id": "acb96e70-5c78-4792-99c3-657e01441deb",
+  "prevId": "ab6db5ee-6a7d-4361-bbd7-d1943180b985",
   "tables": {
     "checkpoint": {
       "name": "checkpoint",
@@ -59,6 +59,13 @@
         "rewound_from": {
           "name": "rewound_from",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "summary": {
+          "name": "summary",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -261,6 +268,14 @@
         },
         "reminders": {
           "name": "reminders",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "excluded": {
+          "name": "excluded",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -620,6 +635,23 @@
     },
     "reply_check": {
       "name": "reply_check",
+      "columns": {
+        "chat_id": {
+          "name": "chat_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "reply_recall": {
+      "name": "reply_recall",
       "columns": {
         "chat_id": {
           "name": "chat_id",

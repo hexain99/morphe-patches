@@ -1,4 +1,4 @@
-//! The native methods of EmbedMethods.java. An encoder crosses to Java as the address of its box,
+//! The native methods of EmbedMethods.kt. An encoder crosses to Java as the address of its box,
 //! which Java gives back to `embed` and, exactly once, to `release`.
 
 use crate::Encoder;
