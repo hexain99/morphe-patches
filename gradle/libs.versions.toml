@@ -5,8 +5,12 @@ smali = "a68ae1212f"
 gson = "2.15.0"
 animalsniffer = "2.0.1"
 gummy-bears = "0.16.0"
+pngtastic = "1.8"
+commons-compress = "1.28.0"
 
 [libraries]
+pngtastic = { module = "com.github.depsypher:pngtastic", version.ref = "pngtastic" }
+commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commons-compress" }
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 android-api-signature = { module = "com.toasttab.android:gummy-bears-api-26", version.ref = "gummy-bears" }
 # Gradle plugins adds the dependency during build, this declaration is here only for dependabot to provide updates.
