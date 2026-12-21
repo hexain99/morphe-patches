@@ -15,7 +15,16 @@ import type { Usage } from './generate.ts';
  * - `invalid-response`: an answer that could not be read, or lacks what was asked for, such as a text.
  * - `provider`: any other failure the provider answered with.
  */
-export type AiErrorCode = 'missing-connection' | 'unsupported-operation' | 'authentication' | 'rate-limit' | 'timeout' | 'cancelled' | 'network' | 'invalid-response' | 'provider';
+export type AiErrorCode =
+  | 'missing-connection'
+  | 'unsupported-operation'
+  | 'authentication'
+  | 'rate-limit'
+  | 'timeout'
+  | 'cancelled'
+  | 'network'
+  | 'invalid-response'
+  | 'provider';
 
 export interface AiError {
   code: AiErrorCode;
@@ -35,7 +44,9 @@ export interface AiError {
  * reject. Either way `usage` lists every answer the provider billed, those of failed attempts
  * included, and `retries` says how often the request was sent again.
  */
-export type AiResult<T> = { ok: true; value: T; usage: Usage[]; retries: number } | { ok: false; error: AiError; usage: Usage[]; retries: number };
+export type AiResult<T> =
+  | { ok: true; value: T; usage: Usage[]; retries: number }
+  | { ok: false; error: AiError; usage: Usage[]; retries: number };
 
 /** What a writing model answered. */
 export interface AiGeneration {

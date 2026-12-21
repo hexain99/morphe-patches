@@ -47,12 +47,17 @@ export function createStore(db: PalaceDatabase, onError: (message: string) => vo
     timer = null;
     if (unreadable) {
       lastError = unreadable;
-      onError('Not saving the lore injector\'s data: it could not be read, and saving would change data that was never loaded');
+      onError(
+        "Not saving the lore injector's data: it could not be read, and saving would change data that was never loaded",
+      );
       return;
     }
     writing = writing.then(() => {
       // Collected when the save starts, so it holds every change made while it waited.
-      return commit(orm, parts.flatMap((part) => part.takeChanges(write))).then(
+      return commit(
+        orm,
+        parts.flatMap((part) => part.takeChanges(write)),
+      ).then(
         () => {
           lastError = null;
         },
@@ -72,7 +77,11 @@ export function createStore(db: PalaceDatabase, onError: (message: string) => vo
     values,
     async load() {
       /** A table's rows, in the order of their numbers or, in a table of names, the order they came in. */
-      const read = (name: SqlTableName) => orm.select().from(sqlTable(name)).orderBy(sql`rowid`);
+      const read = (name: SqlTableName) =>
+        orm
+          .select()
+          .from(sqlTable(name))
+          .orderBy(sql`rowid`);
       let stored: { key: string | number; value: unknown }[][];
       try {
         await migrate(db, migrations);
@@ -88,10 +97,13 @@ export function createStore(db: PalaceDatabase, onError: (message: string) => vo
       tables.load((name) => {
         const rows = rowsOf[TABLE_NAMES.indexOf(name)].map((row) => row.value);
         // A number is never used again, also when the stored next number is missing.
-        const nextId = rows.reduce<number>((next, row) => {
-          const key = (row as Record<string, unknown>).id;
-          return typeof key === 'number' ? Math.max(next, key + 1) : next;
-        }, Number(stateOf.get(nextIdKey(name))) || 1);
+        const nextId = rows.reduce<number>(
+          (next, row) => {
+            const key = (row as Record<string, unknown>).id;
+            return typeof key === 'number' ? Math.max(next, key + 1) : next;
+          },
+          Number(stateOf.get(nextIdKey(name))) || 1,
+        );
         return { rows, nextId };
       });
       settings.load(stateOf.get(SETTINGS_KEY));

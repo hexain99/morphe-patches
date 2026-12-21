@@ -20,7 +20,8 @@ export function useIndexing(app: App, chatId: string | null): IndexProgress | un
   );
 }
 
-export const indexingLabel = (progress: IndexProgress) => `뜻 찾기 준비 ${progress.done}/${progress.total}`;
+export const indexingLabel = (progress: IndexProgress) =>
+  `의미 검색 준비 ${progress.done}/${progress.total}`;
 
 /** A pulsing note of work the plugin does for the chat in the background. */
 export function BusyPill(props: { label: string; first: boolean }) {
@@ -31,7 +32,17 @@ export function BusyPill(props: { label: string; first: boolean }) {
     return () => clearTimeout(timer);
   }, [on]);
   return (
-    <View pointerEvents="none" row items="center" gap={6} border borderColor="border" rounded={12} bg="card" style={{ marginLeft: props.first ? 'auto' : 0, paddingHorizontal: 10, paddingVertical: 4 }}>
+    <View
+      pointerEvents="none"
+      row
+      items="center"
+      gap={6}
+      border
+      borderColor="border"
+      rounded={12}
+      bg="card"
+      style={{ marginLeft: props.first ? 'auto' : 0, paddingHorizontal: 10, paddingVertical: 4 }}
+    >
       <View width={8} height={8} rounded={4} bg="green" style={{ opacity: on ? 1 : 0.35 }} />
       <Typo size="xs" leading="none" fontColor="mutedForeground" numberOfLines={1}>
         {props.label}

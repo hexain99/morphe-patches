@@ -9,7 +9,12 @@ import { cursorTrail, errorMessage, isRecord, sleep } from '../../../lib/util.ts
  * One call on Crack's API client. Resolves to the response body; rejects with an error whose
  * `status` is the HTTP status when the server answered with an error.
  */
-export type CrackRequest = (client: 'CrackGen' | 'Crack', method: 'get' | 'patch', path: string, data?: Record<string, unknown>) => Promise<unknown>;
+export type CrackRequest = (
+  client: 'CrackGen' | 'Crack',
+  method: 'get' | 'patch',
+  path: string,
+  data?: Record<string, unknown>,
+) => Promise<unknown>;
 
 export interface CrackChat {
   /** Tells the reader which API a chat belongs to, so it need not find out by trial. */
@@ -17,7 +22,11 @@ export interface CrackChat {
   /** The chat's newest messages, oldest first. Rejects with a message for the user when Crack's API fails. */
   fetchLogs(chatId: string, maxCount: number): Promise<RawChatMessage[]>;
   getMessage(chatId: string, messageId: string): Promise<RawChatMessage | null>;
-  patchMessage(chatId: string, messageId: string, text: string): Promise<{ ok: boolean; status: number; error?: string }>;
+  patchMessage(
+    chatId: string,
+    messageId: string,
+    text: string,
+  ): Promise<{ ok: boolean; status: number; error?: string }>;
   /** The chat's title, or '' when it cannot be read. */
   title(chatId: string): Promise<string>;
   /** The name of the persona the user plays in the chat, or null. */
@@ -38,13 +47,28 @@ const PAGE_SIZE = 20;
  * The requests that read a chat's memory, per kind of memory, and whether its items have titles.
  * A character chat has one list; an episode chat has one per kind.
  */
-const MEMORY_REQUESTS: Record<ChatKind, { kind: keyof ChatMemories; params?: Record<string, unknown>; titled: boolean }[]> = {
+const MEMORY_REQUESTS: Record<
+  ChatKind,
+  { kind: keyof ChatMemories; params?: Record<string, unknown>; titled: boolean }[]
+> = {
   character: [{ kind: 'goal', titled: false }],
   episode: [
     { kind: 'goal', params: { limit: 10 }, titled: false },
-    { kind: 'shortTerm', params: { limit: 20, type: 'shortTerm', orderBy: 'newest' }, titled: true },
-    { kind: 'relationship', params: { limit: 20, type: 'relationship', orderBy: 'newest' }, titled: true },
-    { kind: 'longTerm', params: { limit: 20, type: 'longTerm', orderBy: 'newest', filter: 'all' }, titled: true },
+    {
+      kind: 'shortTerm',
+      params: { limit: 20, type: 'shortTerm', orderBy: 'newest' },
+      titled: true,
+    },
+    {
+      kind: 'relationship',
+      params: { limit: 20, type: 'relationship', orderBy: 'newest' },
+      titled: true,
+    },
+    {
+      kind: 'longTerm',
+      params: { limit: 20, type: 'longTerm', orderBy: 'newest', filter: 'all' },
+      titled: true,
+    },
   ],
 };
 
@@ -79,9 +103,11 @@ interface ChatProfiles extends Json {
   chatProfiles: unknown[];
 }
 
-const isRoom = (value: Json): value is Room => value._id != null || value.title != null || value.story != null || value.character != null;
+const isRoom = (value: Json): value is Room =>
+  value._id != null || value.title != null || value.story != null || value.character != null;
 const isMessagePage = (value: Json): value is MessagePage => Array.isArray(value.messages);
-const isIdentified = (value: Json): value is Identified => typeof value._id === 'string' || typeof value._id === 'number';
+const isIdentified = (value: Json): value is Identified =>
+  typeof value._id === 'string' || typeof value._id === 'number';
 const isChatProfiles = (value: Json): value is ChatProfiles => Array.isArray(value.chatProfiles);
 
 /** The memory items of a response: its `data`, or the `summaries` in it. Empty unless the request succeeded. */
@@ -115,7 +141,12 @@ function messagePayload(body: unknown): RawChatMessage | null {
 /** The message in one object of Crack's, or null when the object is not a message. */
 export function toMessage(raw: Json): RawChatMessage | null {
   const id = raw._id || raw.id || raw.messageId;
-  const content = typeof raw.content === 'string' ? raw.content : typeof raw.message === 'string' ? raw.message : null;
+  const content =
+    typeof raw.content === 'string'
+      ? raw.content
+      : typeof raw.message === 'string'
+        ? raw.message
+        : null;
   if ((typeof id !== 'string' && typeof id !== 'number') || content === null) return null;
   return { id: String(id), role: typeof raw.role === 'string' ? raw.role : '', content };
 }
@@ -128,21 +159,32 @@ function idOf(value: unknown): string {
 
 /** The `name` of an object of Crack's, or ''. */
 function nameOf(value: unknown): string {
-  return isRecord(value) && (typeof value.name === 'string' || typeof value.name === 'number') ? String(value.name) : '';
+  return isRecord(value) && (typeof value.name === 'string' || typeof value.name === 'number')
+    ? String(value.name)
+    : '';
 }
 
 function describeLogError(error: unknown): string {
   const status = statusOf(error);
-  if (status === 401 || status === 403) return `크랙 로그인 토큰 만료 (HTTP ${status}). 앱을 다시 시작한 뒤 다시 시도`;
+  if (status === 401 || status === 403)
+    return `크랙 로그인 토큰 만료 (HTTP ${status}). 앱을 다시 시작한 뒤 다시 시도`;
   if (status) return `크랙 대화 API 오류 (HTTP ${status})`;
   return `크랙 대화 API 호출 실패 (${errorMessage(error).slice(0, 120)})`;
 }
 
-export function createCrackChat(request: CrackRequest, wait: (ms: number) => Promise<void> = sleep): CrackChat {
+export function createCrackChat(
+  request: CrackRequest,
+  wait: (ms: number) => Promise<void> = sleep,
+): CrackChat {
   const kinds = new Map<string, ChatKind>();
 
   /** Calls the chat's API, trying the other chat product when the first does not know the chat. */
-  async function chatRequest(method: 'get' | 'patch', chatId: string, suffix: string, data?: Record<string, unknown>): Promise<unknown> {
+  async function chatRequest(
+    method: 'get' | 'patch',
+    chatId: string,
+    suffix: string,
+    data?: Record<string, unknown>,
+  ): Promise<unknown> {
     const first = kinds.get(chatId) || 'episode';
     const order: ChatKind[] = [first, first === 'episode' ? 'character' : 'episode'];
     let lastError: unknown = new Error('채팅방 API 후보가 없습니다.');
@@ -177,7 +219,10 @@ export function createCrackChat(request: CrackRequest, wait: (ms: number) => Pro
         while (newestFirst.length < maxCount) {
           const params: Record<string, unknown> = { limit: PAGE_SIZE, sortOrder: 'desc' };
           if (cursor !== undefined) params.cursor = cursor;
-          const page = payload(await chatRequest('get', chatId, '/messages', params), isMessagePage);
+          const page = payload(
+            await chatRequest('get', chatId, '/messages', params),
+            isMessagePage,
+          );
           if (!page) throw new Error('크랙 API 응답 형식 오류');
           for (const raw of page.messages) {
             const message = isRecord(raw) ? toMessage(raw) : null;
@@ -190,7 +235,11 @@ export function createCrackChat(request: CrackRequest, wait: (ms: number) => Pro
           await wait(20);
         }
       } catch (error) {
-        throw new Error(statusOf(error) || !/^크랙/.test(errorMessage(error)) ? describeLogError(error) : errorMessage(error));
+        throw new Error(
+          statusOf(error) || !/^크랙/.test(errorMessage(error))
+            ? describeLogError(error)
+            : errorMessage(error),
+        );
       }
       return newestFirst.reverse();
     },
@@ -207,10 +256,18 @@ export function createCrackChat(request: CrackRequest, wait: (ms: number) => Pro
     async patchMessage(chatId, messageId, text) {
       if (!chatId || !messageId) return { ok: false, status: 0, error: 'auth_or_id_missing' };
       try {
-        const body = await chatRequest('patch', chatId, `/messages/${messageId}`, { message: text });
+        const body = await chatRequest('patch', chatId, `/messages/${messageId}`, {
+          message: text,
+        });
         if (!isRecord(body)) return { ok: true, status: 200 };
         const failed = (body.result != null && body.result !== 'SUCCESS') || body.ok === false;
-        return failed ? { ok: false, status: 200, error: typeof body.result === 'string' && body.result ? body.result : 'rejected' } : { ok: true, status: 200 };
+        return failed
+          ? {
+              ok: false,
+              status: 200,
+              error: typeof body.result === 'string' && body.result ? body.result : 'rejected',
+            }
+          : { ok: true, status: 200 };
       } catch (error) {
         return { ok: false, status: statusOf(error), error: errorMessage(error) };
       }
@@ -220,7 +277,11 @@ export function createCrackChat(request: CrackRequest, wait: (ms: number) => Pro
       try {
         const data = await room(chatId);
         if (!data) return '';
-        return nameOf(data.story) || nameOf(data.character) || (typeof data.title === 'string' ? data.title : '');
+        return (
+          nameOf(data.story) ||
+          nameOf(data.character) ||
+          (typeof data.title === 'string' ? data.title : '')
+        );
       } catch {
         return '';
       }
@@ -233,8 +294,13 @@ export function createCrackChat(request: CrackRequest, wait: (ms: number) => Pro
         if (nameOf(profile)) return nameOf(profile);
         const user = payload(await request('Crack', 'get', '/profiles'), isIdentified);
         if (!user) return null;
-        const list = payload(await request('Crack', 'get', `/profiles/${user._id}/chat-profiles`), isChatProfiles);
-        const persona = list?.chatProfiles.find((item) => isRecord(item) && item._id === profile._id);
+        const list = payload(
+          await request('Crack', 'get', `/profiles/${user._id}/chat-profiles`),
+          isChatProfiles,
+        );
+        const persona = list?.chatProfiles.find(
+          (item) => isRecord(item) && item._id === profile._id,
+        );
         return nameOf(persona) || null;
       } catch {
         return null;
@@ -247,7 +313,10 @@ export function createCrackChat(request: CrackRequest, wait: (ms: number) => Pro
         // The paths of Crack's links to its chat screens (EpisodeChatScreen, CharacterChatScreen), which its manifest takes.
         const story = idOf(data?.story);
         const character = idOf(data?.character);
-        const path = kinds.get(chatId) === 'character' ? character && `single-character-chat/${character}` : story && `episode-chat/${story}`;
+        const path =
+          kinds.get(chatId) === 'character'
+            ? character && `single-character-chat/${character}`
+            : story && `episode-chat/${story}`;
         return path ? `https://crack.wrtn.ai/${path}/${encodeURIComponent(chatId)}` : null;
       } catch {
         return null;
@@ -258,10 +327,19 @@ export function createCrackChat(request: CrackRequest, wait: (ms: number) => Pro
       const memories: ChatMemories = { goal: [], shortTerm: [], longTerm: [], relationship: [] };
       for (const { kind, params, titled } of MEMORY_REQUESTS[kinds.get(chatId) || 'episode']) {
         try {
-          const body = await request('CrackGen', 'get', `${BASES[kinds.get(chatId) || 'episode'](chatId)}/summaries`, params);
+          const body = await request(
+            'CrackGen',
+            'get',
+            `${BASES[kinds.get(chatId) || 'episode'](chatId)}/summaries`,
+            params,
+          );
           memories[kind] = summariesOf(body).flatMap((item) => {
             if (!isRecord(item) || typeof item.summary !== 'string' || !item.summary) return [];
-            return [titled && typeof item.title === 'string' && item.title ? `${item.title}: ${item.summary}` : item.summary];
+            return [
+              titled && typeof item.title === 'string' && item.title
+                ? `${item.title}: ${item.summary}`
+                : item.summary,
+            ];
           });
         } catch {
           // Without this kind of memory the others still help.
@@ -292,7 +370,11 @@ interface QueryClient {
 }
 
 function isQueryClient(value: unknown): value is QueryClient {
-  return isRecord(value) && typeof value.getQueryCache === 'function' && typeof value.setQueryData === 'function';
+  return (
+    isRecord(value) &&
+    typeof value.getQueryCache === 'function' &&
+    typeof value.setQueryData === 'function'
+  );
 }
 
 /** A page of an infinite query over a chat's messages. */
@@ -308,7 +390,16 @@ export function withMessageContent(data: unknown, messageId: string, content: st
   if (!pages.some((page) => isMessageListPage(page) && page.messages.some(holds))) return data;
   return {
     ...data,
-    pages: pages.map((page) => (isMessageListPage(page) ? { ...page, messages: page.messages.map((message) => (isRecord(message) && holds(message) ? { ...message, content } : message)) } : page)),
+    pages: pages.map((page) =>
+      isMessageListPage(page)
+        ? {
+            ...page,
+            messages: page.messages.map((message) =>
+              isRecord(message) && holds(message) ? { ...message, content } : message,
+            ),
+          }
+        : page,
+    ),
   };
 }
 
@@ -337,10 +428,16 @@ export function nativeShowMessage(): ShowMessage {
 export function nativeCrackRequest(): CrackRequest {
   return async (client, method, path, data) => {
     const [exports] = palace.modules.lookupModule(palace.modules.withProps('ApiInstance'));
-    const api = isRecord(exports) && isRecord(exports.ApiInstance) ? exports.ApiInstance[client] : undefined;
+    const api =
+      isRecord(exports) && isRecord(exports.ApiInstance) ? exports.ApiInstance[client] : undefined;
     if (!isApiClient(api)) throw new Error('크랙 API 모듈을 찾지 못함');
-    const response = method === 'get' ? await api.get(path, data ? { params: data } : undefined) : await api.patch(path, data);
+    const response =
+      method === 'get'
+        ? await api.get(path, data ? { params: data } : undefined)
+        : await api.patch(path, data);
     // axios resolves to {data, status, ...}; an interceptor may already have unwrapped it.
-    return isRecord(response) && 'data' in response && 'status' in response ? response.data : response;
+    return isRecord(response) && 'data' in response && 'status' in response
+      ? response.data
+      : response;
   };
 }

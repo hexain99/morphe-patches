@@ -2,7 +2,16 @@
 // than one plugin adds a row, each by wrapping the list, so one plugin's wrapper may get what
 // another's rendered: the list inside a fragment, next to that plugin's modal.
 import { findDesignSystem } from './crack.ts';
-import { childrenOf, type ElementOf, h, isElement, isFragment, isFunctionComponent, type Node, withChildren } from './react.ts';
+import {
+  childrenOf,
+  type ElementOf,
+  h,
+  isElement,
+  isFragment,
+  isFunctionComponent,
+  type Node,
+  withChildren,
+} from './react.ts';
 
 /** The props of a row of the list that leads somewhere (MyPageListItem): `rightIcon` is its chevron. */
 interface ListItemProps {
@@ -33,20 +42,42 @@ function addRow(list: Node, title: string, onPress: () => void, after?: string):
     // Another plugin's wrapper rendered this: the list is one of the fragment's children.
     for (let i = 0; i < children.length; i++) {
       const changed = addRow(children[i], title, onPress, after);
-      if (changed !== undefined) return withChildren(list, ...children.slice(0, i), changed, ...children.slice(i + 1));
+      if (changed !== undefined)
+        return withChildren(list, ...children.slice(0, i), changed, ...children.slice(i + 1));
     }
     return undefined;
   }
-  const model = children.flatMap((group) => (isElement(group) ? childrenOf(group) : [])).find(isLinkRow);
+  const model = children
+    .flatMap((group) => (isElement(group) ? childrenOf(group) : []))
+    .find(isLinkRow);
   if (!model) return undefined;
-  const row = h(model.type, { key: `plugin:${title}`, title, rightIcon: model.props.rightIcon, onPress });
-  const byAfter = after === undefined ? -1 : children.findIndex((group) => isElement(group) && childrenOf(group).some((node) => hasTitle(node, after)));
-  const at = byAfter >= 0 ? byAfter : children.findIndex((group) => isElement(group) && childrenOf(group).some(isLinkRow));
+  const row = h(model.type, {
+    key: `plugin:${title}`,
+    title,
+    rightIcon: model.props.rightIcon,
+    onPress,
+  });
+  const byAfter =
+    after === undefined
+      ? -1
+      : children.findIndex(
+          (group) => isElement(group) && childrenOf(group).some((node) => hasTitle(node, after)),
+        );
+  const at =
+    byAfter >= 0
+      ? byAfter
+      : children.findIndex((group) => isElement(group) && childrenOf(group).some(isLinkRow));
   const group = children[at];
   if (!isElement(group)) return undefined;
   const rows = childrenOf(group);
-  const index = byAfter >= 0 && after !== undefined ? rows.findIndex((node) => hasTitle(node, after)) + 1 : 0;
-  return withChildren(list, ...children.slice(0, at), withChildren(group, ...rows.slice(0, index), row, ...rows.slice(index)), ...children.slice(at + 1));
+  const index =
+    byAfter >= 0 && after !== undefined ? rows.findIndex((node) => hasTitle(node, after)) + 1 : 0;
+  return withChildren(
+    list,
+    ...children.slice(0, at),
+    withChildren(group, ...rows.slice(0, index), row, ...rows.slice(index)),
+    ...children.slice(at + 1),
+  );
 }
 
 /**
@@ -62,7 +93,9 @@ export function registerSettingRow(title: string, onPress: () => void, after?: s
     if (!isFunctionComponent(SettingList)) return SettingList;
     return function PluginSettingList(props: object) {
       const list = SettingList(props);
-      return registered && findDesignSystem() ? (addRow(list, title, onPress, after) ?? list) : list;
+      return registered && findDesignSystem()
+        ? (addRow(list, title, onPress, after) ?? list)
+        : list;
     };
   });
   return () => {

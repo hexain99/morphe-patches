@@ -13,7 +13,17 @@ import type { Provider } from './credentials.ts';
  * - `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`: the provider's level of that name.
  * - `budget`: as many thinking tokens as the call's `reasoningBudget`, for a model that takes a budget.
  */
-export type AiReasoning = 'default' | 'off' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'budget';
+export type AiReasoning =
+  | 'default'
+  | 'off'
+  | 'none'
+  | 'minimal'
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'xhigh'
+  | 'max'
+  | 'budget';
 
 /** The fewest and the most thinking tokens a model takes as its budget. -1 lets the model decide. */
 export interface AiBudget {
@@ -51,7 +61,15 @@ const EFFORTS: Option[] = [
   ['High', 'high'],
 ];
 /** An OpenAI-style request leaves the effort out for the first two, and states each of the others. */
-const OPENAI_STYLE: Option[] = [DEFAULT, ['보내지 않음', 'off'], ['None', 'none'], ['Minimal', 'minimal'], ...EFFORTS, ['XHigh', 'xhigh'], ['Max', 'max']];
+const OPENAI_STYLE: Option[] = [
+  DEFAULT,
+  ['보내지 않음', 'off'],
+  ['None', 'none'],
+  ['Minimal', 'minimal'],
+  ...EFFORTS,
+  ['XHigh', 'xhigh'],
+  ['Max', 'max'],
+];
 
 const NONE: ReasoningControls = { reasoning: [DEFAULT] };
 
@@ -60,27 +78,45 @@ type GeminiKind = 'levels' | 'budget' | 'none';
 /** How a Gemini model takes its thinking, by its name: a level from Gemini 3 on, a token budget for Gemini 2.5, and nothing for a name that tells neither. */
 function geminiKind(model: string, override?: ReasoningOverride | ''): GeminiKind {
   if (override) return override;
-  const name = model.trim().toLowerCase().replace(/^models\//, '');
-  if (/^gemini-(([3-9]|\d{2,})(\.|-)|[a-z]+$)/.test(name) || name.includes('gemini-2.0-flash-thinking')) return 'levels';
+  const name = model
+    .trim()
+    .toLowerCase()
+    .replace(/^models\//, '');
+  if (
+    /^gemini-(([3-9]|\d{2,})(\.|-)|[a-z]+$)/.test(name) ||
+    name.includes('gemini-2.0-flash-thinking')
+  )
+    return 'levels';
   return name.includes('gemini-2.5') ? 'budget' : 'none';
 }
 
 /** Gemini 2.5 Pro thinks with up to 32,768 tokens, and the Flash models with up to 24,576. */
-const geminiBudget = (model: string): AiBudget => ({ min: -1, max: model.toLowerCase().includes('pro') ? 32768 : 24576 });
+const geminiBudget = (model: string): AiBudget => ({
+  min: -1,
+  max: model.toLowerCase().includes('pro') ? 32768 : 24576,
+});
 
 /**
  * The reasoning values a provider's model takes. A model whose name tells nothing, such as a typed
  * one, gets what every model of the provider takes, and for Gemini only the default: a custom
  * model's `override` says more.
  */
-export function reasoningControls(provider: Provider, model: string, override?: ReasoningOverride | ''): ReasoningControls {
+export function reasoningControls(
+  provider: Provider,
+  model: string,
+  override?: ReasoningOverride | '',
+): ReasoningControls {
   if (override === 'none') return NONE;
   switch (provider) {
     case 'gemini':
     case 'firebase': {
       const kind = geminiKind(model, override);
       if (kind === 'levels') return { reasoning: [DEFAULT, ...GEMINI_LEVELS] };
-      if (kind === 'budget') return { reasoning: [DEFAULT, ['끄기(2.5)', 'off'], ...GEMINI_LEVELS, ['예산', 'budget']], budget: geminiBudget(model) };
+      if (kind === 'budget')
+        return {
+          reasoning: [DEFAULT, ['끄기(2.5)', 'off'], ...GEMINI_LEVELS, ['예산', 'budget']],
+          budget: geminiBudget(model),
+        };
       return NONE;
     }
     case 'deepseek':
@@ -96,10 +132,12 @@ export function reasoningControls(provider: Provider, model: string, override?: 
   }
 }
 
-const clean = (reasoning: string | undefined): string => (reasoning || '').trim().toLowerCase() || 'default';
+const clean = (reasoning: string | undefined): string =>
+  (reasoning || '').trim().toLowerCase() || 'default';
 
 /** The level a Gemini model that takes levels is asked at for a token budget. */
-const levelOfBudget = (budget: number): string => (budget >= 4096 ? 'high' : budget >= 2048 ? 'medium' : budget >= 1024 ? 'low' : 'minimal');
+const levelOfBudget = (budget: number): string =>
+  budget >= 4096 ? 'high' : budget >= 2048 ? 'medium' : budget >= 1024 ? 'low' : 'minimal';
 
 const DEFAULT_BUDGET = 2048;
 
@@ -107,30 +145,60 @@ const DEFAULT_BUDGET = 2048;
  * The value among a model's own that a call with `reasoning` acts as, for a settings screen to show
  * what a call does with a stored value the model does not take. `default` when it acts as none.
  */
-export function effectiveReasoning(model: { provider: Provider; reasoning: readonly Option[]; budget?: AiBudget }, reasoning: string | undefined, budget?: number): string {
+export function effectiveReasoning(
+  model: { provider: Provider; reasoning: readonly Option[]; budget?: AiBudget },
+  reasoning: string | undefined,
+  budget?: number,
+): string {
   const value = clean(reasoning);
   const takes = (each: string) => model.reasoning.some(([, allowed]) => allowed === each);
   if (takes(value)) return value;
   let acted = 'default';
   if (model.provider === 'antigravity') acted = thinkingLevel(value) ?? 'default';
   else if (model.provider === 'deepseek') acted = value === 'xhigh' ? 'max' : 'default';
-  else if ((model.provider === 'gemini' || model.provider === 'firebase') && !model.budget) acted = value === 'budget' ? levelOfBudget(budget ?? DEFAULT_BUDGET) : value === 'off' ? 'minimal' : 'default';
+  else if ((model.provider === 'gemini' || model.provider === 'firebase') && !model.budget)
+    acted =
+      value === 'budget'
+        ? levelOfBudget(budget ?? DEFAULT_BUDGET)
+        : value === 'off'
+          ? 'minimal'
+          : 'default';
   return takes(acted) ? acted : 'default';
 }
 
 /** Gemini's thinking options for a value, as the model takes them. Empty when nothing is to be asked. */
-function geminiThinking(model: string, kind: GeminiKind, value: string, budget: number): ThinkingConfig {
+function geminiThinking(
+  model: string,
+  kind: GeminiKind,
+  value: string,
+  budget: number,
+): ThinkingConfig {
   if (value === 'default' || kind === 'none') return {};
   if (kind === 'levels') {
-    const level = value === 'budget' ? levelOfBudget(Math.max(0, budget)) : value === 'off' ? 'minimal' : ['minimal', 'low', 'medium', 'high'].includes(value) ? value : '';
+    const level =
+      value === 'budget'
+        ? levelOfBudget(Math.max(0, budget))
+        : value === 'off'
+          ? 'minimal'
+          : ['minimal', 'low', 'medium', 'high'].includes(value)
+            ? value
+            : '';
     if (!level) return {};
     // A Pro model has no "minimal" level.
-    return { thinkingLevel: level === 'minimal' && model.toLowerCase().includes('pro') ? 'low' : level };
+    return {
+      thinkingLevel: level === 'minimal' && model.toLowerCase().includes('pro') ? 'low' : level,
+    };
   }
   // Gemini 2.5 Pro cannot stop thinking.
   if (value === 'off') return model.toLowerCase().includes('pro') ? {} : { thinkingBudget: 0 };
-  if (value === 'budget') return { thinkingBudget: Math.min(geminiBudget(model).max, Math.max(-1, budget)) };
-  const budgets: Partial<Record<string, number>> = { minimal: 512, low: 1024, medium: 2048, high: 4096 };
+  if (value === 'budget')
+    return { thinkingBudget: Math.min(geminiBudget(model).max, Math.max(-1, budget)) };
+  const budgets: Partial<Record<string, number>> = {
+    minimal: 512,
+    low: 1024,
+    medium: 2048,
+    high: 4096,
+  };
   const thinkingBudget = budgets[value];
   return thinkingBudget === undefined ? {} : { thinkingBudget };
 }
@@ -154,20 +222,35 @@ export interface ProviderReasoning {
  *   left out for "default" and "off". Antigravity: the model's thinking tier.
  * A value the model does not take asks nothing, so the model thinks as it does by itself.
  */
-export function providerReasoning(provider: Provider, model: string, reasoning: string | undefined, budget?: number, override?: ReasoningOverride | ''): ProviderReasoning {
+export function providerReasoning(
+  provider: Provider,
+  model: string,
+  reasoning: string | undefined,
+  budget?: number,
+  override?: ReasoningOverride | '',
+): ProviderReasoning {
   const value = clean(reasoning);
   switch (provider) {
     case 'gemini':
     case 'firebase':
-      return { thinkingConfig: override === 'none' ? {} : geminiThinking(model, geminiKind(model, override), value, budget ?? DEFAULT_BUDGET) };
+      return {
+        thinkingConfig:
+          override === 'none'
+            ? {}
+            : geminiThinking(model, geminiKind(model, override), value, budget ?? DEFAULT_BUDGET),
+      };
     case 'deepseek':
       if (value === 'off') return { deepSeekThinking: false };
-      return value === 'high' || value === 'max' || value === 'xhigh' ? { deepSeekThinking: true, deepSeekReasoning: value === 'high' ? 'high' : 'max' } : {};
+      return value === 'high' || value === 'max' || value === 'xhigh'
+        ? { deepSeekThinking: true, deepSeekReasoning: value === 'high' ? 'high' : 'max' }
+        : {};
     case 'anthropic':
     case 'antigravity':
     case 'openrouter':
     case 'openai':
     case 'codex':
-      return { effort: override === 'none' || value === 'default' || value === 'budget' ? 'off' : value };
+      return {
+        effort: override === 'none' || value === 'default' || value === 'budget' ? 'off' : value,
+      };
   }
 }

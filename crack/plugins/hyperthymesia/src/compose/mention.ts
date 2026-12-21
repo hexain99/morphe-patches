@@ -23,14 +23,20 @@ export function mentionAt(draft: string, cursor: number): Mention | null {
 export function withoutMention(draft: string, mention: Mention): string {
   const before = draft.slice(0, mention.start);
   const after = draft.slice(mention.end);
-  return before && after && /\s$/.test(before) && /^\s/.test(after) ? before + after.slice(1) : before + after;
+  return before && after && /\s$/.test(before) && /^\s/.test(after)
+    ? before + after.slice(1)
+    : before + after;
 }
 
 /**
  * Opens or closes an `@` search at `[start, end]`: removes an active token at a collapsed cursor,
  * or inserts `@` with a leading space when it would otherwise touch the preceding word.
  */
-export function toggleMention(draft: string, start: number, end: number): { draft: string; cursor: number } {
+export function toggleMention(
+  draft: string,
+  start: number,
+  end: number,
+): { draft: string; cursor: number } {
   const from = Math.max(0, Math.min(start, draft.length));
   const to = Math.max(from, Math.min(end, draft.length));
   const found = from === to ? mentionAt(draft, to) : null;

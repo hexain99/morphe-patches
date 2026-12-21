@@ -14,22 +14,56 @@ function withoutId(entry: LoreEntry): NewLoreEntry {
 }
 
 /** Stores the entry as it is now as a version of it, keeping the newest 20. */
-export function saveEntryVersion(db: Database, entry: LoreEntry, reason: string, now: number = Date.now()): void {
+export function saveEntryVersion(
+  db: Database,
+  entry: LoreEntry,
+  reason: string,
+  now: number = Date.now(),
+): void {
   const snapshot = withoutId(entry);
-  db.entryVersions.put({ entryId: entry.id, ts: now, turn: 0, reason: reason || 'auto', snapshot, snapshotGzip: '', snapshotEncoding: '' });
-  const versions = db.entryVersions.filter((row) => row.entryId === entry.id).sort((a, b) => a.ts - b.ts || a.id - b.id);
-  const dropped = new Set(versions.slice(0, Math.max(0, versions.length - MAX_ENTRY_VERSIONS)).map((row) => row.id));
+  db.entryVersions.put({
+    entryId: entry.id,
+    ts: now,
+    turn: 0,
+    reason: reason || 'auto',
+    snapshot,
+    snapshotGzip: '',
+    snapshotEncoding: '',
+  });
+  const versions = db.entryVersions
+    .filter((row) => row.entryId === entry.id)
+    .sort((a, b) => a.ts - b.ts || a.id - b.id);
+  const dropped = new Set(
+    versions.slice(0, Math.max(0, versions.length - MAX_ENTRY_VERSIONS)).map((row) => row.id),
+  );
   if (dropped.size) db.entryVersions.deleteWhere((row) => dropped.has(row.id));
 }
 
 /** Stores a pack's entries as a snapshot of it, keeping the newest 3. */
-export function createSnapshot(db: Database, packName: string, label: string, type = 'auto', now: number = Date.now()): void {
-  const data = db.entries
-    .filter((entry) => entry.packName === packName)
-    .map(withoutId);
-  db.snapshots.put({ packName, timestamp: now, label: label || '자동 저장', type, data, dataGzip: '', dataEncoding: '', itemCount: data.length });
-  const snapshots = db.snapshots.filter((row) => row.packName === packName).sort((a, b) => a.timestamp - b.timestamp || a.id - b.id);
-  const dropped = new Set(snapshots.slice(0, Math.max(0, snapshots.length - MAX_PACK_SNAPSHOTS)).map((row) => row.id));
+export function createSnapshot(
+  db: Database,
+  packName: string,
+  label: string,
+  type = 'auto',
+  now: number = Date.now(),
+): void {
+  const data = db.entries.filter((entry) => entry.packName === packName).map(withoutId);
+  db.snapshots.put({
+    packName,
+    timestamp: now,
+    label: label || '자동 저장',
+    type,
+    data,
+    dataGzip: '',
+    dataEncoding: '',
+    itemCount: data.length,
+  });
+  const snapshots = db.snapshots
+    .filter((row) => row.packName === packName)
+    .sort((a, b) => a.timestamp - b.timestamp || a.id - b.id);
+  const dropped = new Set(
+    snapshots.slice(0, Math.max(0, snapshots.length - MAX_PACK_SNAPSHOTS)).map((row) => row.id),
+  );
   if (dropped.size) db.snapshots.deleteWhere((row) => dropped.has(row.id));
 }
 

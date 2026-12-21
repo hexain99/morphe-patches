@@ -23,7 +23,9 @@ function isChatPayload(value: unknown): value is ChatPayload {
 
 /** The chat a socket serves. Character chats use their own namespace; episode chats use "/v3/chats". */
 function chatKindOf(socket: unknown): ChatKind {
-  return isRecord(socket) && typeof socket.nsp === 'string' && /character/i.test(socket.nsp) ? 'character' : 'episode';
+  return isRecord(socket) && typeof socket.nsp === 'string' && /character/i.test(socket.nsp)
+    ? 'character'
+    : 'episode';
 }
 
 export interface SendHookDeps {
@@ -61,7 +63,12 @@ export function createSocketHooks(deps: SendHookDeps): SocketHooks {
     if (payload.result != null && payload.result !== 'success') return;
     try {
       const reply = toMessage(payload.data);
-      const chatId = typeof payload.data.chatId === 'string' && payload.data.chatId ? payload.data.chatId : isRecord(this) ? entered.get(this) : undefined;
+      const chatId =
+        typeof payload.data.chatId === 'string' && payload.data.chatId
+          ? payload.data.chatId
+          : isRecord(this)
+            ? entered.get(this)
+            : undefined;
       if (reply && chatId) deps.onReply({ chatId, kind: chatKindOf(this) }, reply);
     } catch (error) {
       deps.warn(`Handling a finished reply failed: ${errorMessage(error)}`);
@@ -81,7 +88,12 @@ export function createSocketHooks(deps: SendHookDeps): SocketHooks {
       }
     }
     // A message that already carries an out-of-character note is the user's own instruction: leave it alone.
-    if (event !== 'send' || typeof original !== 'string' || !original.length || original.includes('OOC:')) {
+    if (
+      event !== 'send' ||
+      typeof original !== 'string' ||
+      !original.length ||
+      original.includes('OOC:')
+    ) {
       return emit(...args);
     }
     // Another plugin's chat: its message goes out now, ahead of any message held here.
@@ -89,14 +101,20 @@ export function createSocketHooks(deps: SendHookDeps): SocketHooks {
     const sendOriginal = () => emit(...args);
     let injected: Promise<string>;
     try {
-      const prevMessageId = typeof payload.prevMessageId === 'string' && payload.prevMessageId ? payload.prevMessageId : undefined;
+      const prevMessageId =
+        typeof payload.prevMessageId === 'string' && payload.prevMessageId
+          ? payload.prevMessageId
+          : undefined;
       injected = deps.inject({ chatId, kind: chatKindOf(this) }, original, prevMessageId);
     } catch (error) {
       deps.warn(`Lore injection failed, sending the message as typed: ${errorMessage(error)}`);
       return sendOriginal();
     }
     const ready: Promise<() => void> = injected.then(
-      (message) => (message === original ? sendOriginal : () => emit(event, { ...payload, message }, ...args.slice(2))),
+      (message) =>
+        message === original
+          ? sendOriginal
+          : () => emit(event, { ...payload, message }, ...args.slice(2)),
       (error) => {
         deps.warn(`Lore injection failed, sending the message as typed: ${errorMessage(error)}`);
         return sendOriginal;
@@ -133,25 +151,28 @@ function isSocketModule(exports: unknown): exports is SocketModule {
 /** Hooks Crack's Socket.IO client, now when its module has loaded or else when it loads. Returns the undo. */
 export function installSendHook(deps: SendHookDeps): () => void {
   let unhook: (() => void) | null = null;
-  const stopWaiting = palace.modules.getModules(palace.modules.withProps('io', 'Manager', 'Socket'), (exports) => {
-    if (unhook || !isSocketModule(exports)) return;
-    const hooks = createSocketHooks(deps);
-    const prototype = exports.Socket.prototype;
-    const unhookEmit = palace.patcher.instead(prototype, 'emit', hooks.emit);
-    let unhookReceived = () => {};
-    if (typeof prototype.emitEvent === 'function') {
-      unhookReceived = palace.patcher.before(prototype, 'emitEvent', function (args) {
-        // emitEvent takes one list: the event's name and what came with it.
-        if (Array.isArray(args[0])) hooks.received.call(this, args[0]);
-      });
-    } else {
-      deps.warn('This Socket.IO client has no emitEvent, so finished replies are not noticed');
-    }
-    unhook = () => {
-      unhookEmit();
-      unhookReceived();
-    };
-  });
+  const stopWaiting = palace.modules.getModules(
+    palace.modules.withProps('io', 'Manager', 'Socket'),
+    (exports) => {
+      if (unhook || !isSocketModule(exports)) return;
+      const hooks = createSocketHooks(deps);
+      const prototype = exports.Socket.prototype;
+      const unhookEmit = palace.patcher.instead(prototype, 'emit', hooks.emit);
+      let unhookReceived = () => {};
+      if (typeof prototype.emitEvent === 'function') {
+        unhookReceived = palace.patcher.before(prototype, 'emitEvent', function (args) {
+          // emitEvent takes one list: the event's name and what came with it.
+          if (Array.isArray(args[0])) hooks.received.call(this, args[0]);
+        });
+      } else {
+        deps.warn('This Socket.IO client has no emitEvent, so finished replies are not noticed');
+      }
+      unhook = () => {
+        unhookEmit();
+        unhookReceived();
+      };
+    },
+  );
   return () => {
     stopWaiting();
     if (unhook) unhook();

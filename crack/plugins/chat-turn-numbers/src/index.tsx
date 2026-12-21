@@ -41,7 +41,12 @@ interface MessagePage {
   nextCursor?: string | null;
 }
 
-type GetChatMessageList = (params: { chatId: string; cursor: string | undefined; limit: number; sortOrder: 'desc' }) => Promise<MessagePage | null | undefined>;
+type GetChatMessageList = (params: {
+  chatId: string;
+  cursor: string | undefined;
+  limit: number;
+  sortOrder: 'desc';
+}) => Promise<MessagePage | null | undefined>;
 
 interface ChatState {
   /** Newest first. */
@@ -59,7 +64,13 @@ interface ChatState {
 /** Crack's design system, as far as the label uses it. */
 interface DesignSystem {
   View: Component<{ ph: number; pt: number; children?: Node }>;
-  Typo: Component<{ size: 'xs'; weight: 'medium'; leading: 'none'; fontColor: 'lineGray2'; children?: Node }>;
+  Typo: Component<{
+    size: 'xs';
+    weight: 'medium';
+    leading: 'none';
+    fontColor: 'lineGray2';
+    children?: Node;
+  }>;
 }
 
 function isReply(message: Message | null | undefined): message is Reply {
@@ -67,7 +78,8 @@ function isReply(message: Message | null | undefined): message is Reply {
 }
 
 function errorText(error: unknown): string {
-  const stack: unknown = typeof error === 'object' && error !== null ? (error as { stack?: unknown }).stack : undefined;
+  const stack: unknown =
+    typeof error === 'object' && error !== null ? (error as { stack?: unknown }).stack : undefined;
   return String(stack || error);
 }
 
@@ -115,7 +127,15 @@ palace.plugin({
     function chatState(chatId: string): ChatState {
       let chat = chats.get(chatId);
       if (!chat) {
-        chat = { messages: [], ids: new Set(), synced: false, syncing: false, failedAt: 0, requested: new Set(), refetches: 0 };
+        chat = {
+          messages: [],
+          ids: new Set(),
+          synced: false,
+          syncing: false,
+          failedAt: 0,
+          requested: new Set(),
+          refetches: 0,
+        };
         chats.set(chatId, chat);
       }
       return chat;
@@ -149,25 +169,29 @@ palace.plugin({
       let counted = false;
 
       const next = (cursor: string | undefined): Promise<void> =>
-        Promise.resolve(fetchPage({ chatId, cursor, limit: PAGE_SIZE, sortOrder: 'desc' })).then((response) => {
-          let reachedSeen = false;
-          for (const message of (response && response.messages) || []) {
-            if (!message) continue;
-            if (chat.ids.has(message._id)) reachedSeen = true;
-            else fresh.push(message);
-          }
-          const nextCursor = response && response.nextCursor;
-          if (reachedSeen || !nextCursor) return;
-          follow(nextCursor);
-          if (++pages >= MAX_PAGES) throw new Error(`more than ${MAX_PAGES} pages`);
-          return next(nextCursor);
-        });
+        Promise.resolve(fetchPage({ chatId, cursor, limit: PAGE_SIZE, sortOrder: 'desc' })).then(
+          (response) => {
+            let reachedSeen = false;
+            for (const message of (response && response.messages) || []) {
+              if (!message) continue;
+              if (chat.ids.has(message._id)) reachedSeen = true;
+              else fresh.push(message);
+            }
+            const nextCursor = response && response.nextCursor;
+            if (reachedSeen || !nextCursor) return;
+            follow(nextCursor);
+            if (++pages >= MAX_PAGES) throw new Error(`more than ${MAX_PAGES} pages`);
+            return next(nextCursor);
+          },
+        );
 
       void next(undefined)
         .then(() => {
           if (!chat.synced && fresh.length) {
             const oldest = fresh[fresh.length - 1];
-            logger.log(`Chat ${chatId}: oldest message is ${oldest.role}, fields ${Object.keys(oldest).join(',')}`);
+            logger.log(
+              `Chat ${chatId}: oldest message is ${oldest.role}, fields ${Object.keys(oldest).join(',')}`,
+            );
           }
           chat.messages = fresh.concat(chat.messages);
           fresh.forEach((message) => chat.ids.add(message._id));
@@ -226,7 +250,12 @@ palace.plugin({
               // Replies of turns not counted yet, such as one just sent. Each starts one fetch, which
               // refetchLater repeats while the server does not list the reply.
               const unknown = (data as (Message | null)[])
-                .filter((message): message is Reply => isReply(message) && !turnNumbers.has(message.parentTurnId) && !chat.requested.has(message.parentTurnId))
+                .filter(
+                  (message): message is Reply =>
+                    isReply(message) &&
+                    !turnNumbers.has(message.parentTurnId) &&
+                    !chat.requested.has(message.parentTurnId),
+                )
                 .map((message) => message.parentTurnId);
               if ((!chat.synced || unknown.length) && sync(chatId, chat)) {
                 unknown.forEach((key) => chat.requested.add(key));
@@ -258,7 +287,9 @@ palace.plugin({
       getModules(
         (exports) => !!ownFunction(exports, 'useEpisodeChatMessageState'),
         (exports) => {
-          useEpisodeChatMessageState = (exports as { useEpisodeChatMessageState: typeof useEpisodeChatMessageState }).useEpisodeChatMessageState;
+          useEpisodeChatMessageState = (
+            exports as { useEpisodeChatMessageState: typeof useEpisodeChatMessageState }
+          ).useEpisodeChatMessageState;
         },
         { max: 1 },
       ),
@@ -282,13 +313,18 @@ palace.plugin({
     // (module 7168), the default export there, carry a Footer slot that draws outside any message.
     onCleanup(
       getModules(
-        (exports, id) => palace.metro.modules.get(id) === exports && !!ownFunction(exports, 'Footer'),
+        (exports, id) =>
+          palace.metro.modules.get(id) === exports && !!ownFunction(exports, 'Footer'),
         (exports, id) => {
           onCleanup(
             instead(exports as object, 'Footer', (args, original) => {
-              const message = useEpisodeChatMessageState ? useEpisodeChatMessageState().message : undefined;
+              const message = useEpisodeChatMessageState
+                ? useEpisodeChatMessageState().message
+                : undefined;
               const key = isReply(message) ? message.parentTurnId : undefined;
-              const turn = useSyncExternalStore(subscribe, () => (key ? turnNumbers.get(key) : undefined));
+              const turn = useSyncExternalStore(subscribe, () =>
+                key ? turnNumbers.get(key) : undefined,
+              );
               const footer = original(...args) as Node;
               if (!turn) return footer;
               return (

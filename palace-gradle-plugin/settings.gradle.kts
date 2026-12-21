@@ -6,4 +6,9 @@ dependencyResolutionManagement {
     repositories {
         mavenCentral()
     }
+    versionCatalogs {
+        create("palaceLibs") {
+            from(files("gradle/palace.versions.toml"))
+        }
+    }
 }

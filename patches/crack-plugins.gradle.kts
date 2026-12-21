@@ -7,6 +7,10 @@
 // settings.gradle.kts includes palace-gradle-plugin as a build, which is where this classpath comes
 // from. A plugins block would need the plugin before the Crack patches bring it.
 buildscript {
+    // Where the libraries the Gradle plugin depends on come from.
+    repositories {
+        mavenCentral()
+    }
     dependencies {
         classpath("app.crack:palace-gradle-plugin")
     }

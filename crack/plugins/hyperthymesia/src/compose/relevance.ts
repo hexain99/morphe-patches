@@ -18,7 +18,12 @@ const TIMEOUT_MS = 10000;
  * The revisions of the linked entries the draft is about. Null when the model could not say, so
  * none of them is.
  */
-export type CheckLinks = (chatId: string, draft: string, linked: readonly Recalled[], signal: AbortSignalLike) => Promise<ReadonlySet<number> | null>;
+export type CheckLinks = (
+  chatId: string,
+  draft: string,
+  linked: readonly Recalled[],
+  signal: AbortSignalLike,
+) => Promise<ReadonlySet<number> | null>;
 
 export interface RelevanceDeps {
   ai: Pick<Ai, 'decide'>;
@@ -30,10 +35,14 @@ export interface RelevanceDeps {
 
 function question(found: Recalled): NoulQuestion {
   return {
-    instructions: renderQuestion({ memory: statement(found.entry), linkedFrom: found.why.by === 'link' ? statement(found.why.from) : '' }),
+    instructions: renderQuestion({
+      memory: statement(found.entry),
+      linkedFrom: found.why.by === 'link' ? statement(found.why.from) : '',
+    }),
     criteria: {
       true: 'player_message speaks of what this memory says, or the reply to it would need the memory to stay consistent.',
-      false: 'The memory is about something player_message does not touch; it only shares a person, place, or thing with what the message speaks of.',
+      false:
+        'The memory is about something player_message does not touch; it only shares a person, place, or thing with what the message speaks of.',
     },
   };
 }
@@ -42,13 +51,29 @@ export function createCheckLinks(deps: RelevanceDeps): CheckLinks {
   return async (chatId, draft, linked, signal) => {
     const credential = deps.credential(chatId);
     if (!credential || !linked.length) return null;
-    const questions = Object.fromEntries(linked.map((found, index) => [`memory_${index}`, question(found)]));
-    const answer = await deps.ai.decide({ player_message: draft }, questions, { credential, timeoutMs: TIMEOUT_MS, signal });
+    const questions = Object.fromEntries(
+      linked.map((found, index) => [`memory_${index}`, question(found)]),
+    );
+    const answer = await deps.ai.decide({ player_message: draft }, questions, {
+      credential,
+      timeoutMs: TIMEOUT_MS,
+      signal,
+    });
     if (!answer.ok) {
-      if (answer.error.code !== 'cancelled') deps.warn(`Cannot check which linked reminders chat ${chatId}'s draft is about, so none is added: ${answer.error.message}`);
+      if (answer.error.code !== 'cancelled')
+        deps.warn(
+          `Cannot check which linked reminders chat ${chatId}'s draft is about, so none is added: ${answer.error.message}`,
+        );
       return null;
     }
-    for (const usage of answer.usage) deps.log(`Link check for chat ${chatId}: ${linked.length} reminders, ${usage.inTok} in, ${usage.outTok} out`);
-    return new Set(linked.flatMap((found, index) => (answer.value.probabilities[`memory_${index}`] >= RELEVANT ? [found.entry.revision] : [])));
+    for (const usage of answer.usage)
+      deps.log(
+        `Link check for chat ${chatId}: ${linked.length} reminders, ${usage.inTok} in, ${usage.outTok} out`,
+      );
+    return new Set(
+      linked.flatMap((found, index) =>
+        answer.value.probabilities[`memory_${index}`] >= RELEVANT ? [found.entry.revision] : [],
+      ),
+    );
   };
 }

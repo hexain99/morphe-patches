@@ -27,7 +27,11 @@ export interface RoomChoice {
 
 function isRoomChoice(value: unknown): value is RoomChoice {
   if (value == null || typeof value !== 'object') return false;
-  return typeof Reflect.get(value, 'owner') === 'function' && typeof Reflect.get(value, 'claim') === 'function' && typeof Reflect.get(value, 'onChange') === 'function';
+  return (
+    typeof Reflect.get(value, 'owner') === 'function' &&
+    typeof Reflect.get(value, 'claim') === 'function' &&
+    typeof Reflect.get(value, 'onChange') === 'function'
+  );
 }
 
 /**

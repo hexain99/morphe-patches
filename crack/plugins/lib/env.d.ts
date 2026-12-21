@@ -7,13 +7,30 @@
 
 declare function fetch(
   url: string,
-  init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: { readonly aborted: boolean } },
-): Promise<{ readonly ok: boolean; readonly status: number; readonly headers: { get(name: string): string | null; forEach(callback: (value: string, name: string) => void): void }; text(): Promise<string> }>;
+  init?: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+    signal?: { readonly aborted: boolean };
+  },
+): Promise<{
+  readonly ok: boolean;
+  readonly status: number;
+  readonly headers: {
+    get(name: string): string | null;
+    forEach(callback: (value: string, name: string) => void): void;
+  };
+  text(): Promise<string>;
+}>;
 
 /** Crack's AbortSignal has no `reason` or `throwIfAborted()`. */
 declare const AbortController: {
   new (): {
-    readonly signal: { readonly aborted: boolean; addEventListener(type: 'abort', listener: (event: unknown) => void): void; removeEventListener(type: 'abort', listener: (event: unknown) => void): void };
+    readonly signal: {
+      readonly aborted: boolean;
+      addEventListener(type: 'abort', listener: (event: unknown) => void): void;
+      removeEventListener(type: 'abort', listener: (event: unknown) => void): void;
+    };
     abort(): void;
   };
 };

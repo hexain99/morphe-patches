@@ -81,7 +81,8 @@ function priceOf(model: string): Price | null {
 
 /** The cost in US dollars, or null for a model without a known price or a call whose tokens the provider did not report. */
 export function computeCost(event: CostEvent): number | null {
-  if (typeof event.cost === 'number' && Number.isFinite(event.cost) && event.cost >= 0) return event.cost;
+  if (typeof event.cost === 'number' && Number.isFinite(event.cost) && event.cost >= 0)
+    return event.cost;
   if (event.uncounted) return null;
   const price = priceOf(event.model);
   if (!price) return null;
@@ -155,7 +156,11 @@ export interface CostBreakdown {
 
 /** Sums the calls in all and by model, feature, and chat, as the userscript's log screen does. */
 export function breakdownCosts(events: CostRecord[]): CostBreakdown {
-  const groups = { byModel: new Map<string, CostRow>(), byFeature: new Map<string, CostRow>(), byChat: new Map<string, CostRow>() };
+  const groups = {
+    byModel: new Map<string, CostRow>(),
+    byFeature: new Map<string, CostRow>(),
+    byChat: new Map<string, CostRow>(),
+  };
   const total = { usd: 0, calls: 0, unknown: 0, estimated: 0 };
   for (const event of events) {
     const known = !event.unknown && event.usd != null;
@@ -168,7 +173,15 @@ export function breakdownCosts(events: CostRecord[]): CostBreakdown {
       [groups.byFeature, event.feature || '?'],
       [groups.byChat, event.chatKey || 'global'],
     ] as const) {
-      const row = group.get(key) || { key, calls: 0, usd: 0, unknown: 0, estimated: 0, inTok: 0, outTok: 0 };
+      const row = group.get(key) || {
+        key,
+        calls: 0,
+        usd: 0,
+        unknown: 0,
+        estimated: 0,
+        inTok: 0,
+        outTok: 0,
+      };
       row.calls++;
       row.inTok += event.inTok || 0;
       row.outTok += event.outTok || 0;
@@ -178,8 +191,14 @@ export function breakdownCosts(events: CostRecord[]): CostBreakdown {
       group.set(key, row);
     }
   }
-  const sorted = (group: Map<string, CostRow>) => [...group.values()].sort((a, b) => b.usd - a.usd || b.calls - a.calls);
-  return { ...total, byModel: sorted(groups.byModel), byFeature: sorted(groups.byFeature), byChat: sorted(groups.byChat) };
+  const sorted = (group: Map<string, CostRow>) =>
+    [...group.values()].sort((a, b) => b.usd - a.usd || b.calls - a.calls);
+  return {
+    ...total,
+    byModel: sorted(groups.byModel),
+    byFeature: sorted(groups.byFeature),
+    byChat: sorted(groups.byChat),
+  };
 }
 
 export interface CostLog {

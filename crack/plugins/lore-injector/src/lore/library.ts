@@ -8,9 +8,21 @@ import { list, read } from '../core/read.ts';
 import { entryDraft } from '../core/read-entry.ts';
 import { type Binary, fromBase64Url } from '../../../lib/binary.ts';
 import { invalidateEntryEmbeddings, saveEntryVersion } from '../store/history.ts';
-import { countPackEntries, deleteEntryData, deletePackData, updatePackCount } from '../store/packs.ts';
+import {
+  countPackEntries,
+  deleteEntryData,
+  deletePackData,
+  updatePackCount,
+} from '../store/packs.ts';
 import type { Store } from '../store/store.ts';
-import type { EntryDraft, EntryVersionRow, LoreEntry, NewLoreEntry, Pack, SnapshotRow } from '../types.ts';
+import type {
+  EntryDraft,
+  EntryVersionRow,
+  LoreEntry,
+  NewLoreEntry,
+  Pack,
+  SnapshotRow,
+} from '../types.ts';
 import { errorMessage, isRecord } from '../../../lib/util.ts';
 
 const ACTIVE_PACKS = 'lore-active-packs-v1';
@@ -37,7 +49,8 @@ function forgetEntries(store: Store, entryIds: number[]): void {
   const disabled = store.settings.config.urlDisabledEntries;
   if (removed.size && isRecord(disabled)) {
     Object.keys(disabled).forEach((chatKey) => {
-      if (Array.isArray(disabled[chatKey])) disabled[chatKey] = disabled[chatKey].filter((id: number) => !removed.has(String(id)));
+      if (Array.isArray(disabled[chatKey]))
+        disabled[chatKey] = disabled[chatKey].filter((id: number) => !removed.has(String(id)));
     });
   }
 }
@@ -50,14 +63,19 @@ function forgetPack(store: Store, packName: string, entryIds: number[]): void {
 
 /** Deletes a pack with its entries, vectors, and history, and turns it off in every chat. */
 export function removePack(store: Store, packName: string): number {
-  const entryIds = store.db.entries.filter((entry) => entry.packName === packName).map((entry) => entry.id);
+  const entryIds = store.db.entries
+    .filter((entry) => entry.packName === packName)
+    .map((entry) => entry.id);
   deletePackData(store.db, packName);
   forgetPack(store, packName, entryIds);
   return entryIds.length;
 }
 
 /** Deletes one entry. A pack left without entries goes with it. */
-export function removeEntry(store: Store, entry: LoreEntry): { packDeleted: boolean; remaining: number } {
+export function removeEntry(
+  store: Store,
+  entry: LoreEntry,
+): { packDeleted: boolean; remaining: number } {
   const { db } = store;
   deleteEntryData(db, entry.id);
   const remaining = countPackEntries(db, entry.packName);
@@ -100,8 +118,12 @@ export function renamePack(store: Store, oldName: string, requestedName: string)
   if (!oldPack) throw new Error('이름을 바꿀 로어팩을 찾을 수 없음');
 
   db.packs.put({ ...oldPack, name: newName });
-  db.entries.filter((entry) => entry.packName === oldName).forEach((entry) => db.entries.update(entry.id, { packName: newName }));
-  db.embeddings.filter((row) => row.packName === oldName).forEach((row) => db.embeddings.update(row.id, { packName: newName }));
+  db.entries
+    .filter((entry) => entry.packName === oldName)
+    .forEach((entry) => db.entries.update(entry.id, { packName: newName }));
+  db.embeddings
+    .filter((row) => row.packName === oldName)
+    .forEach((row) => db.embeddings.update(row.id, { packName: newName }));
   db.snapshots
     .filter((row) => row.packName === oldName)
     .forEach((row) => {
@@ -110,7 +132,8 @@ export function renamePack(store: Store, oldName: string, requestedName: string)
     });
   db.packs.delete(oldName);
 
-  const rename = (names: string[]) => Array.from(new Set(names.map((name) => (name === oldName ? newName : name))));
+  const rename = (names: string[]) =>
+    Array.from(new Set(names.map((name) => (name === oldName ? newName : name))));
   const config = settings.config;
   config.autoPacks = rename(config.autoPacks);
   if (config.autoExtPack === oldName) config.autoExtPack = newName;
@@ -142,7 +165,14 @@ export function saveEditedEntry(store: Store, entry: LoreEntry, text: string): L
   const edited = read(entryDraft, parsed);
   if (!edited) throw new Error('JSON 객체 하나를 입력해 주세요.');
   // The ID and the pack stay the store's: moving an entry is not an edit.
-  const updated: LoreEntry = { ...entry, ...edited, id: entry.id, packName: entry.packName, name: edited.name ?? entry.name, type: edited.type ?? entry.type };
+  const updated: LoreEntry = {
+    ...entry,
+    ...edited,
+    id: entry.id,
+    packName: entry.packName,
+    name: edited.name ?? entry.name,
+    type: edited.type ?? entry.type,
+  };
   if (!updated.name.trim()) throw new Error('로어 이름은 비워둘 수 없습니다.');
   store.db.entries.put(updated);
   invalidateEntryEmbeddings(store.db, updated.id);
@@ -164,9 +194,18 @@ export interface PackImport {
  * skipped. An entry named like one in the pack replaces it under its ID and loses its vectors.
  * Throws the reason to show the user when the JSON holds no entry.
  */
-export function importPack(store: Store, raw: unknown, requestedName: string, now: number = Date.now()): PackImport {
+export function importPack(
+  store: Store,
+  raw: unknown,
+  requestedName: string,
+  now: number = Date.now(),
+): PackImport {
   const { db, settings } = store;
-  const items: unknown[] = Array.isArray(raw) ? raw : isRecord(raw) && Array.isArray(raw.entries) ? raw.entries : [raw];
+  const items: unknown[] = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.entries)
+      ? raw.entries
+      : [raw];
   const drafts = items.flatMap((item) => {
     const draft = isRecord(item) ? read(entryDraft, item) : undefined;
     return draft?.name ? [{ ...draft, name: draft.name }] : [];
@@ -191,7 +230,9 @@ export function importPack(store: Store, raw: unknown, requestedName: string, no
       ts: normalized.ts || now,
       lastUpdated: now,
     };
-    const existing = db.entries.all().find((stored) => stored.packName === packName && stored.name === entry.name);
+    const existing = db.entries
+      .all()
+      .find((stored) => stored.packName === packName && stored.name === entry.name);
     if (existing) {
       db.entries.put({ ...entry, id: existing.id });
       invalidateEntryEmbeddings(db, existing.id);
@@ -202,7 +243,12 @@ export function importPack(store: Store, raw: unknown, requestedName: string, no
     }
   });
   const pack = db.packs.get(packName);
-  db.packs.put({ ...pack, name: packName, entryCount: countPackEntries(db, packName), project: pack?.project || project });
+  db.packs.put({
+    ...pack,
+    name: packName,
+    entryCount: countPackEntries(db, packName),
+    project: pack?.project || project,
+  });
   return { packName, total: drafts.length, added, updated };
 }
 
@@ -211,7 +257,9 @@ export function importPack(store: Store, raw: unknown, requestedName: string, no
  * what the store manages, as indented JSON. Null when the pack has no entries.
  */
 export function exportPack(store: Store, packName: string): string | null {
-  const entries = store.db.entries.filter((entry) => entry.packName === packName).map(({ id: _id, packName: _pack, project: _project, enabled: _enabled, ...rest }) => rest);
+  const entries = store.db.entries
+    .filter((entry) => entry.packName === packName)
+    .map(({ id: _id, packName: _pack, project: _project, enabled: _enabled, ...rest }) => rest);
   return entries.length ? JSON.stringify(entries, null, 2) : null;
 }
 
@@ -227,8 +275,15 @@ export function embeddingState(store: Store, entry: LoreEntry, model: string): E
   const rows = store.db.embeddings.filter((candidate) => candidate.entryId === entry.id);
   if (!rows.length) return 'none';
   const row = rows.find((candidate) => candidate.field === 'summary') || rows[0];
-  if ((row.sourceHash || row.hash) !== embeddingSourceHash(entry, row.field) || (row.packName && row.packName !== entry.packName)) return 'stale';
-  const outdated = (row.model && row.model !== model) || (row.schemaVersion && row.schemaVersion < 2) || (row.taskType !== 'RETRIEVAL_DOCUMENT' && model.includes('embedding-001'));
+  if (
+    (row.sourceHash || row.hash) !== embeddingSourceHash(entry, row.field) ||
+    (row.packName && row.packName !== entry.packName)
+  )
+    return 'stale';
+  const outdated =
+    (row.model && row.model !== model) ||
+    (row.schemaVersion && row.schemaVersion < 2) ||
+    (row.taskType !== 'RETRIEVAL_DOCUMENT' && model.includes('embedding-001'));
   return outdated ? 'stale' : 'ready';
 }
 
@@ -244,7 +299,12 @@ export function listSnapshots(store: Store): SnapshotRow[] {
  * A snapshot's or an entry version's data. The userscript gzips long data where it stores it, and
  * a backup brings it as stored.
  */
-async function storedData(binary: Binary, value: unknown, gzip?: string, encoding?: string): Promise<unknown> {
+async function storedData(
+  binary: Binary,
+  value: unknown,
+  gzip?: string,
+  encoding?: string,
+): Promise<unknown> {
   if (!gzip) return value;
   if (encoding && encoding !== 'gzip') throw new Error('지원하지 않는 로컬 압축 형식');
   try {
@@ -256,19 +316,27 @@ async function storedData(binary: Binary, value: unknown, gzip?: string, encodin
 
 /** The entries a snapshot holds. Throws the reason to show the user when the snapshot cannot be read. */
 export async function snapshotEntries(binary: Binary, row: SnapshotRow): Promise<EntryDraft[]> {
-  const entries = read(list(entryDraft), await storedData(binary, row.data, row.dataGzip, row.dataEncoding));
+  const entries = read(
+    list(entryDraft),
+    await storedData(binary, row.data, row.dataGzip, row.dataEncoding),
+  );
   if (!entries) throw new Error('스냅샷 데이터가 손상됨');
   return entries;
 }
 
 /** The stored earlier versions of an entry, newest first. */
 export function listEntryVersions(store: Store, entryId: number): EntryVersionRow[] {
-  return store.db.entryVersions.filter((row) => row.entryId === entryId).sort((a, b) => b.ts - a.ts || b.id - a.id);
+  return store.db.entryVersions
+    .filter((row) => row.entryId === entryId)
+    .sort((a, b) => b.ts - a.ts || b.id - a.id);
 }
 
 /** The entry as a version has it. Throws the reason to show the user when the version cannot be read. */
 export async function entryVersionData(binary: Binary, row: EntryVersionRow): Promise<EntryDraft> {
-  const entry = read(entryDraft, await storedData(binary, row.snapshot, row.snapshotGzip, row.snapshotEncoding));
+  const entry = read(
+    entryDraft,
+    await storedData(binary, row.snapshot, row.snapshotGzip, row.snapshotEncoding),
+  );
   if (!entry) throw new Error('버전 데이터가 손상됨');
   return entry;
 }
@@ -279,7 +347,11 @@ export async function entryVersionData(binary: Binary, row: EntryVersionRow): Pr
  * have been renamed since, and its vectors are dropped. Resolves to the entry, or null when the
  * version or the entry is gone.
  */
-export async function restoreEntryVersion(store: Store, binary: Binary, versionId: number): Promise<LoreEntry | null> {
+export async function restoreEntryVersion(
+  store: Store,
+  binary: Binary,
+  versionId: number,
+): Promise<LoreEntry | null> {
   const { db } = store;
   const row = db.entryVersions.get(versionId);
   const current = row && db.entries.get(row.entryId);
@@ -287,7 +359,14 @@ export async function restoreEntryVersion(store: Store, binary: Binary, versionI
   const { id: _id, ...draft } = await entryVersionData(binary, row);
   saveEntryVersion(db, current, 'pre_restore');
   const name = draft.name ?? current.name;
-  const restored = normalizeLoreEntry({ ...draft, id: current.id, packName: current.packName, name, type: draft.type ?? current.type, triggers: draft.triggers || [name] });
+  const restored = normalizeLoreEntry({
+    ...draft,
+    id: current.id,
+    packName: current.packName,
+    name,
+    type: draft.type ?? current.type,
+    triggers: draft.triggers || [name],
+  });
   db.entries.put(restored);
   invalidateEntryEmbeddings(db, current.id);
   return restored;
@@ -298,13 +377,19 @@ export async function restoreEntryVersion(store: Store, binary: Binary, versionI
  * and the snapshot's come in under new IDs, so the pack needs embedding again. Resolves to how
  * many entries the pack has now, or null when the snapshot is gone.
  */
-export async function restoreSnapshot(store: Store, binary: Binary, snapshotId: number): Promise<number | null> {
+export async function restoreSnapshot(
+  store: Store,
+  binary: Binary,
+  snapshotId: number,
+): Promise<number | null> {
   const { db } = store;
   const row = db.snapshots.get(snapshotId);
   if (!row) return null;
   const entries = await snapshotEntries(binary, row);
   const packName = row.packName;
-  const previous = db.entries.filter((entry) => entry.packName === packName).map((entry) => entry.id);
+  const previous = db.entries
+    .filter((entry) => entry.packName === packName)
+    .map((entry) => entry.id);
   const gone = new Set(previous);
   db.embeddings.deleteWhere((embedding) => gone.has(embedding.entryId));
   db.entryVersions.deleteWhere((version) => gone.has(version.entryId));
@@ -312,7 +397,15 @@ export async function restoreSnapshot(store: Store, binary: Binary, snapshotId: 
   entries.forEach(({ id: _id, ...draft }) => {
     // An entry from an old userscript version lacks what the current code reads, as one in a backup does.
     const name = draft.name ?? '';
-    db.entries.put(normalizeLoreEntry({ ...draft, name, type: draft.type ?? '', packName, triggers: draft.triggers || [name] }));
+    db.entries.put(
+      normalizeLoreEntry({
+        ...draft,
+        name,
+        type: draft.type ?? '',
+        packName,
+        triggers: draft.triggers || [name],
+      }),
+    );
   });
   forgetEntries(store, previous);
   store.settings.save();

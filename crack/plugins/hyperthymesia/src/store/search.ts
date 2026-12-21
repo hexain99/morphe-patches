@@ -40,12 +40,31 @@ export interface SearchIndex {
 }
 
 /** Text as it is compared: composed, in lower case, with every run of white space as one space. */
-export const fold = (text: string): string => text.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+export const fold = (text: string): string =>
+  text.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 
 const WORDS = /[\uAC00-\uD7A3]+|[a-z0-9]+/g;
 const isHangul = (word: string) => word >= '\uAC00';
 
-const RELATIVE_TIME = new Set(['오늘', '내일', '어제', '어젯', '모레', '그제', '지금', '방금', '금방', '아까', '이따', '나중', '이번', '저번', '지난', '다음', '요즘']);
+const RELATIVE_TIME = new Set([
+  '오늘',
+  '내일',
+  '어제',
+  '어젯',
+  '모레',
+  '그제',
+  '지금',
+  '방금',
+  '금방',
+  '아까',
+  '이따',
+  '나중',
+  '이번',
+  '저번',
+  '지난',
+  '다음',
+  '요즘',
+]);
 
 /** The terms of a text, one per word that gives one, in order and with repeats. */
 export function terms(text: string): string[] {
@@ -68,12 +87,26 @@ export function indexEntries(entries: readonly Entry[]): SearchIndex {
     all.forEach((term) => counts.set(term, (counts.get(term) || 0) + 1));
     const title = fold(entry.title);
     const titleWords = title.split(' ').map(disassemble);
-    const cueWords = fold((entry.cues || []).join(' ')).split(' ').map(disassemble);
-    return { entry, counts, length: all.length, title, titleJamo: disassemble(title), titleWords, cueWords, text: fold(found) };
+    const cueWords = fold((entry.cues || []).join(' '))
+      .split(' ')
+      .map(disassemble);
+    return {
+      entry,
+      counts,
+      length: all.length,
+      title,
+      titleJamo: disassemble(title),
+      titleWords,
+      cueWords,
+      text: fold(found),
+    };
   });
-  const average = documents.reduce((sum, document) => sum + document.length, 0) / (documents.length || 1) || 1;
+  const average =
+    documents.reduce((sum, document) => sum + document.length, 0) / (documents.length || 1) || 1;
   const holders = new Map<string, number>();
-  documents.forEach((document) => document.counts.forEach((_, term) => holders.set(term, (holders.get(term) || 0) + 1)));
+  documents.forEach((document) =>
+    document.counts.forEach((_, term) => holders.set(term, (holders.get(term) || 0) + 1)),
+  );
 
   function matches(text: string): Match[] {
     const asked = [...new Set(terms(text))];
@@ -84,7 +117,10 @@ export function indexEntries(entries: readonly Entry[]): SearchIndex {
         const count = document.counts.get(term) || 0;
         const held = holders.get(term) || 0;
         const rarity = Math.log(1 + (documents.length - held + 0.5) / (held + 0.5));
-        return sum + (rarity * count * (K1 + 1)) / (count + K1 * (1 - B + (B * document.length) / average));
+        return (
+          sum +
+          (rarity * count * (K1 + 1)) / (count + K1 * (1 - B + (B * document.length) / average))
+        );
       }, 0);
       return [{ entry: document.entry, terms: shared, score }];
     });
@@ -99,19 +135,26 @@ export function indexEntries(entries: readonly Entry[]): SearchIndex {
       if (!asked) return entries.slice();
       const jamo = disassemble(asked);
       const tier = (document: (typeof documents)[number]) =>
-        document.titleJamo.startsWith(jamo) ? 0
-        : document.titleWords.some((word) => word.startsWith(jamo)) ? 1
-        : document.cueWords.some((word) => word.startsWith(jamo)) ? 2
-        : document.title.includes(asked) ? 3
-        : document.text.includes(asked) ? 4
-        : 5;
+        document.titleJamo.startsWith(jamo)
+          ? 0
+          : document.titleWords.some((word) => word.startsWith(jamo))
+            ? 1
+            : document.cueWords.some((word) => word.startsWith(jamo))
+              ? 2
+              : document.title.includes(asked)
+                ? 3
+                : document.text.includes(asked)
+                  ? 4
+                  : 5;
       const exact = documents
         .map((document) => ({ entry: document.entry, tier: tier(document) }))
         .filter((each) => each.tier < 5)
         .sort((a, b) => a.tier - b.tier)
         .map((each) => each.entry);
       const seen = new Set(exact);
-      return exact.concat(matches(query).flatMap((match) => (seen.has(match.entry) ? [] : [match.entry])));
+      return exact.concat(
+        matches(query).flatMap((match) => (seen.has(match.entry) ? [] : [match.entry])),
+      );
     },
   };
 }

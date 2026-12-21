@@ -61,7 +61,8 @@ function formatFull(entry: LoreEntry): string {
   if (status) line += `|${status}`;
   line += ']';
   const summary = summaryTier(entry, 'full');
-  if (summary) line += ` ${charLen(summary) > 90 ? `${chars(summary).slice(0, 87).join('')}...` : summary}`;
+  if (summary)
+    line += ` ${charLen(summary) > 90 ? `${chars(summary).slice(0, 87).join('')}...` : summary}`;
   const nicknames = nicknamePairs(entry);
   if (nicknames.length > 0) {
     line += ` Call:${nicknames
@@ -71,7 +72,8 @@ function formatFull(entry: LoreEntry): string {
       })
       .join(', ')}`;
   }
-  if (entry.type === 'promise' && detail.condition) line += ` Cond:${chars(detail.condition).slice(0, 25).join('')}`;
+  if (entry.type === 'promise' && detail.condition)
+    line += ` Cond:${chars(detail.condition).slice(0, 25).join('')}`;
   return line;
 }
 
@@ -83,7 +85,8 @@ function formatCompact(entry: LoreEntry): string {
   if (status) line += `|${status}`;
   line += ':';
   const summary = summaryTier(entry, 'compact');
-  if (summary) line += ` ${charLen(summary) > 45 ? `${chars(summary).slice(0, 42).join('')}...` : summary}`;
+  if (summary)
+    line += ` ${charLen(summary) > 45 ? `${chars(summary).slice(0, 42).join('')}...` : summary}`;
   if (detail.nicknames) {
     const nicknames = nicknamePairs(entry);
     if (nicknames.length > 0) {
@@ -108,7 +111,10 @@ function formatMicro(entry: LoreEntry): string {
   if (entry.inject?.micro) return entry.inject.micro;
   const detail = entry.detail || {};
   const summary = summaryTier(entry, 'micro');
-  const value = detail.current_status || detail.status || (summary ? chars(summary).slice(0, 25).join('') : entry.type);
+  const value =
+    detail.current_status ||
+    detail.status ||
+    (summary ? chars(summary).slice(0, 25).join('') : entry.type);
   const nicknames = nicknamePairs(entry);
   return `${entry.name}=${value}${nicknames.length > 0 ? `/${nicknames[0][1]}` : ''}`;
 }
@@ -133,7 +139,9 @@ function bundleGroupKey(entry: LoreEntry, activeNames: string[]): string {
           .filter(Boolean);
     }
     if (parties?.length) {
-      const active = parties.find((party) => activeNames.some((name) => name === party || party.includes(name) || name.includes(party)));
+      const active = parties.find((party) =>
+        activeNames.some((name) => name === party || party.includes(name) || name.includes(party)),
+      );
       return active || parties[0];
     }
   }
@@ -159,10 +167,19 @@ function entryPriority(entry: LoreEntry, index: number, activeNames: string[]): 
   if (entry.eventHistory?.length) score += 20;
   if (entry.isCurrentArc) score += 25;
   if (entry._nway) {
-    score += (entry._nway.unresolved || 0) * 50 + (entry._nway.activeEntity || 0) * 35 + (entry._nway.relationshipGraph || 0) * 35 + (entry._nway.temporal || 0) * 25;
+    score +=
+      (entry._nway.unresolved || 0) * 50 +
+      (entry._nway.activeEntity || 0) * 35 +
+      (entry._nway.relationshipGraph || 0) * 35 +
+      (entry._nway.temporal || 0) * 25;
   }
   const entities = entry.entities || entry.parties || entry.detail?.parties || [];
-  if (entities.some((entity) => activeNames.some((name) => entity === name || entity.includes(name) || name.includes(entity)))) score += 45;
+  if (
+    entities.some((entity) =>
+      activeNames.some((name) => entity === name || entity.includes(name) || name.includes(entity)),
+    )
+  )
+    score += 45;
   return score - index * 2;
 }
 
@@ -170,7 +187,15 @@ function entryPriority(entry: LoreEntry, index: number, activeNames: string[]): 
 
 function timelineSummary(entry: LoreEntry, level: Level): string {
   const summary = entry.summary;
-  if (typeof summary === 'object') return summary[level] || summary.compact || summary.full || summary.micro || entry.title || entry.name;
+  if (typeof summary === 'object')
+    return (
+      summary[level] ||
+      summary.compact ||
+      summary.full ||
+      summary.micro ||
+      entry.title ||
+      entry.name
+    );
   return summary || entry.inject?.compact || entry.title || entry.name;
 }
 
@@ -179,7 +204,8 @@ function timelineWhenLabel(entry: LoreEntry, currentTurn: number): string {
   const anchor = when.anchor || entry.relativeTimeHint || entry.timeline?.sceneLabel;
   if (anchor) return anchor;
   const eventTurn = when.turnEnd || when.turnStart || entry.eventTurn || entry.timeline?.eventTurn;
-  if (eventTurn && currentTurn && currentTurn > eventTurn) return `약 ${currentTurn - eventTurn}턴 전`;
+  if (eventTurn && currentTurn && currentTurn > eventTurn)
+    return `약 ${currentTurn - eventTurn}턴 전`;
   if (eventTurn && currentTurn && currentTurn === eventTurn) return '현재 장면과 이어짐';
   return '';
 }
@@ -188,7 +214,10 @@ function formatTimelineEventAtLevel(entry: LoreEntry, level: Level, currentTurn:
   const when = timelineWhenLabel(entry, currentTurn);
   const participants = (entry.participants || []).slice(0, 4).join('·');
   const location = entry.location ? `@${entry.location}` : '';
-  if (level === 'micro') return [when, participants, location, timelineSummary(entry, 'micro')].filter(Boolean).join(' ');
+  if (level === 'micro')
+    return [when, participants, location, timelineSummary(entry, 'micro')]
+      .filter(Boolean)
+      .join(' ');
 
   const hooks = (entry.hooks || []).slice(0, level === 'full' ? 3 : 1).join('/');
   const actions = (entry.actions || []).slice(0, level === 'full' ? 4 : 2).join('/');
@@ -206,11 +235,15 @@ function formatTimelineEventAtLevel(entry: LoreEntry, level: Level, currentTurn:
 function trimToBudget(text: string, budget: number): string {
   if (charLen(text) <= budget) return text;
   if (budget <= 3) return '';
-  return `${chars(text).slice(0, budget - 3).join('')}...`;
+  return `${chars(text)
+    .slice(0, budget - 3)
+    .join('')}...`;
 }
 
 /** How an event was shortened to fit the block. */
-export type CompressionAction = { eventId: string; action: 'trim' | 'downgrade'; from: string; to: string } | { eventId: string; action: 'drop'; reason: string };
+export type CompressionAction =
+  | { eventId: string; action: 'trim' | 'downgrade'; from: string; to: string }
+  | { eventId: string; action: 'drop'; reason: string };
 
 export interface TemporalRecallBlock {
   text: string;
@@ -243,18 +276,34 @@ export function buildTemporalRecallBlock(
   } = {},
 ): TemporalRecallBlock {
   const events = entries.filter(isTimelineEvent);
-  if (!events.length) return { text: '', entries: [], usedChars: 0, eventIds: [], mode: 'none', level: 'none', compressionActions: [], droppedEventIds: [] };
+  if (!events.length)
+    return {
+      text: '',
+      entries: [],
+      usedChars: 0,
+      eventIds: [],
+      mode: 'none',
+      level: 'none',
+      compressionActions: [],
+      droppedEventIds: [],
+    };
 
   const decision = opts.decision || {};
   const mode = opts.mode || decision.mode || 'compact_timeline';
-  const depth = opts.depth || decision.wantedDepth || (mode === 'specific_event' ? 'detail' : 'compact');
+  const depth =
+    opts.depth || decision.wantedDepth || (mode === 'specific_event' ? 'detail' : 'compact');
   const budget = Math.max(0, opts.budget || decision.maxChars || CORE_DEFAULTS.temporalHintChars);
   const maxEvents = Math.max(1, opts.maxEvents || (mode === 'specific_event' ? 3 : 2));
   const compressionEnabled = opts.compressionEnabled !== false;
   const currentTurn = opts.currentTurn || 0;
 
   const preferred: Level = depth === 'detail' ? 'full' : depth === 'micro' ? 'micro' : 'compact';
-  const fallbacks: Level[] = preferred === 'full' ? ['full', 'compact', 'micro'] : preferred === 'compact' ? ['compact', 'micro'] : ['micro'];
+  const fallbacks: Level[] =
+    preferred === 'full'
+      ? ['full', 'compact', 'micro']
+      : preferred === 'compact'
+        ? ['compact', 'micro']
+        : ['micro'];
   const levels = compressionEnabled ? fallbacks : [preferred];
 
   const selected = new Set(decision.eventIds);
@@ -264,12 +313,24 @@ export function buildTemporalRecallBlock(
       const emotion = entry.emotional ?? entry.emo ?? 5;
       const hook = entry.hooks?.length ? 1 : 0;
       const judged = entry._temporalJudge?.recall ? 1 : 0;
-      return { entry, id: eventIdOf(entry), priority: importance * 3 + emotion * 2 + hook * 4 + judged * 12 - index * 0.1 };
+      return {
+        entry,
+        id: eventIdOf(entry),
+        priority: importance * 3 + emotion * 2 + hook * 4 + judged * 12 - index * 0.1,
+      };
     })
-    .sort((a, b) => (selected.has(b.id) ? 1 : 0) - (selected.has(a.id) ? 1 : 0) || b.priority - a.priority)
+    .sort(
+      (a, b) =>
+        (selected.has(b.id) ? 1 : 0) - (selected.has(a.id) ? 1 : 0) || b.priority - a.priority,
+    )
     .slice(0, maxEvents);
 
-  const header = mode === 'specific_event' ? '[시간축 회상 — 직접 언급된 과거 사건]' : mode === 'unresolved_hook' ? '[시간축 회상 — 이어질 미해결 사건]' : '[시간축 회상]';
+  const header =
+    mode === 'specific_event'
+      ? '[시간축 회상 — 직접 언급된 과거 사건]'
+      : mode === 'unresolved_hook'
+        ? '[시간축 회상 — 이어질 미해결 사건]'
+        : '[시간축 회상]';
   const lines = [header];
   const included: LoreEntry[] = [];
   const compressionActions: CompressionAction[] = [];
@@ -289,7 +350,10 @@ export function buildTemporalRecallBlock(
     if (!picked && compressionEnabled) {
       const room = budget - charLen(lines.join('\n')) - 2;
       if (room >= Math.max(30, opts.minCompressedChars || 40)) {
-        picked = trimToBudget(`- ${formatTimelineEventAtLevel(row.entry, 'micro', currentTurn)}`, room);
+        picked = trimToBudget(
+          `- ${formatTimelineEventAtLevel(row.entry, 'micro', currentTurn)}`,
+          room,
+        );
         pickedLevel = 'micro-trimmed';
       }
     }
@@ -297,7 +361,12 @@ export function buildTemporalRecallBlock(
       lines.push(picked);
       included.push(row.entry);
       if (pickedLevel !== preferred) {
-        compressionActions.push({ eventId: row.id, action: pickedLevel === 'micro-trimmed' ? 'trim' : 'downgrade', from: preferred, to: pickedLevel });
+        compressionActions.push({
+          eventId: row.id,
+          action: pickedLevel === 'micro-trimmed' ? 'trim' : 'downgrade',
+          from: preferred,
+          to: pickedLevel,
+        });
       }
     } else {
       droppedEventIds.push(row.id);
@@ -332,8 +401,15 @@ interface LorePlan {
 }
 
 /** Lists entries by priority, each at the most detailed level that still fits the budget. */
-function buildLoreBudgetPlan(entries: LoreEntry[], budget: number, bundleByEntity: boolean, activeNames: string[]): LorePlan {
-  let ordered = entries.map((entry, index) => ({ entry, priority: entryPriority(entry, index, activeNames) })).sort((a, b) => b.priority - a.priority);
+function buildLoreBudgetPlan(
+  entries: LoreEntry[],
+  budget: number,
+  bundleByEntity: boolean,
+  activeNames: string[],
+): LorePlan {
+  let ordered = entries
+    .map((entry, index) => ({ entry, priority: entryPriority(entry, index, activeNames) }))
+    .sort((a, b) => b.priority - a.priority);
   let bundledCount = 0;
   if (bundleByEntity && ordered.length > 1) {
     // Put entries about the same character next to each other. The rows are already sorted, so a
@@ -355,8 +431,14 @@ function buildLoreBudgetPlan(entries: LoreEntry[], budget: number, bundleByEntit
   const dropped: LorePlan['dropped'] = [];
   let used = 0;
   for (const row of ordered) {
-    const preferred: Level = row.priority >= 120 ? 'full' : row.priority >= 75 ? 'compact' : 'micro';
-    const levels: Level[] = preferred === 'full' ? ['full', 'compact', 'micro'] : preferred === 'compact' ? ['compact', 'micro'] : ['micro'];
+    const preferred: Level =
+      row.priority >= 120 ? 'full' : row.priority >= 75 ? 'compact' : 'micro';
+    const levels: Level[] =
+      preferred === 'full'
+        ? ['full', 'compact', 'micro']
+        : preferred === 'compact'
+          ? ['compact', 'micro']
+          : ['micro'];
     let picked = '';
     let pickedLevel = '';
     for (const level of levels) {
@@ -371,7 +453,8 @@ function buildLoreBudgetPlan(entries: LoreEntry[], budget: number, bundleByEntit
       lines.push(picked);
       included.push(row.entry);
       used += charLen(picked) + 1;
-      if (pickedLevel !== preferred) downgraded.push({ name: row.entry.name, from: preferred, to: pickedLevel });
+      if (pickedLevel !== preferred)
+        downgraded.push({ name: row.entry.name, from: preferred, to: pickedLevel });
     } else {
       dropped.push({ name: row.entry.name, reason: 'budget' });
     }
@@ -384,7 +467,13 @@ function buildLoreBudgetPlan(entries: LoreEntry[], budget: number, bundleByEntit
     downgraded,
     dropped,
     bundledCount,
-    budgetPlan: { loreBudget: budget, used, candidates: entries.length, included: included.length, dropped: dropped.length },
+    budgetPlan: {
+      loreBudget: budget,
+      used,
+      candidates: entries.length,
+      included: included.length,
+      dropped: dropped.length,
+    },
   };
 }
 
@@ -465,13 +554,29 @@ export function planInjectionBudget(input: InjectionInput): InjectionPlan {
   }
   addSection('scene', input.sceneTag, config.sceneTagChars || 90);
   addSection('temporalRecall', input.temporalRecallBlock, config.temporalRecallChars || 450);
-  addSection('honorifics', input.honorifics, config.honorificMatrixChars || CORE_DEFAULTS.honorificMatrixChars);
-  addSection('temporal', input.temporalHints, config.temporalHintChars || CORE_DEFAULTS.temporalHintChars);
+  addSection(
+    'honorifics',
+    input.honorifics,
+    config.honorificMatrixChars || CORE_DEFAULTS.honorificMatrixChars,
+  );
+  addSection(
+    'temporal',
+    input.temporalHints,
+    config.temporalHintChars || CORE_DEFAULTS.temporalHintChars,
+  );
 
   // Every section and lore line was charged its length plus a newline, and joining them uses one
   // newline fewer, so the block fits what remained after the message and the wrapper.
-  const loreBudget = Math.max(0, Math.min(available, config.loreBudgetMax || CORE_DEFAULTS.loreBudgetMax));
-  const lore = buildLoreBudgetPlan(entries, loreBudget, config.bundleByEntity !== false, activeNames);
+  const loreBudget = Math.max(
+    0,
+    Math.min(available, config.loreBudgetMax || CORE_DEFAULTS.loreBudgetMax),
+  );
+  const lore = buildLoreBudgetPlan(
+    entries,
+    loreBudget,
+    config.bundleByEntity !== false,
+    activeNames,
+  );
   const body = [...sections.map((section) => section.text), lore.text].filter(Boolean).join('\n');
   const injected = body ? `\n${prefix}\n${body}\n${suffix}\n` : '';
   const finalChars = userChars + charLen(injected) + 2;
@@ -487,7 +592,14 @@ export function planInjectionBudget(input: InjectionInput): InjectionPlan {
     level: lore.level,
     downgraded: lore.downgraded,
     dropped: lore.dropped,
-    budgetPlan: { ...lore.budgetPlan, userChars, wrapperOverhead, availableAfterCritical: available, finalChars, maxInputChars },
+    budgetPlan: {
+      ...lore.budgetPlan,
+      userChars,
+      wrapperOverhead,
+      availableAfterCritical: available,
+      finalChars,
+      maxInputChars,
+    },
     finalChars,
     reason: lore.included.length ? 'ok' : body ? 'critical_only' : 'empty',
     sections: sectionChars,
@@ -495,6 +607,12 @@ export function planInjectionBudget(input: InjectionInput): InjectionPlan {
   };
 }
 
-export function buildInjectedMessage(originalText: string, injectedText: string, position: string | undefined): string {
-  return position === 'before' ? `${injectedText}\n\n${originalText}` : `${originalText}\n\n${injectedText}`;
+export function buildInjectedMessage(
+  originalText: string,
+  injectedText: string,
+  position: string | undefined,
+): string {
+  return position === 'before'
+    ? `${injectedText}\n\n${originalText}`
+    : `${originalText}\n\n${injectedText}`;
 }

@@ -15,13 +15,26 @@ export interface UserFiles {
 /** RNDocumentPicker's native methods, as @react-native-documents/picker 10 calls them (Crack 2.2.12). */
 interface DocumentPicker {
   /** Rejects with the code OPERATION_CANCELED when the user backs out. */
-  pick(options: { mode: 'import'; type: string[]; allowMultiSelection: false; allowVirtualFiles: false; requestLongTermAccess: false }): Promise<unknown[]>;
+  pick(options: {
+    mode: 'import';
+    type: string[];
+    allowMultiSelection: false;
+    allowVirtualFiles: false;
+    requestLongTermAccess: false;
+  }): Promise<unknown[]>;
   /** Copies picked files into the app's cache, where they can be read as files. */
-  keepLocalCopy(options: { files: { uri: string; fileName: string }[]; destination: 'cachesDirectory' }): Promise<unknown[]>;
+  keepLocalCopy(options: {
+    files: { uri: string; fileName: string }[];
+    destination: 'cachesDirectory';
+  }): Promise<unknown[]>;
 }
 
 function isDocumentPicker(module: unknown): module is DocumentPicker {
-  return isRecord(module) && typeof module.pick === 'function' && typeof module.keepLocalCopy === 'function';
+  return (
+    isRecord(module) &&
+    typeof module.pick === 'function' &&
+    typeof module.keepLocalCopy === 'function'
+  );
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
@@ -30,10 +43,17 @@ export function nativeUserFiles(): UserFiles {
   return {
     async openText() {
       const picker = native().TurboModuleRegistry.get('RNDocumentPicker');
-      if (!isDocumentPicker(picker)) throw new Error('이 앱 버전에서는 파일을 열 수 없음. JSON 직접 입력을 사용해 주세요.');
+      if (!isDocumentPicker(picker))
+        throw new Error('이 앱 버전에서는 파일을 열 수 없음. JSON 직접 입력을 사용해 주세요.');
       let picked: unknown[];
       try {
-        picked = await picker.pick({ mode: 'import', type: ['*/*'], allowMultiSelection: false, allowVirtualFiles: false, requestLongTermAccess: false });
+        picked = await picker.pick({
+          mode: 'import',
+          type: ['*/*'],
+          allowMultiSelection: false,
+          allowVirtualFiles: false,
+          requestLongTermAccess: false,
+        });
       } catch (error) {
         if (isRecord(error) && error.code === 'OPERATION_CANCELED') return null;
         throw error;
@@ -42,9 +62,18 @@ export function nativeUserFiles(): UserFiles {
       if (!file) return null;
       if (text(file.error)) throw new Error(text(file.error));
       const name = text(file.name) || 'lore.json';
-      const [copy] = await picker.keepLocalCopy({ files: [{ uri: text(file.uri), fileName: name }], destination: 'cachesDirectory' });
-      if (!isRecord(copy) || copy.status !== 'success' || !text(copy.localUri).startsWith('file://')) {
-        throw new Error(isRecord(copy) && text(copy.copyError) ? text(copy.copyError) : '파일을 읽을 수 없음');
+      const [copy] = await picker.keepLocalCopy({
+        files: [{ uri: text(file.uri), fileName: name }],
+        destination: 'cachesDirectory',
+      });
+      if (
+        !isRecord(copy) ||
+        copy.status !== 'success' ||
+        !text(copy.localUri).startsWith('file://')
+      ) {
+        throw new Error(
+          isRecord(copy) && text(copy.copyError) ? text(copy.copyError) : '파일을 읽을 수 없음',
+        );
       }
       const path = decodeURIComponent(text(copy.localUri).slice('file://'.length));
       try {

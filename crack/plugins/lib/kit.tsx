@@ -15,7 +15,13 @@ export function Section(props: { title?: string; children?: Node }) {
     <Fragment>
       <View ph={20} pt={20} pb={16} gap={12}>
         {props.title ? (
-          <Typo accessibilityRole="header" size="sm" weight="semibold" fontColor="lineGray2" leading="none">
+          <Typo
+            accessibilityRole="header"
+            size="sm"
+            weight="semibold"
+            fontColor="lineGray2"
+            leading="none"
+          >
             {props.title}
           </Typo>
         ) : null}
@@ -26,7 +32,11 @@ export function Section(props: { title?: string; children?: Node }) {
   );
 }
 
-const TONES: Record<'plain' | 'ok' | 'error', Color> = { plain: 'mutedForeground', ok: 'green', error: 'destructive' };
+const TONES: Record<'plain' | 'ok' | 'error', Color> = {
+  plain: 'mutedForeground',
+  ok: 'green',
+  error: 'destructive',
+};
 
 /** Explanatory text, or with a tone the outcome of something. */
 export function Note(props: { text: string; tone?: 'ok' | 'error' }) {
@@ -101,7 +111,14 @@ export function TextRow(props: {
           state={state}
           placeholder={props.placeholder || ''}
           minHeight={120}
-          textInputProps={{ accessibilityLabel, multiline: true, autoCapitalize: 'none', autoCorrect: false, autoFocus: props.autoFocus, onBlur: props.onBlur }}
+          textInputProps={{
+            accessibilityLabel,
+            multiline: true,
+            autoCapitalize: 'none',
+            autoCorrect: false,
+            autoFocus: props.autoFocus,
+            onBlur: props.onBlur,
+          }}
           onChangeText={edit}
         />
       ) : (
@@ -123,7 +140,13 @@ export function TextRow(props: {
 }
 
 /** A labeled whole-number input. Passes on each edit that is a number within the limits. */
-export function NumberRow(props: { label: string; value: number; onChange(value: number): void; min?: number; max?: number }) {
+export function NumberRow(props: {
+  label: string;
+  value: number;
+  onChange(value: number): void;
+  min?: number;
+  max?: number;
+}) {
   const { Input, Typo, View } = crack();
   const [text, setText] = useState(String(props.value));
   const [seen, setSeen] = useState(props.value);
@@ -159,10 +182,19 @@ export function NumberRow(props: { label: string; value: number; onChange(value:
 }
 
 /** One choice out of a list, as Crack's dropdown. */
-export function SelectRow(props: { label: string; desc?: string; value: string; options?: Option[]; groups?: OptionGroup[]; onChange(value: string): void }) {
+export function SelectRow(props: {
+  label: string;
+  desc?: string;
+  value: string;
+  options?: Option[];
+  groups?: OptionGroup[];
+  onChange(value: string): void;
+}) {
   const { Select, Typo, View } = crack();
   const groups: OptionGroup[] = props.groups || [['', props.options || []]];
-  const current = groups.flatMap(([, options]) => options).find(([, value]) => value === props.value);
+  const current = groups
+    .flatMap(([, options]) => options)
+    .find(([, value]) => value === props.value);
   return (
     <View gap={8}>
       <Label label={props.label} desc={props.desc} />
@@ -211,17 +243,37 @@ function Chevron(props: { direction: keyof typeof CHEVRONS }) {
   const { View } = crack();
   return (
     <View width={24} height={24} items="center" justify="center">
-      <View width={11} height={11} border={1.5} borderColor="lineGray1" style={{ borderLeftWidth: 0, borderBottomWidth: 0, ...CHEVRONS[props.direction] }} />
+      <View
+        width={11}
+        height={11}
+        border={1.5}
+        borderColor="lineGray1"
+        style={{ borderLeftWidth: 0, borderBottomWidth: 0, ...CHEVRONS[props.direction] }}
+      />
     </View>
   );
 }
 
 /** A row to press. It leads to another screen, or with `expanded` set it shows or hides what is under it. */
-export function LinkRow(props: { label: string; desc?: string; expanded?: boolean; onPress: () => void }) {
+export function LinkRow(props: {
+  label: string;
+  desc?: string;
+  expanded?: boolean;
+  onPress: () => void;
+}) {
   const { Pressable } = crack();
   const direction = props.expanded === undefined ? 'right' : props.expanded ? 'up' : 'down';
   return (
-    <Pressable row items="center" gap={12} pv={4} pressedEffect accessibilityRole="button" accessibilityLabel={props.label} onPress={props.onPress}>
+    <Pressable
+      row
+      items="center"
+      gap={12}
+      pv={4}
+      pressedEffect
+      accessibilityRole="button"
+      accessibilityLabel={props.label}
+      onPress={props.onPress}
+    >
       <Label label={props.label} desc={props.desc} />
       <Chevron direction={direction} />
     </Pressable>
@@ -236,7 +288,12 @@ export function Stat(props: { label: string; value: string; ok: boolean }) {
       <Typo size="xs" fontColor="mutedForeground" leading="none">
         {props.label}
       </Typo>
-      <Typo size="sm" weight="semibold" fontColor={props.ok ? 'green' : 'yellowStroke'} numberOfLines={1}>
+      <Typo
+        size="sm"
+        weight="semibold"
+        fontColor={props.ok ? 'green' : 'yellowStroke'}
+        numberOfLines={1}
+      >
         {props.value}
       </Typo>
     </View>

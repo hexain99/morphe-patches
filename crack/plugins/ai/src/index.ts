@@ -23,8 +23,12 @@ palace.plugin({
       documents: pluginDocuments(db, migrations),
       fetch,
       crypto: {
-        randomBytes: async (count) => palace.native.base64Encode(await palace.native.randomBytes(count)),
-        sha256: async (text) => palace.native.base64Encode(await palace.native.sha256(await palace.native.utf8Encode(text))),
+        randomBytes: async (count) =>
+          palace.native.base64Encode(await palace.native.randomBytes(count)),
+        sha256: async (text) =>
+          palace.native.base64Encode(
+            await palace.native.sha256(await palace.native.utf8Encode(text)),
+          ),
       },
       warn: (message) => logger.warn(message),
     });

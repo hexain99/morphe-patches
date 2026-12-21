@@ -19,23 +19,46 @@ const REASON_LABELS: Partial<Record<string, string>> = {
   auto: '자동 저장',
 };
 
-function VersionRow(props: { ui: Ui; version: EntryVersionRow; busy: boolean; onRestore: () => void }) {
+function VersionRow(props: {
+  ui: Ui;
+  version: EntryVersionRow;
+  busy: boolean;
+  onRestore: () => void;
+}) {
   const { ui, version } = props;
   const { Button, Typo, View } = crack();
   // The version's entry, or why it cannot be read: one from a backup may be stored gzipped.
   const [entry, setEntry] = useState<EntryDraft | string | null>(null);
   useEffect(() => {
-    entryVersionData(ui.app.binary, version).then(setEntry, (error) => setEntry(errorMessage(error)));
+    entryVersionData(ui.app.binary, version).then(setEntry, (error) =>
+      setEntry(errorMessage(error)),
+    );
   }, []);
-  const preview = entry === null ? '불러오는 중...' : typeof entry === 'string' ? entry : [summaryText(entry) || '(요약 없음)', entry.state ? `현재 상태: ${entry.state}` : ''].filter(Boolean).join(' / ');
+  const preview =
+    entry === null
+      ? '불러오는 중...'
+      : typeof entry === 'string'
+        ? entry
+        : [summaryText(entry) || '(요약 없음)', entry.state ? `현재 상태: ${entry.state}` : '']
+            .filter(Boolean)
+            .join(' / ');
 
   return (
     <View row items="center" gap={12}>
       <View flex gap={4}>
-        <Typo size="sm" weight="medium">{`${new Date(version.ts).toLocaleString()} [${REASON_LABELS[version.reason] || version.reason || '자동 저장'}]`}</Typo>
+        <Typo
+          size="sm"
+          weight="medium"
+        >{`${new Date(version.ts).toLocaleString()} [${REASON_LABELS[version.reason] || version.reason || '자동 저장'}]`}</Typo>
         <Note text={preview} tone={typeof entry === 'string' ? 'error' : undefined} />
       </View>
-      <Button variant="outline" size="small" label="복원" disabled={props.busy || typeof entry === 'string'} onPress={props.onRestore} />
+      <Button
+        variant="outline"
+        size="small"
+        label="복원"
+        disabled={props.busy || typeof entry === 'string'}
+        onPress={props.onRestore}
+      />
     </View>
   );
 }
@@ -72,7 +95,12 @@ export function entryHistoryScreen(entryId: number): Screen {
         {versions.map((version) => (
           <Fragment key={version.id}>
             <Divider />
-            <VersionRow ui={ui} version={version} busy={busy} onRestore={() => void restore(version)} />
+            <VersionRow
+              ui={ui}
+              version={version}
+              busy={busy}
+              onRestore={() => void restore(version)}
+            />
           </Fragment>
         ))}
       </Section>

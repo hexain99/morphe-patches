@@ -93,7 +93,13 @@ export const PRESETS: Record<'beginner' | 'minimal' | 'advanced', Preset> = {
   minimal: {
     name: '수동 검색',
     desc: '자동 추출을 끄고 수동 추출만 사용함. API 호출을 최소화함.',
-    config: { autoExtEnabled: false, cooldownTurns: 6, loreBudgetChars: 250, loreBudgetMax: 400, firstEncounterWarning: false },
+    config: {
+      autoExtEnabled: false,
+      cooldownTurns: 6,
+      loreBudgetChars: 250,
+      loreBudgetMax: 400,
+      firstEncounterWarning: false,
+    },
   },
   advanced: {
     name: '정밀',
@@ -117,17 +123,28 @@ export const PRESETS: Record<'beginner' | 'minimal' | 'advanced', Preset> = {
 /** The named settings that are set, including ones only the userscript knows, which a backup can bring. */
 function pick(config: Config, keys: string[]): Record<string, unknown> {
   const all: Record<string, unknown> = config;
-  return Object.fromEntries(keys.filter((key) => all[key] !== undefined).map((key) => [key, cloneJson(all[key])]));
+  return Object.fromEntries(
+    keys.filter((key) => all[key] !== undefined).map((key) => [key, cloneJson(all[key])]),
+  );
 }
 
 /** Sets every setting to its default, then the preset's, keeping the API connection and per-chat state. */
 export function applyPreset(store: Store, preset: Preset): void {
   const { config } = store.settings;
-  store.settings.replace({ ...defaultSettings(), ...pick(config, DURABLE_KEYS), ...pick(config, API_KEYS), ...cloneJson(preset.config) });
+  store.settings.replace({
+    ...defaultSettings(),
+    ...pick(config, DURABLE_KEYS),
+    ...pick(config, API_KEYS),
+    ...cloneJson(preset.config),
+  });
 }
 
 /** Sets every setting to its default, keeping the API connection and per-chat state. */
 export function resetSettings(store: Store): void {
   const { config } = store.settings;
-  store.settings.replace({ ...defaultSettings(), ...pick(config, API_KEYS), ...pick(config, DURABLE_KEYS) });
+  store.settings.replace({
+    ...defaultSettings(),
+    ...pick(config, API_KEYS),
+    ...pick(config, DURABLE_KEYS),
+  });
 }

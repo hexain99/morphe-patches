@@ -1,7 +1,12 @@
 // 로어 관리 > 복원 지점: the snapshots taken of a pack before extraction changed it, and putting a
 // pack back as one of them has it.
 import { summaryText } from '../../core/consolidate.ts';
-import { listSnapshots, removeSnapshot, restoreSnapshot, snapshotEntries } from '../../lore/library.ts';
+import {
+  listSnapshots,
+  removeSnapshot,
+  restoreSnapshot,
+  snapshotEntries,
+} from '../../lore/library.ts';
 import type { EntryDraft, SnapshotRow } from '../../types.ts';
 import { errorMessage } from '../../../../lib/util.ts';
 import { crack } from '../../../../lib/crack.ts';
@@ -22,15 +27,27 @@ function SnapshotCard(props: { ui: Ui; snapshot: SnapshotRow }) {
   function toggle() {
     setExpanded(!expanded);
     if (content !== null) return;
-    snapshotEntries(app.binary, snapshot).then(setContent, (error) => setContent(`내용을 열 수 없음: ${errorMessage(error)}`));
+    snapshotEntries(app.binary, snapshot).then(setContent, (error) =>
+      setContent(`내용을 열 수 없음: ${errorMessage(error)}`),
+    );
   }
 
   async function restore() {
-    if (!(await ui.confirm(`[${snapshot.packName}] 팩을 이 시점으로 복원할 것?\n기존 데이터는 덮어씌워집니다.`, '복원'))) return;
+    if (
+      !(await ui.confirm(
+        `[${snapshot.packName}] 팩을 이 시점으로 복원할 것?\n기존 데이터는 덮어씌워집니다.`,
+        '복원',
+      ))
+    )
+      return;
     setBusy(true);
     try {
       const restored = await restoreSnapshot(app.store, app.binary, snapshot.id);
-      ui.alert(restored === null ? '스냅샷을 찾을 수 없음.' : `복원 완료: 로어 ${restored}개. 검색 준비는 로어팩 관리에서 다시 실행하세요.`);
+      ui.alert(
+        restored === null
+          ? '스냅샷을 찾을 수 없음.'
+          : `복원 완료: 로어 ${restored}개. 검색 준비는 로어팩 관리에서 다시 실행하세요.`,
+      );
     } catch (error) {
       ui.alert(`복원 실패: ${errorMessage(error)}`);
     }
@@ -42,7 +59,13 @@ function SnapshotCard(props: { ui: Ui; snapshot: SnapshotRow }) {
     <Section title={`[${snapshot.packName}] ${snapshot.label} (${count}개)`}>
       <Note text={new Date(snapshot.timestamp).toLocaleString()} />
       <ButtonRow>
-        <Button variant="outline" size="small" label={busy ? '...' : '복원'} disabled={busy} onPress={() => void restore()} />
+        <Button
+          variant="outline"
+          size="small"
+          label={busy ? '...' : '복원'}
+          disabled={busy}
+          onPress={() => void restore()}
+        />
         <Button
           variant="outline"
           size="small"
@@ -67,10 +90,15 @@ function SnapshotCard(props: { ui: Ui; snapshot: SnapshotRow }) {
           <Fragment key={index}>
             <Divider />
             <View gap={2}>
-              <Typo size="sm" weight="medium">{`[${entry.type || 'lore'}] ${entry.name || entry.title || '(이름 없음)'}`}</Typo>
+              <Typo
+                size="sm"
+                weight="medium"
+              >{`[${entry.type || 'lore'}] ${entry.name || entry.title || '(이름 없음)'}`}</Typo>
               {entry.state ? <Note text={`현재 상태: ${entry.state}`} /> : null}
               {summaryText(entry) ? <Note text={summaryText(entry)} /> : null}
-              {entry.triggers?.length ? <Note text={`호출 단서: ${entry.triggers.join(', ')}`} /> : null}
+              {entry.triggers?.length ? (
+                <Note text={`호출 단서: ${entry.triggers.join(', ')}`} />
+              ) : null}
             </View>
           </Fragment>
         ))

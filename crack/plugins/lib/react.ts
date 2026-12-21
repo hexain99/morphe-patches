@@ -73,14 +73,18 @@ interface ReactNative {
   }>;
   Keyboard: { isVisible(): boolean; dismiss(): void };
   /** Android's back button. A handler that returns true takes the press; the one added last asks first. */
-  BackHandler: { addEventListener(type: 'hardwareBackPress', handler: () => boolean): { remove(): void } };
+  BackHandler: {
+    addEventListener(type: 'hardwareBackPress', handler: () => boolean): { remove(): void };
+  };
   StatusBar: { currentHeight?: number };
   /** `openSettings` opens the app's page in Android's settings. */
   Linking: { openURL(url: string): Promise<void>; openSettings(): Promise<void> };
   /** A native module by name, or null when the app has none. Its methods are the module's own. */
   TurboModuleRegistry: { get(name: string): unknown };
   /** On Android the state is 'active' in the foreground and 'background' otherwise. */
-  AppState: { addEventListener(type: 'change', listener: (state: string) => void): { remove(): void } };
+  AppState: {
+    addEventListener(type: 'change', listener: (state: string) => void): { remove(): void };
+  };
 }
 
 // Palace hands out Crack's React and React Native untyped. The two interfaces above are those
@@ -119,7 +123,9 @@ export function childrenOf(element: ElementOf<{ children?: Node }>): readonly No
  * Whether a component is a plain function, which a wrapper can call to get what it renders and
  * change that. Crack's React.memo and forwardRef components are objects instead.
  */
-export function isFunctionComponent<Props = object>(component: unknown): component is Component<Props> {
+export function isFunctionComponent<Props = object>(
+  component: unknown,
+): component is Component<Props> {
   return typeof component === 'function';
 }
 
@@ -154,7 +160,10 @@ export function useContext<T>(context: Context<T>): T {
   return react().useContext(context);
 }
 
-export function useSyncExternalStore<T>(subscribe: (onChange: () => void) => () => void, getSnapshot: () => T): T {
+export function useSyncExternalStore<T>(
+  subscribe: (onChange: () => void) => () => void,
+  getSnapshot: () => T,
+): T {
   return react().useSyncExternalStore(subscribe, getSnapshot);
 }
 

@@ -51,26 +51,39 @@ function fromRaw64(text: string): Uint8Array {
 
 function chunkNonce(counter: number, last: boolean): Uint8Array {
   const nonce = new Uint8Array(12);
-  for (let at = 10, left = counter; left > 0; at--, left = Math.floor(left / 256)) nonce[at] = left % 256;
+  for (let at = 10, left = counter; left > 0; at--, left = Math.floor(left / 256))
+    nonce[at] = left % 256;
   nonce[11] = last ? 1 : 0;
   return nonce;
 }
 
-const wrapKey = (password: Uint8Array, salt: Uint8Array, logN: number) => scryptAsync(password, concat(ascii(SCRYPT_LABEL), salt), { N: 2 ** logN, r: 8, p: 1, dkLen: 32 });
-const headerMac = (fileKey: Uint8Array, header: string) => hmac(sha256, hkdf(sha256, fileKey, undefined, ascii('header'), 32), ascii(header));
+const wrapKey = (password: Uint8Array, salt: Uint8Array, logN: number) =>
+  scryptAsync(password, concat(ascii(SCRYPT_LABEL), salt), { N: 2 ** logN, r: 8, p: 1, dkLen: 32 });
+const headerMac = (fileKey: Uint8Array, header: string) =>
+  hmac(sha256, hkdf(sha256, fileKey, undefined, ascii('header'), 32), ascii(header));
 
 export const isAgeArmor = (text: string) => text.trimStart().startsWith(BEGIN);
 
 /** `plaintext` encrypted to the password, armored. `random` gives bytes from a secure source. */
-export async function encrypt(random: (count: number) => Promise<Uint8Array>, password: Uint8Array, plaintext: Uint8Array): Promise<string> {
+export async function encrypt(
+  random: (count: number) => Promise<Uint8Array>,
+  password: Uint8Array,
+  plaintext: Uint8Array,
+): Promise<string> {
   const [fileKey, salt, nonce] = [await random(16), await random(16), await random(16)];
-  const body = chacha20poly1305(await wrapKey(password, salt, LOG_N), new Uint8Array(12)).encrypt(fileKey);
+  const body = chacha20poly1305(await wrapKey(password, salt, LOG_N), new Uint8Array(12)).encrypt(
+    fileKey,
+  );
   const header = `${VERSION}\n-> scrypt ${raw64(salt)} ${LOG_N}\n${raw64(body)}\n---`;
   const parts = [ascii(`${header} ${raw64(headerMac(fileKey, header))}\n`), nonce];
   const payloadKey = hkdf(sha256, fileKey, nonce, ascii('payload'), 32);
   const count = Math.max(1, Math.ceil(plaintext.length / CHUNK));
   for (let index = 0; index < count; index++) {
-    parts.push(chacha20poly1305(payloadKey, chunkNonce(index, index === count - 1)).encrypt(plaintext.subarray(index * CHUNK, (index + 1) * CHUNK)));
+    parts.push(
+      chacha20poly1305(payloadKey, chunkNonce(index, index === count - 1)).encrypt(
+        plaintext.subarray(index * CHUNK, (index + 1) * CHUNK),
+      ),
+    );
   }
   const lines = fromBytes(concat(...parts)).match(/.{1,64}/g) || [];
   return `${BEGIN}\n${lines.join('\n')}\n${END}\n`;
@@ -101,13 +114,18 @@ export async function decrypt(password: Uint8Array, armored: string): Promise<Ui
   }
   const [version, stanza, body, macLine] = lines;
   const scrypt = /^-> scrypt ([A-Za-z0-9+/]{22}) ([1-9][0-9]?)$/.exec(stanza || '');
-  if (version !== VERSION || !scrypt || !macLine || body.length !== 43) throw new Error('비밀번호로 암호화된 age 파일이 아님');
+  if (version !== VERSION || !scrypt || !macLine || body.length !== 43)
+    throw new Error('비밀번호로 암호화된 age 파일이 아님');
   const logN = Number(scrypt[2]);
-  if (logN > MAX_LOG_N) throw new Error(`암호화 강도가 너무 높아 이 기기에서 풀 수 없음 (2^${logN})`);
+  if (logN > MAX_LOG_N)
+    throw new Error(`암호화 강도가 너무 높아 이 기기에서 풀 수 없음 (2^${logN})`);
 
   let fileKey: Uint8Array;
   try {
-    fileKey = chacha20poly1305(await wrapKey(password, fromRaw64(scrypt[1]), logN), new Uint8Array(12)).decrypt(fromRaw64(body));
+    fileKey = chacha20poly1305(
+      await wrapKey(password, fromRaw64(scrypt[1]), logN),
+      new Uint8Array(12),
+    ).decrypt(fromRaw64(body));
   } catch {
     throw new Error(WRONG_PASSWORD);
   }
@@ -122,7 +140,12 @@ export async function decrypt(password: Uint8Array, armored: string): Promise<Ui
     const sealed = data.subarray(from, from + CHUNK + TAG);
     from += sealed.length;
     const last = from === data.length;
-    if (sealed.length < TAG || (!last && sealed.length < CHUNK + TAG) || (sealed.length === TAG && index > 0)) throw new Error(DAMAGED);
+    if (
+      sealed.length < TAG ||
+      (!last && sealed.length < CHUNK + TAG) ||
+      (sealed.length === TAG && index > 0)
+    )
+      throw new Error(DAMAGED);
     try {
       chunks.push(chacha20poly1305(payloadKey, chunkNonce(index, last)).decrypt(sealed));
     } catch {

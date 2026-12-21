@@ -65,10 +65,14 @@ export function hashText(text: string): string {
 const UNFINISHED = ['generating', 'streaming', 'pending', 'failed', 'error'];
 
 const isReply = (message: StoredMessage) => message.role === 'assistant' && !!message.parentTurnId;
-const unfinishedAt = (messages: readonly StoredMessage[]) => messages.findIndex((message) => !message.content.trim() || UNFINISHED.includes(message.status.toLowerCase()));
+const unfinishedAt = (messages: readonly StoredMessage[]) =>
+  messages.findIndex(
+    (message) => !message.content.trim() || UNFINISHED.includes(message.status.toLowerCase()),
+  );
 
 /** Whether an unfinished message ends the selected history early, so what follows it is not known. */
-export const cutShort = (messages: readonly StoredMessage[]): boolean => unfinishedAt(messages) >= 0;
+export const cutShort = (messages: readonly StoredMessage[]): boolean =>
+  unfinishedAt(messages) >= 0;
 
 /**
  * The selected history of messages listed oldest first. `typed` gives what the player typed for a
@@ -77,14 +81,37 @@ export const cutShort = (messages: readonly StoredMessage[]): boolean => unfinis
  * recorded adding to a message, which is taken off its end. A message without text is a placeholder
  * of a reply being written and is left out, and so is everything after an unfinished one.
  */
-export function selectHistory(messages: readonly StoredMessage[], additions: ReadonlyMap<string, string>, typed: (id: string, content: string) => string | undefined = () => undefined): Line[] {
+export function selectHistory(
+  messages: readonly StoredMessage[],
+  additions: ReadonlyMap<string, string>,
+  typed: (id: string, content: string) => string | undefined = () => undefined,
+): Line[] {
   const unfinished = unfinishedAt(messages);
   const finished = unfinished < 0 ? messages : messages.slice(0, unfinished);
-  const selected = finished.filter((message, index) => !isReply(message) || !finished.slice(index + 1).some((later) => isReply(later) && later.parentTurnId === message.parentTurnId));
+  const selected = finished.filter(
+    (message, index) =>
+      !isReply(message) ||
+      !finished
+        .slice(index + 1)
+        .some((later) => isReply(later) && later.parentTurnId === message.parentTurnId),
+  );
   return selected.map((message, index) => {
     const addition = additions.get(message.id);
-    const text = (typed(message.id, message.content) ?? (addition && message.content.endsWith(addition) ? message.content.slice(0, -addition.length) : message.content)).normalize('NFC');
-    return { pos: index + 1, id: message.id, role: message.role, origin: message.origin, reply: isReply(message), text, hash: hashText(`${message.id}\n${message.role}\n${text}`) };
+    const text = (
+      typed(message.id, message.content) ??
+      (addition && message.content.endsWith(addition)
+        ? message.content.slice(0, -addition.length)
+        : message.content)
+    ).normalize('NFC');
+    return {
+      pos: index + 1,
+      id: message.id,
+      role: message.role,
+      origin: message.origin,
+      reply: isReply(message),
+      text,
+      hash: hashText(`${message.id}\n${message.role}\n${text}`),
+    };
   });
 }
 
@@ -102,7 +129,8 @@ export function completedTurns(lines: readonly Line[]): CompletedTurn[] {
 }
 
 /** The hash of everything learned through a batch: the hash before it, and the batch's lines. */
-export const chainHash = (before: string, lines: readonly Line[]): string => hashText([before, ...lines.map((line) => line.hash)].join('\n'));
+export const chainHash = (before: string, lines: readonly Line[]): string =>
+  hashText([before, ...lines.map((line) => line.hash)].join('\n'));
 
 /**
  * A learned batch of a room's chain: its checkpoint, how far it reached, and the hash of everything
@@ -134,16 +162,25 @@ export interface Coverage {
  * the chat's own batches, one that does not match means a message it read was edited, deleted, or
  * replaced since.
  */
-export function coverage(lines: readonly Line[], learned: readonly LearnedBatch[], limit = lines.length): Coverage {
+export function coverage(
+  lines: readonly Line[],
+  learned: readonly LearnedBatch[],
+  limit = lines.length,
+): Coverage {
   let through = 0;
   let hash = '';
   let checkpoint: number | null = null;
-  const restarted = (batch: LearnedBatch) => batch.restart && batch.through <= limit && chainHash('', lines.slice(0, batch.through)) === batch.hash;
+  const restarted = (batch: LearnedBatch) =>
+    batch.restart &&
+    batch.through <= limit &&
+    chainHash('', lines.slice(0, batch.through)) === batch.hash;
   let start = learned.length;
   while (start > 0 && !restarted(learned[start - 1])) start--;
   for (const batch of learned.slice(Math.max(0, start - 1))) {
     if (batch.through > limit) return { through, hash, checkpoint, whole: false };
-    const next = batch.restart ? chainHash('', lines.slice(0, batch.through)) : chainHash(hash, lines.slice(through, batch.through));
+    const next = batch.restart
+      ? chainHash('', lines.slice(0, batch.through))
+      : chainHash(hash, lines.slice(through, batch.through));
     if (next !== batch.hash) return { through, hash, checkpoint, whole: false };
     ({ through, checkpoint } = batch);
     hash = next;

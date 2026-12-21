@@ -67,7 +67,11 @@ export const anything = v.nonNullish(v.unknown());
 export function list<T>(item: Schema<T>): Schema<T[]> {
   return v.pipe(
     v.array(v.unknown()),
-    v.transform((values) => values.map((value) => read(item, value)).filter((member): member is T => member !== undefined)),
+    v.transform((values) =>
+      values
+        .map((value) => read(item, value))
+        .filter((member): member is T => member !== undefined),
+    ),
   );
 }
 

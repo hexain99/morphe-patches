@@ -9,6 +9,7 @@ import { crackChat } from './platform/crack.ts';
 import { nativeEncoder } from './platform/encoder.ts';
 import { cloudEncoder, PLUGIN } from './embed/cloud.ts';
 import { crackHistory } from './platform/history.ts';
+import { keepRunning } from '../../lib/background.ts';
 import { nativeUserFiles } from '../../lib/user-files.ts';
 import { nativeBinary } from '../../lib/binary.ts';
 import { installComposerUi } from './ui/composer.tsx';
@@ -34,7 +35,21 @@ palace.plugin({
     }
     // Every embedded plugin registers before Crack's bundle runs, so one missing now is not in the app.
     const everyRoom = !palace.plugins.list().some((plugin) => plugin.id === 'lore-injector');
-    const app = createApp(db, warn, { everyRoom, reader: chat, edit: (chatId, messageId, text) => chat.edit(chatId, messageId, text), show: (messageId, content) => chat.show(messageId, content), alert: (message) => showToast(message, 'error'), ai, history: crackHistory(), encoder: nativeEncoder(), cloud: ai && cloudEncoder(ai), packsUrl: options.encoderPacksUrl, files: { userFiles: nativeUserFiles(), binary: nativeBinary() }, log: (message) => logger.log(message) });
+    const app = createApp(db, warn, {
+      everyRoom,
+      reader: chat,
+      edit: (chatId, messageId, text) => chat.edit(chatId, messageId, text),
+      show: (messageId, content) => chat.show(messageId, content),
+      alert: (message) => showToast(message, 'error'),
+      ai,
+      history: crackHistory(),
+      notice: { keepRunning, title: chat.title, link: chat.link },
+      encoder: nativeEncoder(),
+      cloud: ai && cloudEncoder(ai),
+      packsUrl: options.encoderPacksUrl,
+      files: { userFiles: nativeUserFiles(), binary: nativeBinary() },
+      log: (message) => logger.log(message),
+    });
     expose(app.shared);
     onCleanup(() => app.stop());
     const unwatch = watchSocket({
@@ -50,6 +65,8 @@ palace.plugin({
         return app.delivery.reroll(chatId);
       },
       onRerolled: (chatId, accepted) => app.delivery.rerolled(chatId, accepted),
+      onAutoPlay: (chatId) => app.delivery.autoPlay(chatId),
+      onAutoPlayed: (chatId, accepted) => app.delivery.autoPlayed(chatId, accepted),
       onChunk: (chatId) => app.delivery.chunk(chatId),
       onReply(chatId, summarized, reply) {
         if (reply) app.continuity?.replied(chatId, reply.id, reply.content);
@@ -62,10 +79,15 @@ palace.plugin({
     onCleanup(unwatch);
     const unwatchEdits = watchEdits({
       onEdited(chatId, messageId, content) {
+        app.delivery.edited(chatId, messageId, content);
+        app.sessions.rewritten(chatId);
         app.continuity?.edited(chatId, messageId);
         void app.learner.edited(chatId, messageId, content);
       },
-      onDeleted: (chatId, messageId) => void app.learner.deleted(chatId, messageId),
+      onDeleted(chatId, messageId) {
+        app.sessions.rewritten(chatId);
+        void app.learner.deleted(chatId, messageId);
+      },
       warn,
     });
     onCleanup(unwatchEdits);
@@ -73,6 +95,8 @@ palace.plugin({
     if (ai) onCleanup(ai.registerFeatures(PLUGIN, () => aiFeatures(app)));
     onCleanup(installComposerUi(app));
     onCleanup(installMessageUi(app));
-    app.ready.catch((error: unknown) => logger.error(`Cannot open the database: ${errorMessage(error)}`));
+    app.ready.catch((error: unknown) =>
+      logger.error(`Cannot open the database: ${errorMessage(error)}`),
+    );
   },
 });

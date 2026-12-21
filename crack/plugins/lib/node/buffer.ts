@@ -5,6 +5,8 @@ export const Buffer = {
   /** The UTF-8 bytes of a text. */
   from(text: string): number[] {
     // ASCII as it is, the rest as encodeURIComponent's %XX escapes.
-    return (encodeURIComponent(text).match(/%[0-9A-F]{2}|[^%]/g) || []).map((c) => (c.length === 3 ? parseInt(c.slice(1), 16) : c.charCodeAt(0)));
+    return (encodeURIComponent(text).match(/%[0-9A-F]{2}|[^%]/g) || []).map((c) =>
+      c.length === 3 ? parseInt(c.slice(1), 16) : c.charCodeAt(0),
+    );
   },
 };

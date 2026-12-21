@@ -3,7 +3,16 @@
 // injector's own settings. The connections themselves are the ai plugin's, and so is the requester
 // the calls go through. That requester sends every call at once, so the injector's calls wait for
 // each other here, as the userscript's do (callGeminiApi).
-import { type Ai, type AiChoice, type AiErrorCode, type AiFeatureRef, aiHelpers, type GenerateOptions, type Provider, type Usage } from '../../../ai/src/api.ts';
+import {
+  type Ai,
+  type AiChoice,
+  type AiErrorCode,
+  type AiFeatureRef,
+  aiHelpers,
+  type GenerateOptions,
+  type Provider,
+  type Usage,
+} from '../../../ai/src/api.ts';
 import type { Config, ThinkingFeature } from '../defaults.ts';
 import { serial } from '../util.ts';
 import { sleep } from '../../../lib/util.ts';
@@ -11,7 +20,10 @@ import type { CallCost } from '../types.ts';
 import type { CostContext, CostLog } from './cost.ts';
 
 /** The ai plugin's options, reasoning as `reasoning` and `reasoningBudget`, with the provider and credential as the injector's settings name them, and where the cost goes. */
-export interface GenerationOpts extends Omit<GenerateOptions, 'credential' | 'unfiltered' | 'scope'> {
+export interface GenerationOpts extends Omit<
+  GenerateOptions,
+  'credential' | 'unfiltered' | 'scope'
+> {
   /** The provider, as the userscript names it: "key", the default, is Gemini. */
   apiType?: string;
   /** The ID of the provider's connection to call. Empty: the provider's first. One that is gone is not replaced, and the call is not made. */
@@ -38,7 +50,16 @@ export interface GenerationResult {
 
 export type Generate = (prompt: string, opts?: GenerationOpts) => Promise<GenerationResult>;
 
-const PROVIDER_OF: Partial<Record<string, Provider>> = { key: 'gemini', deepseek: 'deepseek', anthropic: 'anthropic', openrouter: 'openrouter', openai: 'openai', firebase: 'firebase', codex: 'codex', antigravity: 'antigravity' };
+const PROVIDER_OF: Partial<Record<string, Provider>> = {
+  key: 'gemini',
+  deepseek: 'deepseek',
+  anthropic: 'anthropic',
+  openrouter: 'openrouter',
+  openai: 'openai',
+  firebase: 'firebase',
+  codex: 'codex',
+  antigravity: 'antigravity',
+};
 
 /** The ai plugin's provider for an API type, or undefined for one this plugin cannot call, such as the userscript's Vertex mode. */
 export function providerOf(apiType: string | undefined): Provider | undefined {
@@ -54,19 +75,39 @@ export function apiTypeOf(provider: Provider): string {
  * Whom settings have answer a provider: the connection with the stored ID, or the provider's first
  * while the ID is empty, as it is until the user chooses. The stored ID is never changed here.
  */
-export const connectionChoice = (provider: Provider, id: string | undefined): AiChoice => (id ? { kind: 'explicit', id, provider } : { kind: 'automatic', provider });
+export const connectionChoice = (provider: Provider, id: string | undefined): AiChoice =>
+  id ? { kind: 'explicit', id, provider } : { kind: 'automatic', provider };
 
 export const PLUGIN = { id: 'lore-injector', name: '로어 인젝터' };
 
 /** The features the injector registers with the ai plugin, by what the cost log calls a call's feature. Every other writing call is the extraction's. */
-const REGISTERED: Partial<Record<string, string>> = { rerank: 'rerank', judge: 'judge', refine: 'refine', refineDecision: 'refine-decision', decide: 'refine-decision', embed: 'embed', importEmbed: 'embed', serverRestoreEmbed: 'embed' };
+const REGISTERED: Partial<Record<string, string>> = {
+  rerank: 'rerank',
+  judge: 'judge',
+  refine: 'refine',
+  refineDecision: 'refine-decision',
+  decide: 'refine-decision',
+  embed: 'embed',
+  importEmbed: 'embed',
+  serverRestoreEmbed: 'embed',
+};
 
 /** The registered feature a call is made for, which the ai plugin's usage counts its answers under. */
-export const featureRef = (context: CostContext | null | undefined, fallback: string): AiFeatureRef => ({ plugin: PLUGIN.id, feature: REGISTERED[context?.feature ?? ''] ?? fallback });
+export const featureRef = (
+  context: CostContext | null | undefined,
+  fallback: string,
+): AiFeatureRef => ({ plugin: PLUGIN.id, feature: REGISTERED[context?.feature ?? ''] ?? fallback });
 
-const UNSUPPORTED_API = '앱 버전은 Vertex 모드를 지원하지 않음. API 설정에서 Gemini API 키, DeepSeek, Anthropic API, OpenRouter, OpenAI 호환, Firebase AI Logic, ChatGPT (Codex), Google Antigravity 중 하나를 선택할 것.';
+const UNSUPPORTED_API =
+  '앱 버전은 Vertex 모드를 지원하지 않음. API 설정에서 Gemini API 키, DeepSeek, Anthropic API, OpenRouter, OpenAI 호환, Firebase AI Logic, ChatGPT (Codex), Google Antigravity 중 하나를 선택할 것.';
 
-const unsent = (error: string, code?: AiErrorCode): GenerationResult => ({ text: null, status: 0, error, ...(code ? { code } : {}), retries: 0 });
+const unsent = (error: string, code?: AiErrorCode): GenerationResult => ({
+  text: null,
+  status: 0,
+  error,
+  ...(code ? { code } : {}),
+  retries: 0,
+});
 
 /** How long after one queued call ends the next one starts, as in the userscript. */
 const GENERATION_GAP_MS = 250;
@@ -75,7 +116,11 @@ const GENERATION_GAP_MS = 250;
  * The ai plugin's requester as the injector calls it: unfiltered, and with every answer in the cost
  * log. Calls run one at a time, `gapMs` apart, except those that skip the queue.
  */
-export function createGenerate(ai: Pick<Ai, 'resolve' | 'generate'>, costs: CostLog, gapMs = GENERATION_GAP_MS): Generate {
+export function createGenerate(
+  ai: Pick<Ai, 'resolve' | 'generate'>,
+  costs: CostLog,
+  gapMs = GENERATION_GAP_MS,
+): Generate {
   const queue = serial();
   let lastEndedAt = 0;
 
@@ -83,24 +128,57 @@ export function createGenerate(ai: Pick<Ai, 'resolve' | 'generate'>, costs: Cost
     try {
       const ctx = context || { feature: 'unknown', chatKey: 'global' };
       const { tokens, ...counts } = usage;
-      return costs.record({ chatKey: ctx.chatKey, feature: ctx.feature, ...counts, estimated: tokens === 'estimated', uncounted: tokens === 'unknown' });
+      return costs.record({
+        chatKey: ctx.chatKey,
+        feature: ctx.feature,
+        ...counts,
+        estimated: tokens === 'estimated',
+        uncounted: tokens === 'unknown',
+      });
     } catch {
       return null;
     }
   }
 
   async function callNow(prompt: string, opts: GenerationOpts): Promise<GenerationResult> {
-    const { apiType, credential: chosen, costContext, deepSeekPromptOverridesEnabled: _overrides, skipGenerationQueue: _skip, ...options } = opts;
+    const {
+      apiType,
+      credential: chosen,
+      costContext,
+      deepSeekPromptOverridesEnabled: _overrides,
+      skipGenerationQueue: _skip,
+      ...options
+    } = opts;
     const provider = providerOf(apiType);
     // A backup from the userscript can name its Vertex mode.
     if (!provider) return unsent(UNSUPPORTED_API);
     // Asked when the call leaves the queue, so a connection removed while it waited is not called, and no other is.
     const connection = ai.resolve('generate', connectionChoice(provider, chosen));
     if (!connection.ok) return unsent(connection.reason);
-    const answer = await ai.generate(prompt, { ...options, credential: connection.connection.id, unfiltered: true, scope: costContext?.chatKey, feature: featureRef(costContext, 'extract') });
+    const answer = await ai.generate(prompt, {
+      ...options,
+      credential: connection.connection.id,
+      unfiltered: true,
+      scope: costContext?.chatKey,
+      feature: featureRef(costContext, 'extract'),
+    });
     const logged = answer.usage.map((usage) => record(usage, costContext));
-    if (!answer.ok) return { text: null, status: answer.error.status ?? 0, error: answer.error.message, code: answer.error.code, retries: answer.retries };
-    return { text: answer.value.text, status: 200, error: null, retries: answer.retries, cost: logged[logged.length - 1], finishReason: answer.value.finishReason };
+    if (!answer.ok)
+      return {
+        text: null,
+        status: answer.error.status ?? 0,
+        error: answer.error.message,
+        code: answer.error.code,
+        retries: answer.retries,
+      };
+    return {
+      text: answer.value.text,
+      status: 200,
+      error: null,
+      retries: answer.retries,
+      cost: logged[logged.length - 1],
+      finishReason: answer.value.finishReason,
+    };
   }
 
   return (prompt, opts = {}) => {
@@ -128,7 +206,12 @@ export const CUSTOM_MODEL_SETTING = {
   refinerModel: 'refinerCustomModel',
 } as const;
 export type ModelSetting = keyof typeof CUSTOM_MODEL_SETTING;
-export const MODEL_SETTINGS: ModelSetting[] = ['autoExtModel', 'rerankModel', 'temporalRecallJudgeModel', 'refinerModel'];
+export const MODEL_SETTINGS: ModelSetting[] = [
+  'autoExtModel',
+  'rerankModel',
+  'temporalRecallJudgeModel',
+  'refinerModel',
+];
 
 /** The model a model setting stands for: the typed name when the setting says "custom". */
 export function configuredModel(config: Config, key: ModelSetting): string {
@@ -174,19 +257,21 @@ export function geminiBudgetSetting(config: Config, feature: ThinkingFeature): n
  * The settings that hold a feature's reasoning for each provider, which the userscript keeps apart:
  * Gemini's with a budget, DeepSeek's, and one for every provider that takes an effort.
  */
-const REASONING_SETTINGS: Record<Provider, 'Reasoning' | 'DeepSeekReasoning' | 'OpenAIReasoning'> = {
-  gemini: 'Reasoning',
-  firebase: 'Reasoning',
-  deepseek: 'DeepSeekReasoning',
-  anthropic: 'OpenAIReasoning',
-  openrouter: 'OpenAIReasoning',
-  openai: 'OpenAIReasoning',
-  codex: 'OpenAIReasoning',
-  antigravity: 'OpenAIReasoning',
-};
+const REASONING_SETTINGS: Record<Provider, 'Reasoning' | 'DeepSeekReasoning' | 'OpenAIReasoning'> =
+  {
+    gemini: 'Reasoning',
+    firebase: 'Reasoning',
+    deepseek: 'DeepSeekReasoning',
+    anthropic: 'OpenAIReasoning',
+    openrouter: 'OpenAIReasoning',
+    openai: 'OpenAIReasoning',
+    codex: 'OpenAIReasoning',
+    antigravity: 'OpenAIReasoning',
+  };
 
 /** DeepSeek's reasoning for every feature without a choice of its own: the switch and the strength of the API connection. */
-const deepSeekMainReasoning = (config: Config): string => (config.autoExtDeepSeekThinking ? config.autoExtDeepSeekReasoning || 'high' : 'off');
+const deepSeekMainReasoning = (config: Config): string =>
+  config.autoExtDeepSeekThinking ? config.autoExtDeepSeekReasoning || 'high' : 'off';
 
 /** A feature's stored reasoning for the provider in use. */
 export interface SavedReasoning {
@@ -205,11 +290,20 @@ export function savedReasoning(config: Config, feature: ThinkingFeature): SavedR
   const family = REASONING_SETTINGS[providerOf(config.autoExtApiType) ?? 'gemini'];
   if (family === 'OpenAIReasoning') {
     const reasoning = openAIReasoningSetting(config, feature);
-    return { reasoning, shown: reasoning, set: (target, value) => void (target[`${feature}OpenAIReasoning`] = value) };
+    return {
+      reasoning,
+      shown: reasoning,
+      set: (target, value) => void (target[`${feature}OpenAIReasoning`] = value),
+    };
   }
   if (family === 'Reasoning') {
     const reasoning = geminiReasoningSetting(config, feature);
-    return { reasoning, budget: geminiBudgetSetting(config, feature), shown: reasoning, set: (target, value) => void (target[`${feature}Reasoning`] = value) };
+    return {
+      reasoning,
+      budget: geminiBudgetSetting(config, feature),
+      shown: reasoning,
+      set: (target, value) => void (target[`${feature}Reasoning`] = value),
+    };
   }
   const main = deepSeekMainReasoning(config);
   if (feature === 'autoExt') {
@@ -223,11 +317,19 @@ export function savedReasoning(config: Config, feature: ThinkingFeature): SavedR
     };
   }
   const own = (config[`${feature}DeepSeekReasoning`] || 'default').trim() || 'default';
-  return { reasoning: ['off', 'high', 'max'].includes(own) ? own : main, shown: own, set: (target, value) => void (target[`${feature}DeepSeekReasoning`] = value) };
+  return {
+    reasoning: ['off', 'high', 'max'].includes(own) ? own : main,
+    shown: own,
+    set: (target, value) => void (target[`${feature}DeepSeekReasoning`] = value),
+  };
 }
 
 /** The generation options the settings call for, for one feature. */
-export function buildGenerationOpts(config: Config, overrides: GenerationOpts = {}, costContext: CostContext | null = null): GenerationOpts {
+export function buildGenerationOpts(
+  config: Config,
+  overrides: GenerationOpts = {},
+  costContext: CostContext | null = null,
+): GenerationOpts {
   const feature = costContext?.feature;
   const saved = savedReasoning(config, featureThinkingKey(feature));
   return {
@@ -246,13 +348,18 @@ export function buildGenerationOpts(config: Config, overrides: GenerationOpts = 
 }
 
 /** Whom the settings have embed: a Gemini connection, whichever provider generates. */
-export const embeddingChoice = (config: Config): AiChoice => connectionChoice('gemini', config.embeddingCredential);
+export const embeddingChoice = (config: Config): AiChoice =>
+  connectionChoice('gemini', config.embeddingCredential);
 
 /**
  * Why the API the settings choose cannot be called on the ai plugin's connections, or '' when it
  * can. Embeddings are Gemini's whichever provider generates, so they need a Gemini connection.
  */
-export function apiMissingReason(config: Config, resolve: Ai['resolve'], purpose: 'generate' | 'embed' = 'generate'): string {
+export function apiMissingReason(
+  config: Config,
+  resolve: Ai['resolve'],
+  purpose: 'generate' | 'embed' = 'generate',
+): string {
   if (purpose === 'embed') {
     const embedder = resolve('embed', embeddingChoice(config));
     return embedder.ok ? '' : embedder.reason;
@@ -261,10 +368,17 @@ export function apiMissingReason(config: Config, resolve: Ai['resolve'], purpose
   if (!provider) return UNSUPPORTED_API;
   const writer = resolve('generate', connectionChoice(provider, config.autoExtCredential));
   if (!writer.ok) return writer.reason;
-  return provider === 'openai' && !configuredModel(config, 'autoExtModel') ? 'OpenAI 호환 모델명 필요.' : '';
+  return provider === 'openai' && !configuredModel(config, 'autoExtModel')
+    ? 'OpenAI 호환 모델명 필요.'
+    : '';
 }
 
 /** The model a feature uses: its own setting, else the extraction model, else the provider's default. */
 export function featureModel(config: Config, key: ModelSetting, fallback: string): string {
-  return configuredModel(config, key) || configuredModel(config, 'autoExtModel') || generationFallbackModel(config) || fallback;
+  return (
+    configuredModel(config, key) ||
+    configuredModel(config, 'autoExtModel') ||
+    generationFallbackModel(config) ||
+    fallback
+  );
 }

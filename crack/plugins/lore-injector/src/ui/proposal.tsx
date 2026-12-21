@@ -8,8 +8,22 @@
 // the settings' screens. Like Crack's dialog hosts, the host mounted last draws the proposal.
 import type { App } from '../app.ts';
 import type { Proposal } from '../lore/refine.ts';
-import { type BottomSheet, crack, findBottomSheet, findDesignSystem, type SheetHandle, useInsets } from '../../../lib/crack.ts';
-import { h, native, useEffect, useRef, useState, useSyncExternalStore } from '../../../lib/react.ts';
+import {
+  type BottomSheet,
+  crack,
+  findBottomSheet,
+  findDesignSystem,
+  type SheetHandle,
+  useInsets,
+} from '../../../lib/crack.ts';
+import {
+  h,
+  native,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from '../../../lib/react.ts';
 
 export const PROPOSAL_TITLE = 'AI 응답 교정 제안';
 /** The tallest the text box grows before it scrolls, so the buttons stay on screen. */
@@ -37,7 +51,12 @@ function changeHosts(change: () => void): void {
 }
 
 /** What the sheet holds: the reason, the corrected reply to edit, and the two answers. */
-function ProposalForm(props: { sheet: BottomSheet; proposal: Proposal; answered: boolean; onAnswer(text: string | null): void }) {
+function ProposalForm(props: {
+  sheet: BottomSheet;
+  proposal: Proposal;
+  answered: boolean;
+  onAnswer(text: string | null): void;
+}) {
   const { Button, TextField, Typo, View } = crack();
   const [text, setText] = useState(props.proposal.text);
   // A text box tells the sheet it has focus, so the sheet moves up with the keyboard, as Crack's own do.
@@ -51,7 +70,8 @@ function ProposalForm(props: { sheet: BottomSheet; proposal: Proposal; answered:
       animatedKeyboardState.set((state) => ({ ...state, target }));
     },
     onBlur(event: { nativeEvent: { target: number } }) {
-      if (animatedKeyboardState.get().target === event.nativeEvent.target) animatedKeyboardState.set((state) => ({ ...state, target: undefined }));
+      if (animatedKeyboardState.get().target === event.nativeEvent.target)
+        animatedKeyboardState.set((state) => ({ ...state, target: undefined }));
     },
   };
   return (
@@ -63,11 +83,29 @@ function ProposalForm(props: { sheet: BottomSheet; proposal: Proposal; answered:
         <Typo size="sm" fontColor="mutedForeground">
           {props.proposal.reason || '(이유 없음)'}
         </Typo>
-        <TextField value={text} placeholder="수정된 응답" onChangeText={setText} textInputProps={textInputProps} />
+        <TextField
+          value={text}
+          placeholder="수정된 응답"
+          onChangeText={setText}
+          textInputProps={textInputProps}
+        />
       </View>
       <View row gap={12} ph={16} pt={16} pb={18}>
-        <Button flex={1} size="large" variant="secondary" label="원본 유지" disabled={props.answered} onPress={() => props.onAnswer(null)} />
-        <Button flex={1} size="large" label="교정본 변경" disabled={props.answered || !text.trim()} onPress={() => props.onAnswer(text)} />
+        <Button
+          flex={1}
+          size="large"
+          variant="secondary"
+          label="원본 유지"
+          disabled={props.answered}
+          onPress={() => props.onAnswer(null)}
+        />
+        <Button
+          flex={1}
+          size="large"
+          label="교정본 변경"
+          disabled={props.answered || !text.trim()}
+          onPress={() => props.onAnswer(text)}
+        />
       </View>
     </View>
   );
@@ -114,7 +152,12 @@ function ProposalSheet(props: { app: App; proposal: Proposal; sheet: BottomSheet
   return (
     <ThemedBottomSheetModal ref={ref} modalProps={modalProps} onBackdropPress={() => answer(null)}>
       <BottomSheetView style={{ paddingBottom: insets.bottom }}>
-        <ProposalForm sheet={sheet} proposal={props.proposal} answered={answered} onAnswer={answer} />
+        <ProposalForm
+          sheet={sheet}
+          proposal={props.proposal}
+          answered={answered}
+          onAnswer={answer}
+        />
       </BottomSheetView>
     </ThemedBottomSheetModal>
   );
@@ -135,7 +178,10 @@ export function ProposalHost(props: { app: App }) {
     },
     () => hosts[hosts.length - 1] === id,
   );
-  const proposal = useSyncExternalStore((onChange) => refiner.onProposal(onChange), () => refiner.proposal());
+  const proposal = useSyncExternalStore(
+    (onChange) => refiner.onProposal(onChange),
+    () => refiner.proposal(),
+  );
   // Looked up only when there is something to show: the input renders on every keystroke.
   const sheet = proposal && top && findDesignSystem() ? findBottomSheet() : undefined;
   useEffect(() => {
@@ -143,5 +189,12 @@ export function ProposalHost(props: { app: App }) {
     if (proposal && top && !sheet) void refiner.answer(null);
   }, [proposal, top, sheet]);
   // Keyed by the proposal, so the next one starts from its own text.
-  return proposal && sheet ? <ProposalSheet key={`${proposal.chat.chatId}:${proposal.text}`} app={props.app} proposal={proposal} sheet={sheet} /> : null;
+  return proposal && sheet ? (
+    <ProposalSheet
+      key={`${proposal.chat.chatId}:${proposal.text}`}
+      app={props.app}
+      proposal={proposal}
+      sheet={sheet}
+    />
+  ) : null;
 }

@@ -6,7 +6,15 @@
 // a model only stores which credential it uses. A Crack whose components cannot be found gets no row, and its settings list
 // stays as it is.
 import { crack } from '../../lib/crack.ts';
-import { ButtonRow, LinkRow, Note, type Option, Section, SelectRow, TextRow } from '../../lib/kit.tsx';
+import {
+  ButtonRow,
+  LinkRow,
+  Note,
+  type Option,
+  Section,
+  SelectRow,
+  TextRow,
+} from '../../lib/kit.tsx';
 import { Fragment, h, native, type Node, useEffect, useState } from '../../lib/react.ts';
 import { defineScreen, type Navigation, ScreenPage, useVisits } from '../../lib/screen.tsx';
 import { registerSettingRow } from '../../lib/setting-list.ts';
@@ -14,7 +22,15 @@ import type { AiStore } from './ai.ts';
 import type { Authorization, QuotaReading } from './antigravity.ts';
 import { BATTERY_TITLE, batteryScreen, useBatteryExempt } from './battery.tsx';
 import type { DeviceCode } from './codex.ts';
-import { type Credential, credentialLabel, missingCredential, type Provider, PROVIDER_OPTIONS, providerLabel, SETTINGS_TITLE } from './credentials.ts';
+import {
+  type Credential,
+  credentialLabel,
+  missingCredential,
+  type Provider,
+  PROVIDER_OPTIONS,
+  providerLabel,
+  SETTINGS_TITLE,
+} from './credentials.ts';
 import { affectedBy, type FeatureUse, featureUses } from './features.ts';
 import { type CredentialField, credentialFields, withField } from './fields.ts';
 import { type CustomModel, customModelLabel, providerModelIds } from './models.ts';
@@ -29,9 +45,23 @@ function FieldRow(props: { ai: AiStore; credential: Credential; field: Credentia
   // Every edit is stored, so nothing typed is lost when the screen closes.
   const onChange = (next: string) => ai.change(withField(credential, field.key, next));
   return field.kind === 'select' ? (
-    <SelectRow label={field.label} desc={field.desc} options={field.options} value={value} onChange={onChange} />
+    <SelectRow
+      label={field.label}
+      desc={field.desc}
+      options={field.options}
+      value={value}
+      onChange={onChange}
+    />
   ) : (
-    <TextRow label={field.label} desc={field.desc} placeholder={field.placeholder} secret={field.secret} multiline={field.multiline} value={value} onChange={onChange} />
+    <TextRow
+      label={field.label}
+      desc={field.desc}
+      placeholder={field.placeholder}
+      secret={field.secret}
+      multiline={field.multiline}
+      value={value}
+      onChange={onChange}
+    />
   );
 }
 
@@ -61,7 +91,10 @@ function CodexLogin(props: { ai: AiStore; credential: Credential; children?: Nod
     } catch (error) {
       // A cancelled sign-in was reset by cancel(), and another may have started since.
       if (signal.aborted) return;
-      setResult({ text: `로그인 실패: ${error instanceof Error ? error.message : String(error)}`, ok: false });
+      setResult({
+        text: `로그인 실패: ${error instanceof Error ? error.message : String(error)}`,
+        ok: false,
+      });
     }
     setCode(null);
     setBusy(null);
@@ -75,10 +108,18 @@ function CodexLogin(props: { ai: AiStore; credential: Credential; children?: Nod
 
   return (
     <Fragment>
-      <Note text={credential.refreshToken ? `로그인됨: ${credential.email || 'ChatGPT 계정'}` : 'ChatGPT 계정으로 로그인하면 구독에 포함된 Codex 사용량으로 GPT 모델을 호출함. API 키는 필요 없음.'} />
+      <Note
+        text={
+          credential.refreshToken
+            ? `로그인됨: ${credential.email || 'ChatGPT 계정'}`
+            : 'ChatGPT 계정으로 로그인하면 구독에 포함된 Codex 사용량으로 GPT 모델을 호출함. API 키는 필요 없음.'
+        }
+      />
       {code ? (
         <Fragment>
-          <Note text={`1. 아래 버튼으로 ${code.verificationUrl} 을(를) 열고 ChatGPT에 로그인할 것.\n2. 이 코드를 입력할 것 (15분 안에):`} />
+          <Note
+            text={`1. 아래 버튼으로 ${code.verificationUrl} 을(를) 열고 ChatGPT에 로그인할 것.\n2. 이 코드를 입력할 것 (15분 안에):`}
+          />
           <Typo size="lg" weight="bold" accessibilityLabel="로그인 코드">
             {code.userCode}
           </Typo>
@@ -87,11 +128,21 @@ function CodexLogin(props: { ai: AiStore; credential: Credential; children?: Nod
       ) : null}
       {result ? <Note text={result.text} tone={result.ok ? 'ok' : 'error'} /> : null}
       <ButtonRow>
-        {code ? <Button label="로그인 페이지 열기" size="small" onPress={() => void Linking.openURL(code.verificationUrl)} /> : null}
+        {code ? (
+          <Button
+            label="로그인 페이지 열기"
+            size="small"
+            onPress={() => void Linking.openURL(code.verificationUrl)}
+          />
+        ) : null}
         {busy ? (
           <Button label="취소" variant="outline" size="small" onPress={cancel} />
         ) : (
-          <Button label={credential.refreshToken ? '다시 로그인' : 'ChatGPT 로그인'} size="small" onPress={() => void signIn()} />
+          <Button
+            label={credential.refreshToken ? '다시 로그인' : 'ChatGPT 로그인'}
+            size="small"
+            onPress={() => void signIn()}
+          />
         )}
         {props.children}
       </ButtonRow>
@@ -99,13 +150,21 @@ function CodexLogin(props: { ai: AiStore; credential: Credential; children?: Nod
   );
 }
 
-const POOLS: Partial<Record<string, string>> = { gemini: 'Gemini', 'non-gemini': 'Claude·GPT-OSS', 'gemini-argon': 'Argon' };
+const POOLS: Partial<Record<string, string>> = {
+  gemini: 'Gemini',
+  'non-gemini': 'Claude·GPT-OSS',
+  'gemini-argon': 'Argon',
+};
 
 /** "2시간 5분 뒤 초기화", or nothing for a time that is unknown or past. */
 function resetsIn(resetTime: string | undefined, now: number): string {
   const minutes = Math.ceil((Date.parse(resetTime || '') - now) / 60000);
   if (!(minutes > 0)) return '';
-  const [days, hours, rest] = [Math.floor(minutes / 1440), Math.floor((minutes % 1440) / 60), minutes % 60];
+  const [days, hours, rest] = [
+    Math.floor(minutes / 1440),
+    Math.floor((minutes % 1440) / 60),
+    minutes % 60,
+  ];
   const left = days ? `${days}일 ${hours}시간` : hours ? `${hours}시간 ${rest}분` : `${rest}분`;
   return ` (${left} 뒤 초기화)`;
 }
@@ -123,8 +182,19 @@ function QuotaBar(props: { reading: QuotaReading }) {
   return (
     <View gap={4}>
       <Note text={line} />
-      <View accessibilityLabel={line} height={6} rounded={3} bg="border" style={{ overflow: 'hidden' }}>
-        <View height={6} rounded={3} width={`${Math.max(0, Math.min(1, remaining)) * 100}%`} bg={remaining < 0.05 ? 'destructive' : remaining < 0.2 ? 'yellowStroke' : 'green'} />
+      <View
+        accessibilityLabel={line}
+        height={6}
+        rounded={3}
+        bg="border"
+        style={{ overflow: 'hidden' }}
+      >
+        <View
+          height={6}
+          rounded={3}
+          width={`${Math.max(0, Math.min(1, remaining)) * 100}%`}
+          bg={remaining < 0.05 ? 'destructive' : remaining < 0.2 ? 'yellowStroke' : 'green'}
+        />
       </View>
     </View>
   );
@@ -137,7 +207,9 @@ function QuotaBar(props: { reading: QuotaReading }) {
 function AntigravityQuota(props: { ai: AiStore; credential: Credential }) {
   const { ai, credential } = props;
   const { Button, View } = crack();
-  const [reading, setReading] = useState<{ readings?: QuotaReading[]; error?: string } | null>(null);
+  const [reading, setReading] = useState<{ readings?: QuotaReading[]; error?: string } | null>(
+    null,
+  );
   const [asked, setAsked] = useState(0);
   // Signing in again reads the new account's quota; leaving the screen stops the request.
   useEffect(() => {
@@ -158,9 +230,17 @@ function AntigravityQuota(props: { ai: AiStore; credential: Credential }) {
     <Fragment>
       <View row items="center" gap={8}>
         <Note text={reading ? '남은 사용량' : '남은 사용량 불러오는 중…'} />
-        <Button label="새로고침" variant="outline" size="small" disabled={!reading} onPress={() => setAsked((n) => n + 1)} />
+        <Button
+          label="새로고침"
+          variant="outline"
+          size="small"
+          disabled={!reading}
+          onPress={() => setAsked((n) => n + 1)}
+        />
       </View>
-      {readings?.map((one) => <QuotaBar key={`${one.pool} ${one.window}`} reading={one} />)}
+      {readings?.map((one) => (
+        <QuotaBar key={`${one.pool} ${one.window}`} reading={one} />
+      ))}
       {readings && !readings.length ? <Note text="Antigravity가 알려준 사용량 없음." /> : null}
       {reading?.error ? <Note text={reading.error} tone="error" /> : null}
     </Fragment>
@@ -191,7 +271,10 @@ function AntigravityLogin(props: { ai: AiStore; credential: Credential; children
       setPasted('');
       void Linking.openURL(next.url);
     } catch (error) {
-      setResult({ text: `로그인 시작 실패: ${error instanceof Error ? error.message : String(error)}`, ok: false });
+      setResult({
+        text: `로그인 시작 실패: ${error instanceof Error ? error.message : String(error)}`,
+        ok: false,
+      });
     }
   }
 
@@ -207,7 +290,10 @@ function AntigravityLogin(props: { ai: AiStore; credential: Credential; children
     } catch (error) {
       // A cancelled sign-in was reset by cancel().
       if (signal.aborted) return;
-      setResult({ text: `로그인 실패: ${error instanceof Error ? error.message : String(error)}`, ok: false });
+      setResult({
+        text: `로그인 실패: ${error instanceof Error ? error.message : String(error)}`,
+        ok: false,
+      });
     }
     setBusy(null);
   }
@@ -227,22 +313,50 @@ function AntigravityLogin(props: { ai: AiStore; credential: Credential; children
             : 'Google 계정으로 로그인하면 Antigravity 사용량으로 Gemini 4와 Claude 5.5 모델을 호출함. API 키는 필요 없음.'
         }
       />
-      {credential.refreshToken && !authorization ? <AntigravityQuota ai={ai} credential={credential} /> : null}
-      <Note text="주의: Google의 Antigravity 약관은 다른 앱에서 Antigravity 로그인을 쓰는 것을 금지함. 이 계정의 Antigravity 사용이 정지될 수 있으니 잃어도 되는 계정으로만 로그인할 것." tone="error" />
+      {credential.refreshToken && !authorization ? (
+        <AntigravityQuota ai={ai} credential={credential} />
+      ) : null}
+      <Note
+        text="주의: Google의 Antigravity 약관은 다른 앱에서 Antigravity 로그인을 쓰는 것을 금지함. 이 계정의 Antigravity 사용이 정지될 수 있으니 잃어도 되는 계정으로만 로그인할 것."
+        tone="error"
+      />
       {authorization ? (
         <Fragment>
-          <Note text={'1. 열린 Google 페이지에서 로그인하고 허용할 것.\n2. 브라우저가 연결할 수 없는 localhost 페이지로 이동하면, 주소창의 주소 전체를 복사할 것.\n3. 아래에 붙여넣고 "로그인 완료"를 누를 것.'} />
-          <TextRow label="이동한 주소" placeholder="http://localhost:51121/oauth-callback?state=...&code=..." value={pasted} onChange={setPasted} disabled={!!busy} />
+          <Note
+            text={
+              '1. 열린 Google 페이지에서 로그인하고 허용할 것.\n2. 브라우저가 연결할 수 없는 localhost 페이지로 이동하면, 주소창의 주소 전체를 복사할 것.\n3. 아래에 붙여넣고 "로그인 완료"를 누를 것.'
+            }
+          />
+          <TextRow
+            label="이동한 주소"
+            placeholder="http://localhost:51121/oauth-callback?state=...&code=..."
+            value={pasted}
+            onChange={setPasted}
+            disabled={!!busy}
+          />
         </Fragment>
       ) : null}
       {result ? <Note text={result.text} tone={result.ok ? 'ok' : 'error'} /> : null}
       <ButtonRow>
-        {authorization && !busy ? <Button label="로그인 완료" size="small" onPress={() => void finish(authorization)} /> : null}
-        {authorization && !busy ? <Button label="로그인 페이지 열기" variant="outline" size="small" onPress={() => void Linking.openURL(authorization.url)} /> : null}
+        {authorization && !busy ? (
+          <Button label="로그인 완료" size="small" onPress={() => void finish(authorization)} />
+        ) : null}
+        {authorization && !busy ? (
+          <Button
+            label="로그인 페이지 열기"
+            variant="outline"
+            size="small"
+            onPress={() => void Linking.openURL(authorization.url)}
+          />
+        ) : null}
         {authorization ? (
           <Button label="취소" variant="outline" size="small" onPress={cancel} />
         ) : (
-          <Button label={credential.refreshToken ? '다시 로그인' : 'Google 로그인'} size="small" onPress={() => void start()} />
+          <Button
+            label={credential.refreshToken ? '다시 로그인' : 'Google 로그인'}
+            size="small"
+            onPress={() => void start()}
+          />
         )}
         {props.children}
       </ButtonRow>
@@ -301,18 +415,37 @@ function OpenRouterLogin(props: { ai: AiStore; credential: Credential; children?
 
   return (
     <Fragment>
-      {credential.key ? null : <Note text="OpenRouter에 로그인하면 이 앱 전용 API 키를 발급받아 저장함. 사용 요금은 그 계정의 크레딧에서 나감." />}
+      {credential.key ? null : (
+        <Note text="OpenRouter에 로그인하면 이 앱 전용 API 키를 발급받아 저장함. 사용 요금은 그 계정의 크레딧에서 나감." />
+      )}
       {authorization ? (
         <Fragment>
-          <Note text={'1. 열린 OpenRouter 페이지에서 로그인하고 허용할 것.\n2. 페이지에 표시된 인증 코드를 복사할 것 (10분 안에).\n3. 아래에 붙여넣고 "로그인 완료"를 누를 것.'} />
+          <Note
+            text={
+              '1. 열린 OpenRouter 페이지에서 로그인하고 허용할 것.\n2. 페이지에 표시된 인증 코드를 복사할 것 (10분 안에).\n3. 아래에 붙여넣고 "로그인 완료"를 누를 것.'
+            }
+          />
           <TextRow label="인증 코드" value={pasted} onChange={setPasted} disabled={!!busy} />
         </Fragment>
       ) : null}
       {result ? <Note text={result.text} tone={result.ok ? 'ok' : 'error'} /> : null}
       <ButtonRow>
-        {authorization && !busy ? <Button label="로그인 완료" size="small" onPress={() => void finish(authorization)} /> : null}
-        {authorization && !busy ? <Button label="로그인 페이지 열기" variant="outline" size="small" onPress={() => void Linking.openURL(authorization.url)} /> : null}
-        {authorization ? <Button label="취소" variant="outline" size="small" onPress={cancel} /> : <Button label="OpenRouter 로그인" size="small" onPress={() => void start()} />}
+        {authorization && !busy ? (
+          <Button label="로그인 완료" size="small" onPress={() => void finish(authorization)} />
+        ) : null}
+        {authorization && !busy ? (
+          <Button
+            label="로그인 페이지 열기"
+            variant="outline"
+            size="small"
+            onPress={() => void Linking.openURL(authorization.url)}
+          />
+        ) : null}
+        {authorization ? (
+          <Button label="취소" variant="outline" size="small" onPress={cancel} />
+        ) : (
+          <Button label="OpenRouter 로그인" size="small" onPress={() => void start()} />
+        )}
         {props.children}
       </ButtonRow>
     </Fragment>
@@ -320,17 +453,32 @@ function OpenRouterLogin(props: { ai: AiStore; credential: Credential; children?
 }
 
 /** One credential: its provider, its rows with the name first, what it still lacks, the features that use it, and the button that removes it, beside the sign-in buttons when it has them. */
-function CredentialSection(props: { ai: AiStore; credential: Credential; uses: readonly FeatureUse[]; confirm: (message: string) => Promise<boolean> }) {
+function CredentialSection(props: {
+  ai: AiStore;
+  credential: Credential;
+  uses: readonly FeatureUse[];
+  confirm: (message: string) => Promise<boolean>;
+}) {
   const { ai, credential } = props;
   const { Button } = crack();
   const missing = missingCredential(credential, credential.provider);
 
   async function remove() {
     // Asked again as the dialog opens: what the features choose may have changed since the row was drawn.
-    if (await props.confirm(removalWarning(credentialLabel(credential), affectedBy(ai.connections(), ai.features(), credential.id)))) ai.remove(credential.id);
+    if (
+      await props.confirm(
+        removalWarning(
+          credentialLabel(credential),
+          affectedBy(ai.connections(), ai.features(), credential.id),
+        ),
+      )
+    )
+      ai.remove(credential.id);
   }
 
-  const removeButton = <Button label="연결 삭제" variant="outline" size="small" onPress={() => void remove()} />;
+  const removeButton = (
+    <Button label="연결 삭제" variant="outline" size="small" onPress={() => void remove()} />
+  );
 
   return (
     <Section title={providerLabel(credential.provider)}>
@@ -340,11 +488,17 @@ function CredentialSection(props: { ai: AiStore; credential: Credential; uses: r
       {missing ? <Note text={missing} tone="error" /> : null}
       <ConnectionFeatures uses={props.uses} />
       {credential.provider === 'codex' ? (
-        <CodexLogin ai={ai} credential={credential}>{removeButton}</CodexLogin>
+        <CodexLogin ai={ai} credential={credential}>
+          {removeButton}
+        </CodexLogin>
       ) : credential.provider === 'antigravity' ? (
-        <AntigravityLogin ai={ai} credential={credential}>{removeButton}</AntigravityLogin>
+        <AntigravityLogin ai={ai} credential={credential}>
+          {removeButton}
+        </AntigravityLogin>
       ) : credential.provider === 'openrouter' ? (
-        <OpenRouterLogin ai={ai} credential={credential}>{removeButton}</OpenRouterLogin>
+        <OpenRouterLogin ai={ai} credential={credential}>
+          {removeButton}
+        </OpenRouterLogin>
       ) : (
         <ButtonRow>{removeButton}</ButtonRow>
       )}
@@ -367,13 +521,20 @@ const MODEL_PLACEHOLDERS: Record<Provider, string> = {
 
 function customModelProblem(entry: CustomModel, earlier: readonly CustomModel[]): string {
   if (!entry.model) return '모델 ID 필요.';
-  if (providerModelIds(entry.provider, earlier).includes(entry.model)) return '이미 목록에 있는 모델 ID임.';
+  if (providerModelIds(entry.provider, earlier).includes(entry.model))
+    return '이미 목록에 있는 모델 ID임.';
   return '';
 }
 
 /** What a custom model may say of its reasoning. Only Gemini's models differ in how they take it: a level or a token budget. */
 function reasoningOverrideOptions(provider: Provider): Option[] {
-  const gemini: Option[] = provider === 'gemini' || provider === 'firebase' ? [['단계 (최소~높음)', 'levels'], ['토큰 예산', 'budget']] : [];
+  const gemini: Option[] =
+    provider === 'gemini' || provider === 'firebase'
+      ? [
+          ['단계 (최소~높음)', 'levels'],
+          ['토큰 예산', 'budget'],
+        ]
+      : [];
   return [['자동', ''], ...gemini, ['추론 설정 없음', 'none']];
 }
 
@@ -412,7 +573,9 @@ function CustomModelSection(props: {
         desc="이 모델이 받는 추론 설정. 자동은 모델 ID와 연결 종류로 정함."
         options={reasoningOverrideOptions(entry.provider)}
         value={entry.reasoning}
-        onChange={(reasoning) => ai.changeModel({ ...entry, reasoning: reasoning as CustomModel['reasoning'] })}
+        onChange={(reasoning) =>
+          ai.changeModel({ ...entry, reasoning: reasoning as CustomModel['reasoning'] })
+        }
       />
       {problem ? <Note text={problem} tone="error" /> : null}
       <ButtonRow>
@@ -429,7 +592,13 @@ function CustomModelsScreen(props: { ai: AiStore; navigation: Navigation }) {
   useEffect(() => ai.onChange(() => setTick((tick) => tick + 1)), []);
   const models = ai.customModels();
 
-  const confirm = async (message: string) => (await showDialog({ title: MODELS_TITLE, description: message, primaryLabel: '삭제', secondaryLabel: '취소' })) === 'primary';
+  const confirm = async (message: string) =>
+    (await showDialog({
+      title: MODELS_TITLE,
+      description: message,
+      primaryLabel: '삭제',
+      secondaryLabel: '취소',
+    })) === 'primary';
 
   return (
     <ScreenPage title={MODELS_TITLE} navigation={props.navigation}>
@@ -438,12 +607,24 @@ function CustomModelsScreen(props: { ai: AiStore; navigation: Navigation }) {
         {models.length ? null : <Note text="등록된 사용자 정의 모델 없음. 아래에서 추가할 것." />}
       </Section>
       {models.map((entry, index) => (
-        <CustomModelSection key={entry.id} ai={ai} entry={entry} earlier={models.slice(0, index)} confirm={confirm} />
+        <CustomModelSection
+          key={entry.id}
+          ai={ai}
+          entry={entry}
+          earlier={models.slice(0, index)}
+          confirm={confirm}
+        />
       ))}
       <Section title="모델 추가">
         <ButtonRow>
           {PROVIDER_OPTIONS.map(([label, provider]) => (
-            <Button key={provider} label={label} variant="outline" size="small" onPress={() => void ai.addModel(provider)} />
+            <Button
+              key={provider}
+              label={label}
+              variant="outline"
+              size="small"
+              onPress={() => void ai.addModel(provider)}
+            />
           ))}
         </ButtonRow>
       </Section>
@@ -462,7 +643,12 @@ function UsageScreen(props: { ai: AiStore; navigation: Navigation }) {
   );
 }
 
-function CredentialsScreen(props: { ai: AiStore; navigation: Navigation; openModels: () => void; openUsage: () => void }) {
+function CredentialsScreen(props: {
+  ai: AiStore;
+  navigation: Navigation;
+  openModels: () => void;
+  openUsage: () => void;
+}) {
   const { ai } = props;
   const { Button, showDialog } = crack();
   const [, setTick] = useState(0);
@@ -476,14 +662,29 @@ function CredentialsScreen(props: { ai: AiStore; navigation: Navigation; openMod
   const customModels = ai.customModels().filter((entry) => entry.model);
   const exempt = useBatteryExempt();
 
-  const confirm = async (message: string) => (await showDialog({ title: SETTINGS_TITLE, description: message, primaryLabel: '삭제', secondaryLabel: '취소' })) === 'primary';
+  const confirm = async (message: string) =>
+    (await showDialog({
+      title: SETTINGS_TITLE,
+      description: message,
+      primaryLabel: '삭제',
+      secondaryLabel: '취소',
+    })) === 'primary';
 
   async function add(provider: Provider) {
     const first = !ai.credentials().length;
     ai.add(provider);
     if (!first || palace.native.ignoresBatteryOptimizations()) return;
-    const description = '배터리 최적화가 켜져 있으면 AI 응답을 기다리는 동안 앱을 나갔을 때 안드로이드가 앱을 멈춰 응답이 끊길 수 있음. 배터리 최적화를 해제할까요?';
-    if ((await showDialog({ title: BATTERY_TITLE, description, primaryLabel: '해제', secondaryLabel: '나중에' })) !== 'primary') return;
+    const description =
+      '배터리 최적화가 켜져 있으면 AI 응답을 기다리는 동안 앱을 나갔을 때 안드로이드가 앱을 멈춰 응답이 끊길 수 있음. 배터리 최적화를 해제할까요?';
+    if (
+      (await showDialog({
+        title: BATTERY_TITLE,
+        description,
+        primaryLabel: '해제',
+        secondaryLabel: '나중에',
+      })) !== 'primary'
+    )
+      return;
     try {
       palace.native.requestIgnoreBatteryOptimizations();
     } catch {
@@ -499,32 +700,60 @@ function CredentialsScreen(props: { ai: AiStore; navigation: Navigation; openMod
         <Note text={COVERAGE} />
       </Section>
       {credentials.map((credential) => (
-        <CredentialSection key={credential.id} ai={ai} credential={credential} uses={uses.filter((use) => use.resolution.connection?.id === credential.id)} confirm={confirm} />
+        <CredentialSection
+          key={credential.id}
+          ai={ai}
+          credential={credential}
+          uses={uses.filter((use) => use.resolution.connection?.id === credential.id)}
+          confirm={confirm}
+        />
       ))}
       <UnconnectedFeatures uses={uses.filter((use) => !use.resolution.connection)} />
       <Section title="연결 추가">
         <ButtonRow>
           {PROVIDER_OPTIONS.map(([label, provider]) => (
-            <Button key={provider} label={label} variant="outline" size="small" onPress={() => void add(provider)} />
+            <Button
+              key={provider}
+              label={label}
+              variant="outline"
+              size="small"
+              onPress={() => void add(provider)}
+            />
           ))}
         </ButtonRow>
       </Section>
       <Section title="모델">
         <LinkRow
           label={MODELS_TITLE}
-          desc={customModels.length ? `등록된 모델 ${customModels.length}개 · 모델 선택 목록에 표시됨.` : '목록에 없는 모델을 등록해 각 기능의 모델 선택 목록에 표시함.'}
+          desc={
+            customModels.length
+              ? `등록된 모델 ${customModels.length}개 · 모델 선택 목록에 표시됨.`
+              : '목록에 없는 모델을 등록해 각 기능의 모델 선택 목록에 표시함.'
+          }
           onPress={props.openModels}
         />
       </Section>
       <Section title="백그라운드 실행">
         <LinkRow
           label={BATTERY_TITLE}
-          desc={exempt ? '이 앱은 배터리 최적화에서 제외되어 있음.' : '배터리 최적화가 켜져 있어 앱을 나가면 AI 응답이 끊길 수 있음.'}
+          desc={
+            exempt
+              ? '이 앱은 배터리 최적화에서 제외되어 있음.'
+              : '배터리 최적화가 켜져 있어 앱을 나가면 AI 응답이 끊길 수 있음.'
+          }
           onPress={() => batteryScreen.open()}
         />
       </Section>
       <Section title="사용량">
-        <LinkRow label={USAGE_TITLE} desc={answers ? `응답 ${answers}회 · 연결, 모델, 기능별 합계.` : '앱을 시작한 뒤 받은 응답을 연결, 모델, 기능별로 셈.'} onPress={props.openUsage} />
+        <LinkRow
+          label={USAGE_TITLE}
+          desc={
+            answers
+              ? `응답 ${answers}회 · 연결, 모델, 기능별 합계.`
+              : '앱을 시작한 뒤 받은 응답을 연결, 모델, 기능별로 셈.'
+          }
+          onPress={props.openUsage}
+        />
       </Section>
     </ScreenPage>
   );
@@ -532,9 +761,20 @@ function CredentialsScreen(props: { ai: AiStore; navigation: Navigation; openMod
 
 /** Adds the settings screens, and the row that opens them to Crack's settings list. Returns what opens the screen of the connections, and the undo. */
 export function installSettingsUi(ai: AiStore): { open: () => void; remove: () => void } {
-  const modelsScreen = defineScreen('ai/models', (props) => <CustomModelsScreen ai={ai} navigation={props.navigation} />);
-  const usageScreen = defineScreen('ai/usage', (props) => <UsageScreen ai={ai} navigation={props.navigation} />);
-  const screen = defineScreen('ai/credentials', (props) => <CredentialsScreen ai={ai} navigation={props.navigation} openModels={() => modelsScreen.open()} openUsage={() => usageScreen.open()} />);
+  const modelsScreen = defineScreen('ai/models', (props) => (
+    <CustomModelsScreen ai={ai} navigation={props.navigation} />
+  ));
+  const usageScreen = defineScreen('ai/usage', (props) => (
+    <UsageScreen ai={ai} navigation={props.navigation} />
+  ));
+  const screen = defineScreen('ai/credentials', (props) => (
+    <CredentialsScreen
+      ai={ai}
+      navigation={props.navigation}
+      openModels={() => modelsScreen.open()}
+      openUsage={() => usageScreen.open()}
+    />
+  ));
   const unregisterModels = modelsScreen.register();
   const unregisterBattery = batteryScreen.register();
   const unregisterUsage = usageScreen.register();

@@ -37,7 +37,9 @@ palace.plugin({
     const { bundleId, fileUrl, fileHash } = options;
     // What hot-updater's updateBundle takes. The pinned bundle may be older than the running one,
     // which hot-updater otherwise refuses.
-    const pinned = bundleId ? { bundleId, fileUrl, fileHash, status: 'UPDATE', shouldSkipCurrentBundleIdCheck: true } : null;
+    const pinned = bundleId
+      ? { bundleId, fileUrl, fileHash, status: 'UPDATE', shouldSkipCurrentBundleIdCheck: true }
+      : null;
 
     onCleanup(
       palace.modules.getModules(
@@ -68,7 +70,9 @@ palace.plugin({
             ),
           );
           logger.log(
-            pinned ? `Pinned bundle ${pinned.bundleId} in module ${id}; running ${client.getBundleId()}` : `Disabled hot updates in module ${id}`,
+            pinned
+              ? `Pinned bundle ${pinned.bundleId} in module ${id}; running ${client.getBundleId()}`
+              : `Disabled hot updates in module ${id}`,
           );
         },
         { max: 1 },

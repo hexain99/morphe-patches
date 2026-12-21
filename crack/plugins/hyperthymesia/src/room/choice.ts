@@ -17,7 +17,11 @@ export interface RoomChoices extends RoomChoice {
 }
 
 /** `ready` resolves once the database can be read. */
-export function createRoomChoices(orm: Orm, ready: Promise<void>, warn: (message: string) => void): RoomChoices {
+export function createRoomChoices(
+  orm: Orm,
+  ready: Promise<void>,
+  warn: (message: string) => void,
+): RoomChoices {
   /** The rooms that opted in, or null until they are read. */
   let optedIn: Set<string> | null = null;
   let stopped = false;
@@ -74,7 +78,8 @@ export function createRoomChoices(orm: Orm, ready: Promise<void>, warn: (message
     async set(chatId, plugin) {
       await loaded;
       if (!optedIn || stopped || owner(chatId) === plugin) return;
-      if (plugin === 'hyperthymesia') await orm.insert(optIn).values({ chatId }).onConflictDoNothing();
+      if (plugin === 'hyperthymesia')
+        await orm.insert(optIn).values({ chatId }).onConflictDoNothing();
       else await orm.delete(optIn).where(eq(optIn.chatId, chatId));
       if (plugin === 'hyperthymesia') optedIn.add(chatId);
       else optedIn.delete(chatId);

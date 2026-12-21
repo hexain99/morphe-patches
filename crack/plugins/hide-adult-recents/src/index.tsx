@@ -16,7 +16,18 @@
 //     says whether its story is for adults.
 //   - A chat's screen stays mounted while other screens cover it; React Navigation's useIsFocused
 //     (module 906) says whether it is on top.
-import { childrenOf, type Component, type Element, Fragment, h, isElement, type Node, useEffect, useSyncExternalStore, withChildren } from '../../lib/react.ts';
+import {
+  childrenOf,
+  type Component,
+  type Element,
+  Fragment,
+  h,
+  isElement,
+  type Node,
+  useEffect,
+  useSyncExternalStore,
+  withChildren,
+} from '../../lib/react.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
 import { migrations } from './migrations.texts.ts';
 import { errorMessage, isRecord } from '../../lib/util.ts';
@@ -27,7 +38,9 @@ type Row = Component<{ title: string; type: 'toggle'; value: boolean; onPress():
 
 interface ChatHooks {
   useRootRoute: () => { params?: { chatId?: string } } | undefined;
-  useGetEpisodeChat: (chatId: string | undefined) => { chat?: { story?: { isAdult?: boolean } } | null } | undefined;
+  useGetEpisodeChat: (
+    chatId: string | undefined,
+  ) => { chat?: { story?: { isAdult?: boolean } } | null } | undefined;
   useIsFocused: () => boolean;
 }
 
@@ -41,7 +54,12 @@ function chatHooks(): ChatHooks | undefined {
   const useRootRoute = loaded('useRootRoute');
   const useGetEpisodeChat = loaded('useGetEpisodeChat');
   const useIsFocused = loaded('useIsFocused');
-  if (typeof useRootRoute !== 'function' || typeof useGetEpisodeChat !== 'function' || typeof useIsFocused !== 'function') return undefined;
+  if (
+    typeof useRootRoute !== 'function' ||
+    typeof useGetEpisodeChat !== 'function' ||
+    typeof useIsFocused !== 'function'
+  )
+    return undefined;
   return { useRootRoute, useGetEpisodeChat, useIsFocused } as ChatHooks;
 }
 
@@ -54,10 +72,12 @@ function chatHooks(): ChatHooks | undefined {
 function withRowAtEnd(node: Node, Row: unknown, added: Node): Element | undefined {
   if (!isElement(node)) return undefined;
   const children = childrenOf(node);
-  if (children.some((child) => isElement(child) && child.type === Row)) return withChildren(node, ...children, added);
+  if (children.some((child) => isElement(child) && child.type === Row))
+    return withChildren(node, ...children, added);
   for (let at = children.length - 1; at >= 0; at--) {
     const changed = withRowAtEnd(children[at], Row, added);
-    if (changed) return withChildren(node, ...children.slice(0, at), changed, ...children.slice(at + 1));
+    if (changed)
+      return withChildren(node, ...children.slice(0, at), changed, ...children.slice(at + 1));
   }
   return undefined;
 }
@@ -82,7 +102,9 @@ palace.plugin({
         palace.native.hideRecents(hide);
         hidden = hide;
       } catch (error) {
-        logger.error(`Cannot ${hide ? 'hide the app in' : 'show the app in'} Recents: ${String(error)}`);
+        logger.error(
+          `Cannot ${hide ? 'hide the app in' : 'show the app in'} Recents: ${String(error)}`,
+        );
       }
     }
 
@@ -109,7 +131,11 @@ palace.plugin({
     function toggle() {
       setEnabled(!enabled);
       const text = JSON.stringify({ enabled });
-      writing = writing.then(() => documents.write('settings', text)).catch((error: unknown) => logger.error(`Cannot save the settings: ${errorMessage(error)}`));
+      writing = writing
+        .then(() => documents.write('settings', text))
+        .catch((error: unknown) =>
+          logger.error(`Cannot save the settings: ${errorMessage(error)}`),
+        );
     }
 
     function ToggleRow(props: { Row: Row }) {

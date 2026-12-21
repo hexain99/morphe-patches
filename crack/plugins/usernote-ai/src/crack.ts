@@ -46,16 +46,33 @@ interface DesignSystem {
   View: Component<Box>;
   /** Dims while pressed only with `pressedEffect`. */
   Pressable: Component<
-    Box & { pressedEffect?: boolean; accessibilityRole?: 'button'; accessibilityLabel?: string; accessibilityState?: { expanded?: boolean }; onPress(): void }
+    Box & {
+      pressedEffect?: boolean;
+      accessibilityRole?: 'button';
+      accessibilityLabel?: string;
+      accessibilityState?: { expanded?: boolean };
+      onPress(): void;
+    }
   >;
-  Button: Component<{ label: string; variant?: 'primary' | 'outline'; size?: 'default' | 'small'; disabled?: boolean; onPress(): void }>;
+  Button: Component<{
+    label: string;
+    variant?: 'primary' | 'outline';
+    size?: 'default' | 'small';
+    disabled?: boolean;
+    onPress(): void;
+  }>;
   /** Multiline unless textInputProps says otherwise. */
   TextField: Component<{
     value: string;
     onChangeText(text: string): void;
     placeholder: string;
     minHeight?: number;
-    textInputProps?: { accessibilityLabel?: string; multiline?: boolean; autoCapitalize?: 'none'; autoCorrect?: boolean };
+    textInputProps?: {
+      accessibilityLabel?: string;
+      multiline?: boolean;
+      autoCapitalize?: 'none';
+      autoCorrect?: boolean;
+    };
   }>;
   Input: Component<{
     value: string;
@@ -67,7 +84,11 @@ interface DesignSystem {
     autoCorrect?: boolean;
   }>;
   Select: {
-    Root: Component<{ currentOption: SelectOption | null; onChange(option: SelectOption): void; children?: Node }>;
+    Root: Component<{
+      currentOption: SelectOption | null;
+      onChange(option: SelectOption): void;
+      children?: Node;
+    }>;
     Trigger: Component<object>;
     Content: Component<{ children?: Node }>;
     Item: Component<SelectOption & { children?: Node }>;
@@ -78,7 +99,16 @@ interface DesignSystem {
 }
 
 const SELECT_PARTS = ['Root', 'Trigger', 'Content', 'Item', 'ItemText', 'ItemIndicator'] as const;
-const EXPORTS = ['Typo', 'View', 'Pressable', 'Button', 'TextField', 'Input', 'Select', 'Divider'] as const;
+const EXPORTS = [
+  'Typo',
+  'View',
+  'Pressable',
+  'Button',
+  'TextField',
+  'Input',
+  'Select',
+  'Divider',
+] as const;
 
 function isDesignSystem(exports: unknown): exports is DesignSystem {
   if (!isRecord(exports) || !EXPORTS.every((name) => exports[name] != null)) return false;
@@ -115,7 +145,12 @@ export function findCopy(): ((text: string) => void) | undefined {
     const copy: unknown = (helper.useCopyClipboard as () => unknown)();
     if (typeof copy === 'function') return (text) => (copy as (text: string) => void)(text);
   }
-  const [library] = palace.modules.lookupModule((exports) => isRecord(exports) && isRecord(exports.Clipboard) && typeof exports.Clipboard.setString === 'function');
+  const [library] = palace.modules.lookupModule(
+    (exports) =>
+      isRecord(exports) &&
+      isRecord(exports.Clipboard) &&
+      typeof exports.Clipboard.setString === 'function',
+  );
   if (isRecord(library) && isRecord(library.Clipboard)) {
     const clipboard = library.Clipboard as { setString(text: string): void };
     return (text) => clipboard.setString(text);

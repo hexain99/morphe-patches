@@ -18,7 +18,8 @@ import type { Write, Writer } from './sql.ts';
 type Key = string | number;
 
 /** A row to store. Without a key, a numbered table gives it the next one. */
-export type Unsaved<Row, K extends keyof Row = keyof Row & 'id'> = Omit<Row, K> & Partial<Pick<Row, K>>;
+export type Unsaved<Row, K extends keyof Row = keyof Row & 'id'> = Omit<Row, K> &
+  Partial<Pick<Row, K>>;
 
 export interface Table<Row, New = Row> {
   /** Every row. Rows are the stored objects: change one only through put or update. */
@@ -53,7 +54,11 @@ interface LoadableTable<Row, New> extends Table<Row, New> {
  * from 1 and never reuses a number, like an IndexedDB auto-increment key. Rows keep the order they
  * were added in, in memory and in the database.
  */
-function createTable<K extends string, Row extends Record<K, Key>, New extends Partial<Record<K, Key>>>(name: TableName, keyField: K, numbered: boolean, changed: () => void): LoadableTable<Row, New> {
+function createTable<
+  K extends string,
+  Row extends Record<K, Key>,
+  New extends Partial<Record<K, Key>>,
+>(name: TableName, keyField: K, numbered: boolean, changed: () => void): LoadableTable<Row, New> {
   let rows: Row[] = [];
   let byKey = new Map<Key, Row>();
   let nextId = 1;
@@ -90,7 +95,10 @@ function createTable<K extends string, Row extends Record<K, Key>, New extends P
     takeChanges(writer) {
       const statements: Write[] = [];
       if (rewrite) {
-        statements.push(writer.clear(name), ...rows.map((row) => writer.insert(name, row[keyField], row)));
+        statements.push(
+          writer.clear(name),
+          ...rows.map((row) => writer.insert(name, row[keyField], row)),
+        );
       } else {
         dirty.forEach((key) => {
           const row = byKey.get(key);
@@ -98,7 +106,8 @@ function createTable<K extends string, Row extends Record<K, Key>, New extends P
           else statements.push(writer.delete(name, key));
         });
       }
-      if (numbered && (rewrite || nextIdChanged)) statements.push(writer.upsert('state', nextIdKey(name), nextId));
+      if (numbered && (rewrite || nextIdChanged))
+        statements.push(writer.upsert('state', nextIdKey(name), nextId));
       dirty = new Set();
       rewrite = false;
       nextIdChanged = false;
@@ -187,7 +196,16 @@ export interface Tables {
 
 export type TableName = keyof Tables;
 
-export const TABLE_NAMES: TableName[] = ['entries', 'packs', 'embeddings', 'workingMemory', 'encounters', 'entryVersions', 'snapshots', 'cleanupQueue'];
+export const TABLE_NAMES: TableName[] = [
+  'entries',
+  'packs',
+  'embeddings',
+  'workingMemory',
+  'encounters',
+  'entryVersions',
+  'snapshots',
+  'cleanupQueue',
+];
 
 /** The field each table is keyed by. The numbered tables number their rows. */
 export const KEY_FIELDS: Record<TableName, string> = {
@@ -200,7 +218,13 @@ export const KEY_FIELDS: Record<TableName, string> = {
   snapshots: 'id',
   cleanupQueue: 'id',
 };
-export const NUMBERED: TableName[] = ['entries', 'embeddings', 'encounters', 'entryVersions', 'snapshots'];
+export const NUMBERED: TableName[] = [
+  'entries',
+  'embeddings',
+  'encounters',
+  'entryVersions',
+  'snapshots',
+];
 
 export interface Database extends Tables {
   /**
@@ -220,7 +244,11 @@ export interface StoredDatabase extends Database {
 
 /** `changed` is called on every change, for the store to schedule a save. */
 export function createDatabase(changed: () => void): StoredDatabase {
-  function table<K extends string, Row extends Record<K, Key>, New extends Partial<Record<K, Key>> = Row>(name: TableName) {
+  function table<
+    K extends string,
+    Row extends Record<K, Key>,
+    New extends Partial<Record<K, Key>> = Row,
+  >(name: TableName) {
     return createTable<K, Row, New>(name, KEY_FIELDS[name] as K, NUMBERED.includes(name), changed);
   }
   const tables = {

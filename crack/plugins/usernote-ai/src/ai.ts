@@ -3,9 +3,24 @@
 // with which of its credentials, and each purpose's model are settings here. The credentials
 // themselves and the request are the ai plugin's, shared with the other plugins.
 import * as v from 'valibot';
-import { type Ai, type AiChoice, type AiConnection, type AiError, type AiFeature, aiHelpers, type AiModel, type GenerateOptions, type Provider, useAi } from '../../ai/src/api.ts';
+import {
+  type Ai,
+  type AiChoice,
+  type AiConnection,
+  type AiError,
+  type AiFeature,
+  aiHelpers,
+  type AiModel,
+  type GenerateOptions,
+  type Provider,
+  useAi,
+} from '../../ai/src/api.ts';
 import { isRecord } from '../../lib/util.ts';
-import { COMMON_COMPRESSION_PROMPT, CONTROLLED_COMPRESSION_PROMPT, REVIEW_PROMPT } from './prompts.texts.ts';
+import {
+  COMMON_COMPRESSION_PROMPT,
+  CONTROLLED_COMPRESSION_PROMPT,
+  REVIEW_PROMPT,
+} from './prompts.texts.ts';
 
 const LEVELS = ['low', 'medium', 'high', 'maximum'] as const;
 const REASONINGS = ['low', 'medium', 'high'] as const;
@@ -32,8 +47,14 @@ const MODEL_SETTINGS = {
 export type ModelSetting = (typeof MODEL_SETTINGS)[Provider][Purpose];
 
 /** What a purpose asks of Gemini and DeepSeek when the user has not chosen. The other providers have one default, the ai plugin's. */
-const DEFAULT_GEMINI_MODEL: Record<Purpose, string> = { generate: 'gemini-3.7-flash', review: 'gemini-3.1-pro-preview' };
-const DEFAULT_DEEPSEEK_MODEL: Record<Purpose, string> = { generate: 'deepseek-v4-flash', review: 'deepseek-v4-pro' };
+const DEFAULT_GEMINI_MODEL: Record<Purpose, string> = {
+  generate: 'gemini-3.7-flash',
+  review: 'gemini-3.1-pro-preview',
+};
+const DEFAULT_DEEPSEEK_MODEL: Record<Purpose, string> = {
+  generate: 'deepseek-v4-flash',
+  review: 'deepseek-v4-pro',
+};
 /** The models this feature recommends for a purpose, which their labels say. */
 export const RECOMMENDED: Record<Purpose, string[]> = {
   generate: ['gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'],
@@ -41,16 +62,22 @@ export const RECOMMENDED: Record<Purpose, string[]> = {
 };
 
 /** The setting that holds a purpose's model for a provider. */
-export const modelSetting = (provider: Provider, purpose: Purpose): ModelSetting => MODEL_SETTINGS[provider][purpose];
+export const modelSetting = (provider: Provider, purpose: Purpose): ModelSetting =>
+  MODEL_SETTINGS[provider][purpose];
 
-export const LEVEL_LABELS: Record<Level, string> = { low: '하', medium: '중', high: '상', maximum: '최상' };
+export const LEVEL_LABELS: Record<Level, string> = {
+  low: '하',
+  medium: '중',
+  high: '상',
+  maximum: '최상',
+};
 export const REASONING_LABELS: Record<Reasoning, string> = { low: '하', medium: '중', high: '상' };
-
 
 /** A text, or '' when it is missing or not one. */
 const anyText = v.fallback(v.string(), '');
 /** One of `options`, or `fallback`. */
-const oneOf = <T extends string>(options: readonly T[], fallback: T) => v.fallback(v.picklist(options), fallback);
+const oneOf = <T extends string>(options: readonly T[], fallback: T) =>
+  v.fallback(v.picklist(options), fallback);
 /** A trimmed text, or `fallback` when it is missing, not a text, or blank. */
 const trimmed = (fallback: string) =>
   v.fallback(
@@ -102,11 +129,19 @@ function settingsSchema() {
       reasoningLevel: oneOf(REASONINGS, 'medium'),
       reviewReasoningLevel: oneOf(REASONINGS, 'medium'),
     }),
-    v.transform(({ compressionLevel, compressionEnabled, additionalCompressionPrompt, compressionPrompt, ...settings }) => ({
-      ...settings,
-      compressionLevel: compressionLevel ?? (compressionEnabled ? 'maximum' : 'low'),
-      additionalCompressionPrompt: additionalCompressionPrompt || compressionPrompt,
-    })),
+    v.transform(
+      ({
+        compressionLevel,
+        compressionEnabled,
+        additionalCompressionPrompt,
+        compressionPrompt,
+        ...settings
+      }) => ({
+        ...settings,
+        compressionLevel: compressionLevel ?? (compressionEnabled ? 'maximum' : 'low'),
+        additionalCompressionPrompt: additionalCompressionPrompt || compressionPrompt,
+      }),
+    ),
   );
 }
 
@@ -117,7 +152,10 @@ export type Settings = v.InferOutput<ReturnType<typeof settingsSchema>>;
 export const readSettings = (stored: unknown): Settings => v.parse(settingsSchema(), stored);
 
 /** Whom the settings have answer: the connection chosen, or the provider's first while none is chosen. */
-export const connectionChoice = (settings: Pick<Settings, 'provider' | 'credential'>): AiChoice => (settings.credential ? { kind: 'explicit', id: settings.credential, provider: settings.provider } : { kind: 'automatic', provider: settings.provider });
+export const connectionChoice = (settings: Pick<Settings, 'provider' | 'credential'>): AiChoice =>
+  settings.credential
+    ? { kind: 'explicit', id: settings.credential, provider: settings.provider }
+    : { kind: 'automatic', provider: settings.provider };
 
 /** The prompt for the writing model (buildPrompt). */
 export function buildPrompt(source: string, additionalPrompt: string, level: Level): string {
@@ -127,18 +165,29 @@ export function buildPrompt(source: string, additionalPrompt: string, level: Lev
   }
   const selectedRule = {
     low: '[선택 강도: 하]\n원문 뉘앙스·의도·세부정보를 최대한 유지하고 표현만 정리하라. 중복도 의미 차이가 있으면 보존하라.',
-    medium: '[선택 강도: 중]\n모든 의미와 제한을 보존하면서 중복을 제거하고 목록형·규칙형 문장으로 압축하라.',
+    medium:
+      '[선택 강도: 중]\n모든 의미와 제한을 보존하면서 중복을 제거하고 목록형·규칙형 문장으로 압축하라.',
     high: '[선택 강도: 상]\n글자수 절약을 우선하라. 의미·제한을 보존하면서 중복을 적극 제거하고 약어·한자·기호를 효율 원칙 범위에서 적극 사용하라.',
   }[level];
   return `${CONTROLLED_COMPRESSION_PROMPT}\n\n${selectedRule}${extra}\n\n[현재 작업]\n분석/설명/서문 없이 최종 결과만 출력.\n\n[원본 프롬프트]\n${source}`;
 }
 
 /** The prompt for the review model. */
-export const buildReviewPrompt = (target: string): string => `${REVIEW_PROMPT}\n\n[분석할 프롬프트]\n${target}`;
+export const buildReviewPrompt = (target: string): string =>
+  `${REVIEW_PROMPT}\n\n[분석할 프롬프트]\n${target}`;
 
 const TIMEOUT_MS = 120000;
 /** Each provider as error messages name it. */
-const PROVIDER_NAMES: Record<Provider, string> = { gemini: 'Gemini', firebase: 'Firebase AI Logic', deepseek: 'DeepSeek', anthropic: 'Anthropic', openrouter: 'OpenRouter', openai: 'OpenAI 호환', codex: 'ChatGPT (Codex)', antigravity: 'Google Antigravity' };
+const PROVIDER_NAMES: Record<Provider, string> = {
+  gemini: 'Gemini',
+  firebase: 'Firebase AI Logic',
+  deepseek: 'DeepSeek',
+  anthropic: 'Anthropic',
+  openrouter: 'OpenRouter',
+  openai: 'OpenAI 호환',
+  codex: 'ChatGPT (Codex)',
+  antigravity: 'Google Antigravity',
+};
 
 /** The thinking tokens upstream gives a model that takes a budget, for each level (buildGenerationConfig). */
 const BUDGETS: Record<Reasoning, number> = { low: 1024, medium: 8192, high: 24576 };
@@ -151,25 +200,45 @@ const POSITION: Record<Reasoning, number> = { low: 0, medium: 0.5, high: 1 };
  * over its own values, so DeepSeek, which thinks at "high" or "max" or not at all, has its thinking
  * off for 하, "high" for 중, and "max" for 상.
  */
-function reasoningOptions(model: AiModel | undefined, level: Reasoning): Pick<GenerateOptions, 'temperature' | 'reasoning' | 'reasoningBudget'> {
+function reasoningOptions(
+  model: AiModel | undefined,
+  level: Reasoning,
+): Pick<GenerateOptions, 'temperature' | 'reasoning' | 'reasoningBudget'> {
   if (!model) return {};
-  if (model.budget) return { temperature: 0.2, reasoning: 'budget', reasoningBudget: Math.min(BUDGETS[level], model.budget.max) };
+  if (model.budget)
+    return {
+      temperature: 0.2,
+      reasoning: 'budget',
+      reasoningBudget: Math.min(BUDGETS[level], model.budget.max),
+    };
   const values = model.reasoning.map(([, value]) => value).filter((value) => value !== 'default');
   if (REASONINGS.every((each) => values.includes(each))) return { reasoning: level };
-  return values.length ? { reasoning: values[Math.round((values.length - 1) * POSITION[level])] } : {};
+  return values.length
+    ? { reasoning: values[Math.round((values.length - 1) * POSITION[level])] }
+    : {};
 }
 
 /**
  * What a purpose asks of the provider, apart from the credential to call with: its model, and its
  * reasoning level as that model takes it.
  */
-export function requestOptions(settings: Settings, purpose: Purpose): Omit<GenerateOptions, 'credential'> {
+export function requestOptions(
+  settings: Settings,
+  purpose: Purpose,
+): Omit<GenerateOptions, 'credential'> {
   const { provider } = settings;
   const review = purpose === 'review';
   const level = review ? settings.reviewReasoningLevel : settings.reasoningLevel;
-  const model = settings[modelSetting(provider, purpose)].trim() || (review ? settings[modelSetting(provider, 'generate')].trim() : '');
+  const model =
+    settings[modelSetting(provider, purpose)].trim() ||
+    (review ? settings[modelSetting(provider, 'generate')].trim() : '');
   // As upstream calls: at once, one time, and with Gemini's own content filter.
-  return { model, timeoutMs: TIMEOUT_MS, maxRetries: 0, ...reasoningOptions(useAi().describeModel('generate', { provider }, model), level) };
+  return {
+    model,
+    timeoutMs: TIMEOUT_MS,
+    maxRetries: 0,
+    ...reasoningOptions(useAi().describeModel('generate', { provider }, model), level),
+  };
 }
 
 /**
@@ -177,7 +246,10 @@ export function requestOptions(settings: Settings, purpose: Purpose): Omit<Gener
  * be asked for, as when a sign-in's account lacks it, gives way to the one the ai plugin offers in
  * its place. A typed name stays.
  */
-export function offeredModels(settings: Settings, connection: Pick<AiConnection, 'id' | 'provider'>): Partial<Settings> {
+export function offeredModels(
+  settings: Settings,
+  connection: Pick<AiConnection, 'id' | 'provider'>,
+): Partial<Settings> {
   const ai = useAi();
   const change: Partial<Settings> = {};
   for (const purpose of ['generate', 'review'] as const) {
@@ -208,11 +280,20 @@ export function featuresOf(settings: Settings): AiFeature[] {
 }
 
 /** Sends the prompt and resolves to the model's answer, or rejects with a message for the user. */
-export async function generate(ai: Pick<Ai, 'resolve' | 'generate'>, prompt: string, settings: Settings, purpose: Purpose): Promise<string> {
+export async function generate(
+  ai: Pick<Ai, 'resolve' | 'generate'>,
+  prompt: string,
+  settings: Settings,
+  purpose: Purpose,
+): Promise<string> {
   if (!prompt.trim()) throw new Error('AI에 보낼 내용이 비어 있음');
   const chosen = ai.resolve('generate', connectionChoice(settings));
   if (!chosen.ok) throw new Error(chosen.reason);
-  const result = await ai.generate(prompt, { ...requestOptions(settings, purpose), credential: chosen.connection.id, feature: { plugin: PLUGIN.id, feature: purpose } });
+  const result = await ai.generate(prompt, {
+    ...requestOptions(settings, purpose),
+    credential: chosen.connection.id,
+    feature: { plugin: PLUGIN.id, feature: purpose },
+  });
   if (!result.ok) throw new Error(failure(PROVIDER_NAMES[settings.provider], result.error));
   const answer = result.value.text.trim();
   if (!answer) throw new Error('AI 응답에서 텍스트를 찾지 못함');
@@ -224,9 +305,12 @@ export async function generate(ai: Pick<Ai, 'resolve' | 'generate'>, prompt: str
  * plugin's code for it, and the ai plugin's own account of anything else.
  */
 function failure(name: string, error: AiError): string {
-  if (error.code === 'authentication' && error.status) return `${name} 인증 실패 (HTTP ${error.status})`;
-  if (error.code === 'rate-limit') return `${name} 사용량/요청 한도 초과${error.status ? ` (HTTP ${error.status})` : ''}`;
-  if (error.code === 'provider' && error.status) return `${name} API 오류 (${error.status}): ${error.message}`;
+  if (error.code === 'authentication' && error.status)
+    return `${name} 인증 실패 (HTTP ${error.status})`;
+  if (error.code === 'rate-limit')
+    return `${name} 사용량/요청 한도 초과${error.status ? ` (HTTP ${error.status})` : ''}`;
+  if (error.code === 'provider' && error.status)
+    return `${name} API 오류 (${error.status}): ${error.message}`;
   return error.message;
 }
 
@@ -240,7 +324,9 @@ export function cleanupOutput(answer: string): string {
 
 /** The user note after adding the result under it or replacing it with the result. */
 export function applyToNote(note: string, result: string, mode: 'append' | 'replace'): string {
-  return mode === 'append' ? [note.trimEnd(), result.trim()].filter(Boolean).join('\n\n') : result.trim();
+  return mode === 'append'
+    ? [note.trimEnd(), result.trim()].filter(Boolean).join('\n\n')
+    : result.trim();
 }
 
 /** A count with thousands separators. Hermes's toLocaleString may leave them out. */

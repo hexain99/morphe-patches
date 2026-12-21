@@ -62,7 +62,13 @@ function text(key: string) {
 /** A text the manifest may leave out or set to null, which reads as ''. */
 function optionalText(key: string) {
   // A default of null runs the schema on a missing key, which a default of undefined would skip.
-  return v.optional(v.pipe(v.nullable(text(key)), v.transform((value) => value ?? '')), null);
+  return v.optional(
+    v.pipe(
+      v.nullable(text(key)),
+      v.transform((value) => value ?? ''),
+    ),
+    null,
+  );
 }
 
 function manifestSchema(manifestUrl: string) {
@@ -73,7 +79,11 @@ function manifestSchema(manifestUrl: string) {
     {
       /** The Hermes bytecode version of the file. */
       hermes: v.pipe(v.number(hermes), v.integer(hermes)),
-      sha256: v.pipe(text('sha256'), v.toLowerCase(), v.regex(/^[0-9a-f]{64}$/, '매니페스트의 builds[].sha256 값이 SHA-256이 아님.')),
+      sha256: v.pipe(
+        text('sha256'),
+        v.toLowerCase(),
+        v.regex(/^[0-9a-f]{64}$/, '매니페스트의 builds[].sha256 값이 SHA-256이 아님.'),
+      ),
       url: v.pipe(
         text('url'),
         // Hermes has no URL class that resolves a URL relative to another.
@@ -89,12 +99,18 @@ function manifestSchema(manifestUrl: string) {
       palacePlugin: v.literal(FORMAT, '이 앱이 읽을 수 없는 매니페스트 형식임 (palacePlugin).'),
       id: v.pipe(
         text('id'),
-        v.check((id) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(id) && !RESERVED_IDS.includes(id), (issue) => `사용할 수 없는 플러그인 ID: ${issue.input}`),
+        v.check(
+          (id) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(id) && !RESERVED_IDS.includes(id),
+          (issue) => `사용할 수 없는 플러그인 ID: ${issue.input}`,
+        ),
       ),
       requires: v.nullish(v.array(v.string(requires), requires), []),
       builds: v.pipe(v.array(build, noBuilds), v.nonEmpty(noBuilds)),
       // Shown as a link, so only one that the browser opens over https.
-      homepage: v.pipe(optionalText('homepage'), v.transform((url) => (isHttps(url) ? url : ''))),
+      homepage: v.pipe(
+        optionalText('homepage'),
+        v.transform((url) => (isHttps(url) ? url : '')),
+      ),
       name: text('name'),
       version: text('version'),
       description: optionalText('description'),

@@ -109,11 +109,14 @@ export function createValues(changed: () => void): StoredValues {
   }
 
   /** The value as stored, or undefined for none: JSON leaves out an undefined value, as the file of earlier builds did. */
-  const text = (key: string): string | undefined => (Object.prototype.hasOwnProperty.call(values, key) ? JSON.stringify(values[key]) : undefined);
+  const text = (key: string): string | undefined =>
+    Object.prototype.hasOwnProperty.call(values, key) ? JSON.stringify(values[key]) : undefined;
 
   return {
     get(key, fallback) {
-      return Object.prototype.hasOwnProperty.call(values, key) ? (values[key] as typeof fallback) : fallback;
+      return Object.prototype.hasOwnProperty.call(values, key)
+        ? (values[key] as typeof fallback)
+        : fallback;
     },
     set(key, value) {
       values[key] = value;
@@ -137,7 +140,11 @@ export function createValues(changed: () => void): StoredValues {
       }
       rewrite = false;
       dirty.forEach((key) => {
-        statements.push(text(key) === undefined ? writer.delete('kv', key) : writer.upsert('kv', key, values[key]));
+        statements.push(
+          text(key) === undefined
+            ? writer.delete('kv', key)
+            : writer.upsert('kv', key, values[key]),
+        );
       });
       dirty = new Set();
       return statements;

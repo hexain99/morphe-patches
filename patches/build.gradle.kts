@@ -48,6 +48,9 @@ if (rootProject.file("crack/plugins/build.mjs").exists()) {
     apply(from = "crack-plugins.gradle.kts")
 }
 
+// Recompresses the patches file with Zopfli after jar has written it.
+apply(from = "zopfli.gradle.kts")
+
 tasks {
     val patchesFile = jar.flatMap { it.archiveFile }
 

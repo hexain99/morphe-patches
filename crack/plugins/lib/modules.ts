@@ -11,7 +11,10 @@ export function ownExport(exports: unknown, name: string): unknown {
 }
 
 /** Like ownExport, for an export that is a function. */
-export function ownFunction(exports: unknown, name: string): ((...args: never[]) => unknown) | undefined {
+export function ownFunction(
+  exports: unknown,
+  name: string,
+): ((...args: never[]) => unknown) | undefined {
   const value = ownExport(exports, name);
   return typeof value === 'function' ? (value as (...args: never[]) => unknown) : undefined;
 }

@@ -41,7 +41,10 @@ function BatteryScreen(props: { navigation: Navigation }) {
         {exempt ? (
           <Note text="이 앱은 배터리 최적화에서 제외되어 있음." tone="ok" />
         ) : (
-          <Note text="이 앱에 배터리 최적화가 켜져 있음. 아래 버튼을 누르고 '허용'을 고를 것." tone="error" />
+          <Note
+            text="이 앱에 배터리 최적화가 켜져 있음. 아래 버튼을 누르고 '허용'을 고를 것."
+            tone="error"
+          />
         )}
         {exempt ? null : (
           <ButtonRow>
@@ -53,11 +56,18 @@ function BatteryScreen(props: { navigation: Navigation }) {
       <Section title="제조사 절전 기능">
         <Note text="삼성, 샤오미 등 일부 휴대폰은 자체 절전 기능이 따로 있음. 앱 정보의 배터리 항목에서 '제한 없음'을 고르고, 절전 앱·초절전 앱 목록에서 이 앱을 빼고, 자동 시작이나 백그라운드 실행을 허용할 것." />
         <ButtonRow>
-          <Button label="앱 정보 열기" variant="outline" size="small" onPress={() => void Linking.openSettings()} />
+          <Button
+            label="앱 정보 열기"
+            variant="outline"
+            size="small"
+            onPress={() => void Linking.openSettings()}
+          />
         </ButtonRow>
       </Section>
     </ScreenPage>
   );
 }
 
-export const batteryScreen = defineScreen('ai/battery', (props) => <BatteryScreen navigation={props.navigation} />);
+export const batteryScreen = defineScreen('ai/battery', (props) => (
+  <BatteryScreen navigation={props.navigation} />
+));

@@ -24,7 +24,8 @@ palace.plugin({
 
     onCleanup(
       getModules(
-        (exports) => !!ownFunction(exports, 'useIsInternalUser') && !!ownFunction(exports, 'isInternalEmail'),
+        (exports) =>
+          !!ownFunction(exports, 'useIsInternalUser') && !!ownFunction(exports, 'isInternalEmail'),
         (exports, id) => {
           // After, not instead: the original's hooks still run, so stopping the plugin keeps every
           // component's hook order.

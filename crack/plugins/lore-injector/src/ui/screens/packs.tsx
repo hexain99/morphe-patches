@@ -30,8 +30,15 @@ function PackCard(props: { ui: Ui; pack: Pack; onChanged(): void }) {
     if (!(await ui.confirm(`[${pack.name}] 의미 검색 준비를 시작할까요?`))) return;
     setProgress('...');
     try {
-      const opts = buildEmbeddingOpts(store.settings.config, app.ai.resolve, { model: embeddingModel() }, { feature: 'embed', chatKey: 'global' });
-      const count = await app.embeddings.embedPack(pack.name, opts, (done, total) => setProgress(`${done}/${total}`));
+      const opts = buildEmbeddingOpts(
+        store.settings.config,
+        app.ai.resolve,
+        { model: embeddingModel() },
+        { feature: 'embed', chatKey: 'global' },
+      );
+      const count = await app.embeddings.embedPack(pack.name, opts, (done, total) =>
+        setProgress(`${done}/${total}`),
+      );
       setProgress(`완료 ${count}`);
     } catch (error) {
       setProgress(null);
@@ -46,7 +53,9 @@ function PackCard(props: { ui: Ui; pack: Pack; onChanged(): void }) {
       return;
     }
     try {
-      ui.alert(`내보냄: ${await userFiles.saveText(packFileName(pack.name), text, 'application/json')}`);
+      ui.alert(
+        `내보냄: ${await userFiles.saveText(packFileName(pack.name), text, 'application/json')}`,
+      );
     } catch (error) {
       ui.alert(`내보내기 실패: ${errorMessage(error)}`);
     }
@@ -86,16 +95,41 @@ function PackCard(props: { ui: Ui; pack: Pack; onChanged(): void }) {
         </Fragment>
       )}
       <ButtonRow>
-        <Button variant="outline" size="small" label="이름 변경" onPress={() => setRenaming(pack.name)} />
-        <Button variant="outline" size="small" label="로어 추가" onPress={() => ui.open(importScreen(pack.name))} />
-        {userFiles ? <Button variant="outline" size="small" label="내보내기" onPress={() => void exportToFile(userFiles)} /> : null}
-        <Button variant="outline" size="small" label={progress || '검색 준비'} disabled={progress !== null && !progress.startsWith('완료')} onPress={() => void embed()} />
+        <Button
+          variant="outline"
+          size="small"
+          label="이름 변경"
+          onPress={() => setRenaming(pack.name)}
+        />
+        <Button
+          variant="outline"
+          size="small"
+          label="로어 추가"
+          onPress={() => ui.open(importScreen(pack.name))}
+        />
+        {userFiles ? (
+          <Button
+            variant="outline"
+            size="small"
+            label="내보내기"
+            onPress={() => void exportToFile(userFiles)}
+          />
+        ) : null}
+        <Button
+          variant="outline"
+          size="small"
+          label={progress || '검색 준비'}
+          disabled={progress !== null && !progress.startsWith('완료')}
+          onPress={() => void embed()}
+        />
         <Button
           variant="outline"
           size="small"
           label="정리"
           onPress={() => {
-            ui.alert(`검색 준비 정리 완료: ${cleanupStaleEmbeddings(store.db, pack.name, embeddingModel())}개 삭제`);
+            ui.alert(
+              `검색 준비 정리 완료: ${cleanupStaleEmbeddings(store.db, pack.name, embeddingModel())}개 삭제`,
+            );
           }}
         />
         <Button
@@ -103,7 +137,13 @@ function PackCard(props: { ui: Ui; pack: Pack; onChanged(): void }) {
           size="small"
           label="삭제"
           onPress={async () => {
-            if (!(await ui.confirm(`[${pack.name}] 삭제? 이 팩의 로어, 검색 준비, 되돌리기 기록도 함께 삭제됩니다.`, '삭제'))) return;
+            if (
+              !(await ui.confirm(
+                `[${pack.name}] 삭제? 이 팩의 로어, 검색 준비, 되돌리기 기록도 함께 삭제됩니다.`,
+                '삭제',
+              ))
+            )
+              return;
             removePack(store, pack.name);
             props.onChanged();
           }}
@@ -120,7 +160,11 @@ function Packs(props: { ui: Ui }) {
   return (
     <Fragment>
       <Section>
-        <LinkRow label="로어팩 가져오기" desc="JSON 파일이나 직접 입력한 JSON으로 새 팩을 만들거나 기존 팩에 로어 추가" onPress={() => ui.open(importScreen())} />
+        <LinkRow
+          label="로어팩 가져오기"
+          desc="JSON 파일이나 직접 입력한 JSON으로 새 팩을 만들거나 기존 팩에 로어 추가"
+          onPress={() => ui.open(importScreen())}
+        />
       </Section>
       {packs.length ? null : (
         <Section>

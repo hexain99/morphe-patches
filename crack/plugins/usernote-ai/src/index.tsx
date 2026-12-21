@@ -13,7 +13,14 @@ import { useAi } from '../../ai/src/api.ts';
 import { findDesignSystem as findKitDesignSystem } from '../../lib/crack.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
 import { migrations } from './migrations.texts.ts';
-import { cloneElement, type ElementOf, h, isElement, type Node, withChildren } from '../../lib/react.ts';
+import {
+  cloneElement,
+  type ElementOf,
+  h,
+  isElement,
+  type Node,
+  withChildren,
+} from '../../lib/react.ts';
 import { errorMessage } from '../../lib/util.ts';
 import { featuresOf, PLUGIN, readSettings, type Settings } from './ai.ts';
 import { findDesignSystem } from './crack.ts';
@@ -26,7 +33,12 @@ interface NoteProps {
 }
 
 function isNoteArea(node: unknown): node is ElementOf<NoteProps> {
-  return isElement(node) && typeof node.props.value === 'string' && typeof node.props.onChangeText === 'function' && typeof node.props.maxLength === 'number';
+  return (
+    isElement(node) &&
+    typeof node.props.value === 'string' &&
+    typeof node.props.onChangeText === 'function' &&
+    typeof node.props.maxLength === 'number'
+  );
 }
 
 /**
@@ -36,20 +48,38 @@ function isNoteArea(node: unknown): node is ElementOf<NoteProps> {
  * The scroll view around the text area also lets taps through while the keyboard is up. Otherwise
  * the first tap on a button under the note, after typing in one of its boxes, only hides the keyboard.
  */
-function withAfterNote(node: Node, after: (area: NoteProps) => Node): { node: Node; area?: NoteProps } {
+function withAfterNote(
+  node: Node,
+  after: (area: NoteProps) => Node,
+): { node: Node; area?: NoteProps } {
   if (!isElement(node)) return { node };
   const children = node.props.children;
-  const list: readonly Node[] = Array.isArray(children) ? (children as readonly Node[]) : [children];
+  const list: readonly Node[] = Array.isArray(children)
+    ? (children as readonly Node[])
+    : [children];
   for (let i = 0; i < list.length; i++) {
     const child = list[i];
     const before = list.slice(0, i);
     const rest = list.slice(i + 1);
     // The section goes in as a sibling of the text area, not in a list with it, which React would want keys for.
-    if (isNoteArea(child)) return { node: withChildren(node, ...before, child, after(child.props), ...rest), area: child.props };
+    if (isNoteArea(child))
+      return {
+        node: withChildren(node, ...before, child, after(child.props), ...rest),
+        area: child.props,
+      };
     const found = withAfterNote(child, after);
     if (!found.area) continue;
     const scrolls = node.props.contentContainerStyle !== undefined;
-    return { node: cloneElement(node, scrolls ? { keyboardShouldPersistTaps: 'handled' } : null, ...before, found.node, ...rest), area: found.area };
+    return {
+      node: cloneElement(
+        node,
+        scrolls ? { keyboardShouldPersistTaps: 'handled' } : null,
+        ...before,
+        found.node,
+        ...rest,
+      ),
+      area: found.area,
+    };
   }
   return { node };
 }
@@ -76,7 +106,11 @@ palace.plugin({
     function saveSettings(next: Settings) {
       settings = readSettings(next);
       const text = JSON.stringify(settings);
-      writing = writing.then(() => documents.write('settings', text)).catch((error: unknown) => logger.error(`Cannot save the settings: ${errorMessage(error)}`));
+      writing = writing
+        .then(() => documents.write('settings', text))
+        .catch((error: unknown) =>
+          logger.error(`Cannot save the settings: ${errorMessage(error)}`),
+        );
     }
 
     return palace.react.wrapComponent<unknown>('UserNoteSettingScreen', (Screen) => {
@@ -89,8 +123,19 @@ palace.plugin({
         // The panel's own components, and those the ai plugin's picker and the shared rows draw with.
         if (!findDesignSystem() || !findKitDesignSystem()) return screen;
         const { node } = withAfterNote(screen, (area) => {
-          const note: NoteField = { value: area.value, maxLength: area.maxLength, set: (text) => area.onChangeText(text) };
-          return <UserNoteAiPanel getSettings={() => settings} saveSettings={saveSettings} ai={ai} note={note} />;
+          const note: NoteField = {
+            value: area.value,
+            maxLength: area.maxLength,
+            set: (text) => area.onChangeText(text),
+          };
+          return (
+            <UserNoteAiPanel
+              getSettings={() => settings}
+              saveSettings={saveSettings}
+              ai={ai}
+              note={note}
+            />
+          );
         });
         return node;
       };

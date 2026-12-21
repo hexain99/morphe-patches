@@ -14,7 +14,10 @@
 // The "Disable telemetry" patch also turns off what native code sends before JavaScript starts.
 import { ownExport, ownFunction } from '../../lib/modules.ts';
 
-function hasMethods(value: unknown, methods: string[]): value is Record<string, (...args: unknown[]) => unknown> {
+function hasMethods(
+  value: unknown,
+  methods: string[],
+): value is Record<string, (...args: unknown[]) => unknown> {
   if (value == null || typeof value !== 'object') return false;
   const object = value as Record<string, unknown>;
   return methods.every((method) => typeof object[method] === 'function');
@@ -58,18 +61,25 @@ palace.plugin({
       instead(prototype, 'init', function (this: unknown, args, original) {
         const mixpanel = this as { optOutTracking(): void };
         const optOutTrackingDefault = true;
-        return Promise.resolve(original(optOutTrackingDefault, ...args.slice(1))).then(() => mixpanel.optOutTracking());
+        return Promise.resolve(original(optOutTrackingDefault, ...args.slice(1))).then(() =>
+          mixpanel.optOutTracking(),
+        );
       }),
     );
 
-    patchClass('SentryLogger', ['init', 'addFeatureFlag', 'login'], (prototype) => instead(prototype, 'init', () => {}));
+    patchClass('SentryLogger', ['init', 'addFeatureFlag', 'login'], (prototype) =>
+      instead(prototype, 'init', () => {}),
+    );
 
     const SALUT_FUNCTIONS = ['init', 'logEvent', 'setUserProfile', 'removeUserProfile'];
     onCleanup(
       getModules(
-        (exports) => ownExport(exports, 'client') != null && SALUT_FUNCTIONS.concat('__matchesKey').every((name) => !!ownFunction(exports, name)),
+        (exports) =>
+          ownExport(exports, 'client') != null &&
+          SALUT_FUNCTIONS.concat('__matchesKey').every((name) => !!ownFunction(exports, name)),
         (exports, id) => {
-          for (const name of SALUT_FUNCTIONS) onCleanup(instead(exports as object, name, () => undefined));
+          for (const name of SALUT_FUNCTIONS)
+            onCleanup(instead(exports as object, name, () => undefined));
           logger.log(`Disabled Salut in module ${id}`);
         },
         { max: 1 },

@@ -70,10 +70,12 @@ const DELETE_NODES = `DELETE FROM node WHERE NOT EXISTS (SELECT 1 FROM revision 
 /** SQLite takes at most 999 parameters a statement on older Android. */
 const PARAMETERS = 900;
 
-const DELETE_UNSHARED = 'DELETE FROM shared_vector WHERE NOT EXISTS (SELECT 1 FROM vector_ref r WHERE r.space = shared_vector.space AND r.digest = shared_vector.digest)';
+const DELETE_UNSHARED =
+  'DELETE FROM shared_vector WHERE NOT EXISTS (SELECT 1 FROM vector_ref r WHERE r.space = shared_vector.space AND r.digest = shared_vector.digest)';
 
 /** How many revisions have a vector. */
-const vectorCount = async (tx: PalaceDatabase) => Number((await tx.values('SELECT count(*) FROM vector_ref'))[0][0]);
+const vectorCount = async (tx: PalaceDatabase) =>
+  Number((await tx.values('SELECT count(*) FROM vector_ref'))[0][0]);
 
 /** Deletes unreachable checkpoints and stale vectors in one transaction. Resolves to how much went. */
 export function sweep(db: PalaceDatabase): Promise<Swept> {
@@ -92,23 +94,37 @@ export function sweep(db: PalaceDatabase): Promise<Swept> {
       for (const { chatId, pack: packId } of await orm.select().from(encoderChoice)) {
         const pack = PACKS.find((each) => each.id === packId);
         if (!pack) continue;
-        const revisionsOf = compared.get(spaceOf(pack)) || compared.set(spaceOf(pack), new Set()).get(spaceOf(pack))!;
+        const revisionsOf =
+          compared.get(spaceOf(pack)) || compared.set(spaceOf(pack), new Set()).get(spaceOf(pack))!;
         for (const candidate of await graph.candidates(chatId)) revisionsOf.add(candidate.revision);
       }
       const cloud = new Set(PACKS.filter((pack) => pack.cloud).map(spaceOf));
       const stale = new Map<string, number[]>();
       for (const [space, rev] of await tx.values('SELECT space, rev FROM vector_ref')) {
-        if (typeof space !== 'string' || typeof rev !== 'number' || cloud.has(space) || compared.get(space)?.has(rev)) continue;
+        if (
+          typeof space !== 'string' ||
+          typeof rev !== 'number' ||
+          cloud.has(space) ||
+          compared.get(space)?.has(rev)
+        )
+          continue;
         stale.set(space, (stale.get(space) || []).concat(rev));
       }
       for (const [space, revs] of stale) {
         for (let at = 0; at < revs.length; at += PARAMETERS) {
           const chunk = revs.slice(at, at + PARAMETERS);
-          await tx.execute(`DELETE FROM vector_ref WHERE space = ? AND rev IN (${chunk.map(() => '?').join(',')})`, [space, ...chunk]);
+          await tx.execute(
+            `DELETE FROM vector_ref WHERE space = ? AND rev IN (${chunk.map(() => '?').join(',')})`,
+            [space, ...chunk],
+          );
         }
       }
     }
     await tx.execute(DELETE_UNSHARED);
-    return { checkpoints, revisions, vectors: vectorsBefore ? vectorsBefore - (await vectorCount(tx)) : 0 };
+    return {
+      checkpoints,
+      revisions,
+      vectors: vectorsBefore ? vectorsBefore - (await vectorCount(tx)) : 0,
+    };
   });
 }

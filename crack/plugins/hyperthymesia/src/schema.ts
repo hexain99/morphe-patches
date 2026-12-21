@@ -6,7 +6,17 @@
 // a revision that belongs to one checkpoint and is never updated. A room reads the changes along
 // its own chain plus those of the collection releases its chain pins (store/view.ts).
 import { sql } from 'drizzle-orm/sql';
-import { type AnySQLiteColumn, check, foreignKey, index, integer, primaryKey, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+import {
+  type AnySQLiteColumn,
+  check,
+  foreignKey,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  unique,
+} from 'drizzle-orm/sqlite-core';
 
 /** The rooms that use this plugin. A room without a row uses the lore injector. */
 export const optIn = sqliteTable('opt_in', {
@@ -54,8 +64,13 @@ export const delivery = sqliteTable(
     state: text('state').$type<DeliveryState>().notNull(),
     /** The reminders the addition was made of, in its order: a JSON list of their entries' node IDs and titles and how each was recalled. */
     reminders: text('reminders').notNull().default('[]'),
+    /** The node IDs of the entries the player took out while editing the message, which a reroll of its reply leaves out: a JSON list. */
+    excluded: text('excluded').notNull().default('[]'),
   },
-  (table) => [primaryKey({ columns: [table.chatId, table.messageId] }), check('delivery_state', sql`${table.state} IN ('sent','cleaned')`)],
+  (table) => [
+    primaryKey({ columns: [table.chatId, table.messageId] }),
+    check('delivery_state', sql`${table.state} IN ('sent','cleaned')`),
+  ],
 );
 
 /**
@@ -64,7 +79,16 @@ export const delivery = sqliteTable(
  * chat was rewritten, taking out what messages the player deleted supported, or the player's reset
  * of everything the room remembered.
  */
-export type CheckpointCause = 'learn' | 'learn_now' | 'edit' | 'delete' | 'restore' | 'pin' | 'rewind' | 'forget' | 'reset';
+export type CheckpointCause =
+  | 'learn'
+  | 'learn_now'
+  | 'edit'
+  | 'delete'
+  | 'restore'
+  | 'pin'
+  | 'rewind'
+  | 'forget'
+  | 'reset';
 
 /**
  * A checkpoint has one predecessor, except a root. A room's chain has no collection; a collection's
@@ -85,10 +109,15 @@ export const checkpoint = sqliteTable(
     cause: text('cause').$type<CheckpointCause>(),
     /** For a rewind: the head the room left, whose checkpoints after this one's parent it no longer reads. Null once that head was deleted (store/sweep.ts). */
     rewoundFrom: integer('rewound_from').references((): AnySQLiteColumn => checkpoint.id),
+    /** For a learned batch: the model's summary, in Korean, of what it learned. Null when it stored nothing or was written before this was kept. */
+    summary: text('summary'),
   },
   (table) => [
     check('checkpoint_through_pos', sql`${table.throughPos} >= 0`),
-    check('checkpoint_parent_older', sql`${table.parentId} IS NULL OR ${table.parentId} < ${table.id}`),
+    check(
+      'checkpoint_parent_older',
+      sql`${table.parentId} IS NULL OR ${table.parentId} < ${table.id}`,
+    ),
     // What a pin and a collection's head refer to: a release of that collection.
     unique('checkpoint_release').on(table.collectionId, table.id),
     index('checkpoint_parent').on(table.parentId),
@@ -103,7 +132,12 @@ export const collection = sqliteTable(
     title: text('title').notNull(),
     head: integer('head').notNull(),
   },
-  (table) => [foreignKey({ columns: [table.id, table.head], foreignColumns: [checkpoint.collectionId, checkpoint.id] })],
+  (table) => [
+    foreignKey({
+      columns: [table.id, table.head],
+      foreignColumns: [checkpoint.collectionId, checkpoint.id],
+    }),
+  ],
 );
 
 /** One head per room, by the ID of the chat that is open. */
@@ -128,11 +162,22 @@ export const pin = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.checkpointId, table.collectionId] }),
-    foreignKey({ columns: [table.collectionId, table.release], foreignColumns: [checkpoint.collectionId, checkpoint.id] }),
+    foreignKey({
+      columns: [table.collectionId, table.release],
+      foreignColumns: [checkpoint.collectionId, checkpoint.id],
+    }),
   ],
 );
 
-export const NODE_KINDS = ['entity', 'scene', 'rule', 'state', 'promise', 'report', 'knowledge'] as const;
+export const NODE_KINDS = [
+  'entity',
+  'scene',
+  'rule',
+  'state',
+  'promise',
+  'report',
+  'knowledge',
+] as const;
 export type NodeKind = (typeof NODE_KINDS)[number];
 
 /** A stable identity. It holds no text that changes or that a search reads. */
@@ -143,7 +188,12 @@ export const node = sqliteTable(
     kind: text('kind').$type<NodeKind>().notNull(),
     predicate: text('predicate').notNull(),
   },
-  (table) => [check('node_kind', sql`${table.kind} IN ('entity','scene','rule','state','promise','report','knowledge')`)],
+  (table) => [
+    check(
+      'node_kind',
+      sql`${table.kind} IN ('entity','scene','rule','state','promise','report','knowledge')`,
+    ),
+  ],
 );
 
 export type Audience = 'public' | 'restricted';
@@ -203,7 +253,10 @@ export const role = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.rev, table.name, table.target] }),
-    foreignKey({ columns: [table.target, table.exactRev], foreignColumns: [revision.nodeId, revision.id] }),
+    foreignKey({
+      columns: [table.target, table.exactRev],
+      foreignColumns: [revision.nodeId, revision.id],
+    }),
     index('incoming').on(table.target, table.name, table.rev),
   ],
 );
@@ -256,7 +309,10 @@ export const cue = sqliteTable(
     kind: text('kind').$type<CueKind>().notNull(),
     term: text('term').notNull(),
   },
-  (table) => [primaryKey({ columns: [table.rev, table.kind, table.term] }), check('cue_kind', sql`${table.kind} IN ('alias','phrase','question','action','condition')`)],
+  (table) => [
+    primaryKey({ columns: [table.rev, table.kind, table.term] }),
+    check('cue_kind', sql`${table.kind} IN ('alias','phrase','question','action','condition')`),
+  ],
 );
 
 /**
@@ -292,14 +348,14 @@ export const setting = sqliteTable('setting', {
   value: text('value').notNull(),
 });
 
-/** The encoder pack each room finds memories by meaning with, by the pack's ID. A room without a row finds them by their words only. */
+/** The encoder pack each room finds memories by semantic search with, by the pack's ID. A room without a row finds them by their words only. */
 export const encoderChoice = sqliteTable('encoder_choice', {
   chatId: text('chat_id').primaryKey(),
   pack: text('pack').notNull(),
 });
 
 /**
- * The vector an encoder gave a text, for finding by meaning the revisions that say it. `space` names
+ * The vector an encoder gave a text, for finding by semantic search the revisions that say it. `space` names
  * the encoder pack and how the text was made, so vectors of different models never meet. `digest` is
  * the SHA-256 of the exact text that was encoded, in base64, so revisions with the same text share
  * one vector. `data` is the vector as signed bytes in base64. Dropping a row loses nothing: it is
@@ -327,7 +383,10 @@ export const vectorRef = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.space, table.rev] }),
-    foreignKey({ columns: [table.space, table.digest], foreignColumns: [sharedVector.space, sharedVector.digest] }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.space, table.digest],
+      foreignColumns: [sharedVector.space, sharedVector.digest],
+    }).onDelete('cascade'),
     index('vector_ref_vector').on(table.space, table.digest),
   ],
 );

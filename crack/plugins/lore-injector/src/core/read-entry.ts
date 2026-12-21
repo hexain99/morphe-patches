@@ -5,7 +5,20 @@
 // relies on the types. Fields without a schema are kept as they are.
 import * as v from 'valibot';
 import { isRecord } from '../../../lib/util.ts';
-import { anything, exactNumber, flag, list, map, number, object, read, record, refine, type Schema, text } from './read.ts';
+import {
+  anything,
+  exactNumber,
+  flag,
+  list,
+  map,
+  number,
+  object,
+  read,
+  record,
+  refine,
+  type Schema,
+  text,
+} from './read.ts';
 
 const texts = list(text);
 
@@ -61,7 +74,13 @@ export type CallChange = v.InferOutput<typeof callChange>;
 
 /** A call state as "from→to" pairs. Models also write a list of directed states, or a single one. */
 const callState: Schema<Record<string, string | CallTerm>> = refine(v.unknown(), (value) => {
-  const directed = (Array.isArray(value) ? value : isRecord(value) && (value.currentTerm || value.term) ? [value] : null)?.filter(isRecord);
+  const directed = (
+    Array.isArray(value)
+      ? value
+      : isRecord(value) && (value.currentTerm || value.term)
+        ? [value]
+        : null
+  )?.filter(isRecord);
   if (!directed) return read(map(v.union([text, callTerm])), value);
   const out: Record<string, string | CallTerm> = {};
   for (const state of directed) {
@@ -73,11 +92,19 @@ const callState: Schema<Record<string, string | CallTerm>> = refine(v.unknown(),
   return out;
 });
 
-const historyEventFields = object({ summary: text, turn: number, imp: number, emo: number, ts: number });
+const historyEventFields = object({
+  summary: text,
+  turn: number,
+  imp: number,
+  emo: number,
+  ts: number,
+});
 /** Something that happened to an entry's subject. Without a summary it is not an event. */
 export type HistoryEvent = v.InferOutput<typeof historyEventFields> & { summary: string };
 
-const historyEvent: Schema<HistoryEvent> = refine(historyEventFields, (event) => (event.summary ? { ...event, summary: event.summary } : undefined));
+const historyEvent: Schema<HistoryEvent> = refine(historyEventFields, (event) =>
+  event.summary ? { ...event, summary: event.summary } : undefined,
+);
 
 const timeline = object({
   eventTurn: number,
@@ -140,7 +167,13 @@ const rankComponents = object({
 /** How much each signal added to an entry's rank in one search. */
 export type RankComponents = v.InferOutput<typeof rankComponents>;
 
-const temporalDecision = object({ recall: flag, mode: text, wantedDepth: text, maxChars: number, eventIds: texts });
+const temporalDecision = object({
+  recall: flag,
+  mode: text,
+  wantedDepth: text,
+  maxChars: number,
+  eventIds: texts,
+});
 /** A model's verdict on which timeline events to recall in this turn, and how. */
 export type TemporalDecision = v.InferOutput<typeof temporalDecision>;
 
@@ -254,7 +287,8 @@ export const entryDraft = object({
 export type EntryDraft = v.InferOutput<typeof entryDraft>;
 
 /** A stored entry: the store gave it an ID, and it has a name, a type, and a pack. */
-export type LoreEntry = EntryDraft & Required<Pick<EntryDraft, 'id' | 'name' | 'type' | 'packName'>>;
+export type LoreEntry = EntryDraft &
+  Required<Pick<EntryDraft, 'id' | 'name' | 'type' | 'packName'>>;
 
 /** An entry ready to store. Without an ID it gets the next free one. */
 export type NewLoreEntry = Omit<LoreEntry, 'id'> & { id?: number };
@@ -281,7 +315,14 @@ export function readExtractItem(value: unknown): ExtractItem | undefined {
   if (!isRecord(value)) return undefined;
   if (value.op === 'patch') {
     const id = read(exactNumber, value.id);
-    return id === undefined ? undefined : { op: 'patch', id, set: read(entryDraft, value.set) ?? {}, append: read(entryDraft, value.append) ?? {} };
+    return id === undefined
+      ? undefined
+      : {
+          op: 'patch',
+          id,
+          set: read(entryDraft, value.set) ?? {},
+          append: read(entryDraft, value.append) ?? {},
+        };
   }
   const entry = read(entryDraft, value.op === 'add' && value.entry ? value.entry : value);
   return entry && { op: 'add', entry };

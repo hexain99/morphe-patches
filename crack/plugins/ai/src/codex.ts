@@ -34,7 +34,10 @@ export const CODEX_MODELS: [label: string, model: string][] = [
 export const CODEX_DEFAULT_MODEL = 'gpt-6.2-sol';
 
 /** What a sign-in stores in its credential. */
-export type CodexTokens = Pick<Credential, 'accessToken' | 'refreshToken' | 'expiresAt' | 'accountId' | 'email'>;
+export type CodexTokens = Pick<
+  Credential,
+  'accessToken' | 'refreshToken' | 'expiresAt' | 'accountId' | 'email'
+>;
 
 /** A one-time code for the user to enter at `verificationUrl`. */
 export interface DeviceCode {
@@ -59,7 +62,11 @@ function parse(body: string): Record<string, unknown> {
 function claimsOf(token: string): Record<string, unknown> {
   try {
     const bytes = toBytes(fromBase64Url(token.split('.')[1] || ''));
-    return parse(decodeURIComponent(Array.from(bytes, (byte) => `%${byte.toString(16).padStart(2, '0')}`).join('')));
+    return parse(
+      decodeURIComponent(
+        Array.from(bytes, (byte) => `%${byte.toString(16).padStart(2, '0')}`).join(''),
+      ),
+    );
   } catch {
     return {};
   }
@@ -74,18 +81,28 @@ const authClaims = (claims: Record<string, unknown>): Record<string, unknown> =>
  * The tokens an answer of the token endpoint holds, with the account and email its ID token names.
  * A refresh may leave any of them out, so each falls back to what the sign-in had before.
  */
-export function tokensFrom(answer: Record<string, unknown>, previous?: CodexTokens, now = Date.now()): CodexTokens {
+export function tokensFrom(
+  answer: Record<string, unknown>,
+  previous?: CodexTokens,
+  now = Date.now(),
+): CodexTokens {
   const accessToken = text(answer.access_token) || previous?.accessToken || '';
   const idClaims = claimsOf(text(answer.id_token));
   const accessClaims = claimsOf(accessToken);
-  const profile = isRecord(idClaims['https://api.openai.com/profile']) ? idClaims['https://api.openai.com/profile'] : {};
+  const profile = isRecord(idClaims['https://api.openai.com/profile'])
+    ? idClaims['https://api.openai.com/profile']
+    : {};
   const exp = typeof accessClaims.exp === 'number' ? accessClaims.exp * 1000 : 0;
   const expiresIn = typeof answer.expires_in === 'number' ? now + answer.expires_in * 1000 : 0;
   return {
     accessToken,
     refreshToken: text(answer.refresh_token) || previous?.refreshToken || '',
     expiresAt: exp || expiresIn || (text(answer.access_token) ? 0 : previous?.expiresAt || 0),
-    accountId: text(authClaims(idClaims).chatgpt_account_id) || text(authClaims(accessClaims).chatgpt_account_id) || previous?.accountId || '',
+    accountId:
+      text(authClaims(idClaims).chatgpt_account_id) ||
+      text(authClaims(accessClaims).chatgpt_account_id) ||
+      previous?.accountId ||
+      '',
     email: text(idClaims.email) || text(profile.email) || previous?.email || '',
   };
 }
@@ -93,8 +110,16 @@ export function tokensFrom(answer: Record<string, unknown>, previous?: CodexToke
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 /** Asks for a one-time code. Rejects with a message for the user. */
-export async function requestDeviceCode(fetch: typeof globalThis.fetch, signal?: AbortSignalLike | null): Promise<DeviceCode> {
-  const r = await fetch(`${ISSUER}/api/accounts/deviceauth/usercode`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ client_id: CLIENT_ID }), signal: timeoutSignal(30000, signal) });
+export async function requestDeviceCode(
+  fetch: typeof globalThis.fetch,
+  signal?: AbortSignalLike | null,
+): Promise<DeviceCode> {
+  const r = await fetch(`${ISSUER}/api/accounts/deviceauth/usercode`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ client_id: CLIENT_ID }),
+    signal: timeoutSignal(30000, signal),
+  });
   if (r.status === 404) throw new Error('ChatGPT가 기기 코드 로그인을 받지 않음 (HTTP 404)');
   if (!r.ok) throw new Error(`코드 요청 실패 (HTTP ${r.status})`);
   const answer = parse(await r.text());
@@ -102,15 +127,29 @@ export async function requestDeviceCode(fetch: typeof globalThis.fetch, signal?:
   const deviceAuthId = text(answer.device_auth_id);
   if (!userCode || !deviceAuthId) throw new Error('코드 요청의 응답을 읽지 못함');
   // A number sent as text, which the Codex CLI reads as such.
-  const interval = typeof answer.interval === 'number' ? answer.interval : parseInt(text(answer.interval), 10);
-  return { verificationUrl: `${ISSUER}/codex/device`, userCode, deviceAuthId, intervalMs: (interval > 0 ? interval : 5) * 1000 };
+  const interval =
+    typeof answer.interval === 'number' ? answer.interval : parseInt(text(answer.interval), 10);
+  return {
+    verificationUrl: `${ISSUER}/codex/device`,
+    userCode,
+    deviceAuthId,
+    intervalMs: (interval > 0 ? interval : 5) * 1000,
+  };
 }
 
 /**
  * Waits for the user to enter the code, then exchanges what that gives for tokens. Rejects with
  * "aborted" when `signal` aborts, and otherwise with a message for the user.
  */
-export async function completeDeviceLogin(fetch: typeof globalThis.fetch, code: DeviceCode, options: { signal?: AbortSignalLike | null; wait: (ms: number) => Promise<void>; now?: () => number }): Promise<CodexTokens> {
+export async function completeDeviceLogin(
+  fetch: typeof globalThis.fetch,
+  code: DeviceCode,
+  options: {
+    signal?: AbortSignalLike | null;
+    wait: (ms: number) => Promise<void>;
+    now?: () => number;
+  },
+): Promise<CodexTokens> {
   const { signal, wait } = options;
   const now = options.now || Date.now;
   const started = now();
@@ -140,19 +179,32 @@ export async function completeDeviceLogin(fetch: typeof globalThis.fetch, code: 
     redirect_uri: `${ISSUER}/deviceauth/callback`,
     code_verifier: text(grant.code_verifier),
   });
-  const r = await fetch(`${ISSUER}/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form, signal: timeoutSignal(30000, signal) });
+  const r = await fetch(`${ISSUER}/oauth/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: form,
+    signal: timeoutSignal(30000, signal),
+  });
   if (!r.ok) throw new Error(`토큰 교환 실패 (HTTP ${r.status})`);
   const tokens = tokensFrom(parse(await r.text()), undefined, now());
-  if (!tokens.accessToken || !tokens.refreshToken) throw new Error('토큰 교환의 응답에 토큰이 없음');
+  if (!tokens.accessToken || !tokens.refreshToken)
+    throw new Error('토큰 교환의 응답에 토큰이 없음');
   return tokens;
 }
 
 /** New tokens for a sign-in. A refresh token is good for one refresh, so the result must be stored. */
-export async function refreshCodexTokens(fetch: typeof globalThis.fetch, credential: CodexTokens): Promise<CodexTokens> {
+export async function refreshCodexTokens(
+  fetch: typeof globalThis.fetch,
+  credential: CodexTokens,
+): Promise<CodexTokens> {
   const r = await fetch(`${ISSUER}/oauth/token`, {
     method: 'POST',
     headers: JSON_HEADERS,
-    body: JSON.stringify({ client_id: CLIENT_ID, grant_type: 'refresh_token', refresh_token: credential.refreshToken }),
+    body: JSON.stringify({
+      client_id: CLIENT_ID,
+      grant_type: 'refresh_token',
+      refresh_token: credential.refreshToken,
+    }),
     signal: timeoutSignal(45000),
   });
   const body = await r.text();

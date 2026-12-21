@@ -3,7 +3,17 @@
 // stored is updated but the two kinds of head, a collection's and a room's, and a head moves only
 // when it is still the one the writer read. What no room reads any more is deleted (sweep.ts).
 import { and, eq } from 'drizzle-orm/sql';
-import { type Audience, checkpoint, type CheckpointCause, collection, extractionWork, node, pin, revision, room } from '../schema.ts';
+import {
+  type Audience,
+  checkpoint,
+  type CheckpointCause,
+  collection,
+  extractionWork,
+  node,
+  pin,
+  revision,
+  room,
+} from '../schema.ts';
 import { chainHash } from '../learn/history.ts';
 import type { Orm } from '../../../lib/database.ts';
 
@@ -70,7 +80,8 @@ export function staleHead(message: string): Error {
 }
 
 /** Whether a write failed only because the head had moved. Read again and retry. */
-export const isStaleHead = (error: unknown): boolean => error instanceof Error && error.name === STALE_HEAD;
+export const isStaleHead = (error: unknown): boolean =>
+  error instanceof Error && error.name === STALE_HEAD;
 
 /** A checkpoint of a chain, with what it holds, for the room's change history. */
 export interface Step {
@@ -85,6 +96,8 @@ export interface Step {
   learned: boolean;
   /** For a rewind, the head the room left. */
   rewoundFrom: number | null;
+  /** For a learned batch, the model's summary of what it learned, or ''. */
+  summary: string;
   /** How many revisions it adds, and how many of them remove a node. */
   revisions: number;
   removals: number;
@@ -111,7 +124,12 @@ export interface Graph {
    * adding a checkpoint to the room's chain. `from` is the head the caller read, null for a room
    * without one. Rejects with a stale head (`isStaleHead`) when the room has moved on.
    */
-  pin(chatId: string, from: RoomHead | null, collectionId: string, release: number | null): Promise<RoomHead>;
+  pin(
+    chatId: string,
+    from: RoomHead | null,
+    collectionId: string,
+    release: number | null,
+  ): Promise<RoomHead>;
   /**
    * Starts the room's chain again from the checkpoint `onto`, which another chain may share, or
    * with null from nothing: after a rewrite of the chat, from the last checkpoint the chat still
@@ -123,7 +141,12 @@ export interface Graph {
    * records the head the room left, holding the kept releases if they differ. Rejects with a stale
    * head (`isStaleHead`).
    */
-  rebase(chatId: string, from: RoomHead | null, onto: number | null, rewind?: boolean): Promise<RoomHead>;
+  rebase(
+    chatId: string,
+    from: RoomHead | null,
+    onto: number | null,
+    rewind?: boolean,
+  ): Promise<RoomHead>;
   /**
    * Starts the room's chain again from nothing, as a root that holds the releases the room used and
    * counts as learned through no message, so the room learns its chat from the start and never
@@ -194,7 +217,7 @@ history(cp, distance) AS (
   UNION ALL
   SELECT c.parent_id, h.distance + 1 FROM history h JOIN checkpoint c ON c.id = h.cp WHERE c.parent_id IS NOT NULL
 )
-SELECT c.id, c.parent_id, c.created_at, c.cause, c.through_pos, c.input_hash, c.rewound_from,
+SELECT c.id, c.parent_id, c.created_at, c.cause, c.through_pos, c.input_hash, c.rewound_from, c.summary,
   (SELECT count(*) FROM revision r WHERE r.checkpoint_id = c.id) AS revisions,
   (SELECT count(*) FROM revision r WHERE r.checkpoint_id = c.id AND r.op = 'remove') AS removals,
   (SELECT json_group_array(json_object('collectionId', p.collection_id, 'release', p.release)) FROM pin p WHERE p.checkpoint_id = c.id) AS pins
@@ -216,14 +239,33 @@ ORDER BY ${FIRST_WRITTEN}`;
 /** An ID that says nothing about what it names. */
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
 
-const text = (value: PalaceSqlValue | undefined): string => (typeof value === 'string' ? value : '');
-const number = (value: PalaceSqlValue | undefined): number => (typeof value === 'number' ? value : 0);
+const text = (value: PalaceSqlValue | undefined): string =>
+  typeof value === 'string' ? value : '';
+const number = (value: PalaceSqlValue | undefined): number =>
+  typeof value === 'number' ? value : 0;
 
 /** The graph on the plugin's database. Call it once the database is ready (store/open.ts). */
 export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
   /** Adds a checkpoint after `parentId` to a collection's chain, or to a room's. Resolves to its ID. */
-  async function addCheckpoint(tx: Orm, parentId: number | null, collectionId: string | null, cause: CheckpointCause | null = null, rewoundFrom: number | null = null): Promise<number> {
-    const [added] = await tx.insert(checkpoint).values({ parentId, collectionId, throughPos: 0, inputHash: '', createdAt: Date.now(), cause, rewoundFrom }).returning({ id: checkpoint.id });
+  async function addCheckpoint(
+    tx: Orm,
+    parentId: number | null,
+    collectionId: string | null,
+    cause: CheckpointCause | null = null,
+    rewoundFrom: number | null = null,
+  ): Promise<number> {
+    const [added] = await tx
+      .insert(checkpoint)
+      .values({
+        parentId,
+        collectionId,
+        throughPos: 0,
+        inputHash: '',
+        createdAt: Date.now(),
+        cause,
+        rewoundFrom,
+      })
+      .returning({ id: checkpoint.id });
     return added.id;
   }
 
@@ -248,18 +290,37 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
   }
 
   /** Adds a release that holds one change, and moves the collection's head to it. */
-  function release(from: Collection, nodeId: string, change: { op: 'put'; title: string; body: string; audience: Audience; first: boolean } | { op: 'remove' }): Promise<Collection> {
+  function release(
+    from: Collection,
+    nodeId: string,
+    change:
+      | { op: 'put'; title: string; body: string; audience: Audience; first: boolean }
+      | { op: 'remove' },
+  ): Promise<Collection> {
     return orm.transaction(async (tx) => {
       const head = await addCheckpoint(tx, from.head, from.id);
-      if (change.op === 'put' && change.first) await tx.insert(node).values({ id: nodeId, kind: 'rule', predicate: 'rule' });
-      const content = change.op === 'put' ? { title: change.title, body: change.body, audience: change.audience } : { audience: 'public' as const };
-      await tx.insert(revision).values({ checkpointId: head, seq: 0, pos: 0, nodeId, op: change.op, origin: 'authored', ...content });
+      if (change.op === 'put' && change.first)
+        await tx.insert(node).values({ id: nodeId, kind: 'rule', predicate: 'rule' });
+      const content =
+        change.op === 'put'
+          ? { title: change.title, body: change.body, audience: change.audience }
+          : { audience: 'public' as const };
+      await tx.insert(revision).values({
+        checkpointId: head,
+        seq: 0,
+        pos: 0,
+        nodeId,
+        op: change.op,
+        origin: 'authored',
+        ...content,
+      });
       const moved = await tx
         .update(collection)
         .set({ head })
         .where(and(eq(collection.id, from.id), eq(collection.head, from.head)))
         .returning({ head: collection.head });
-      if (!moved.length) throw staleHead(`Collection ${from.id} has a newer release than ${from.head}`);
+      if (!moved.length)
+        throw staleHead(`Collection ${from.id} has a newer release than ${from.head}`);
       return { ...from, head };
     });
   }
@@ -282,10 +343,23 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
 
     async rules(from) {
       const rows = await db.query(RELEASE_RULES, [from]);
-      return rows.map((row) => ({ nodeId: text(row.node_id), revision: number(row.id), title: text(row.title), body: text(row.body), audience: row.audience === 'restricted' ? 'restricted' : 'public' }));
+      return rows.map((row) => ({
+        nodeId: text(row.node_id),
+        revision: number(row.id),
+        title: text(row.title),
+        body: text(row.body),
+        audience: row.audience === 'restricted' ? 'restricted' : 'public',
+      }));
     },
 
-    putRule: (from, draft) => release(from, draft.nodeId ?? newId(), { op: 'put', title: draft.title, body: draft.body, audience: draft.audience, first: !draft.nodeId }),
+    putRule: (from, draft) =>
+      release(from, draft.nodeId ?? newId(), {
+        op: 'put',
+        title: draft.title,
+        body: draft.body,
+        audience: draft.audience,
+        first: !draft.nodeId,
+      }),
 
     removeRule: (from, nodeId) => release(from, nodeId, { op: 'remove' }),
 
@@ -303,8 +377,16 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
       return orm.transaction(async (tx) => {
         let current = from;
         if (!current) {
-          const created = { chatId, head: await addCheckpoint(tx, null, null), historyRev: newId() };
-          const added = await tx.insert(room).values(created).onConflictDoNothing().returning({ head: room.head });
+          const created = {
+            chatId,
+            head: await addCheckpoint(tx, null, null),
+            historyRev: newId(),
+          };
+          const added = await tx
+            .insert(room)
+            .values(created)
+            .onConflictDoNothing()
+            .returning({ head: room.head });
           if (!added.length) throw staleHead(`Room ${chatId} already has a head`);
           current = created;
         }
@@ -313,20 +395,40 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
         const moved = await tx
           .update(room)
           .set({ head })
-          .where(and(eq(room.chatId, chatId), eq(room.head, current.head), eq(room.historyRev, current.historyRev)))
+          .where(
+            and(
+              eq(room.chatId, chatId),
+              eq(room.head, current.head),
+              eq(room.historyRev, current.historyRev),
+            ),
+          )
           .returning({ head: room.head });
-        if (!moved.length) throw staleHead(`Room ${chatId} has moved on from checkpoint ${current.head}`);
+        if (!moved.length)
+          throw staleHead(`Room ${chatId} has moved on from checkpoint ${current.head}`);
         return { ...current, head };
       });
     },
 
     async rebase(chatId, from, onto, rewind = false) {
-      const pinsAt = async (head: number | null) => new Map((head === null ? [] : await db.query(PINS_AT, [head])).map((row) => [text(row.collection_id), number(row.release)]));
+      const pinsAt = async (head: number | null) =>
+        new Map(
+          (head === null ? [] : await db.query(PINS_AT, [head])).map((row) => [
+            text(row.collection_id),
+            number(row.release),
+          ]),
+        );
       const kept = from ? await pinsAt(from.head) : null;
       const base = await pinsAt(onto);
-      const changed = kept ? [...new Set([...kept.keys(), ...base.keys()])].filter((id) => kept.get(id) !== base.get(id)).map((id) => ({ collectionId: id, release: kept.get(id) ?? null })) : [];
+      const changed = kept
+        ? [...new Set([...kept.keys(), ...base.keys()])]
+            .filter((id) => kept.get(id) !== base.get(id))
+            .map((id) => ({ collectionId: id, release: kept.get(id) ?? null }))
+        : [];
       return orm.transaction(async (tx) => {
-        let head = rewind && from ? await addCheckpoint(tx, onto, null, 'rewind', from.head) : (onto ?? (await addCheckpoint(tx, null, null)));
+        let head =
+          rewind && from
+            ? await addCheckpoint(tx, onto, null, 'rewind', from.head)
+            : (onto ?? (await addCheckpoint(tx, null, null)));
         if (changed.length) {
           if (!rewind) head = await addCheckpoint(tx, head, null, 'pin');
           await tx.insert(pin).values(changed.map((each) => ({ checkpointId: head, ...each })));
@@ -336,11 +438,23 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
           ? await tx
               .update(room)
               .set({ head, historyRev: next.historyRev })
-              .where(and(eq(room.chatId, chatId), eq(room.head, from.head), eq(room.historyRev, from.historyRev)))
+              .where(
+                and(
+                  eq(room.chatId, chatId),
+                  eq(room.head, from.head),
+                  eq(room.historyRev, from.historyRev),
+                ),
+              )
               .returning({ head: room.head })
           : await tx.insert(room).values(next).onConflictDoNothing().returning({ head: room.head });
-        if (!moved.length) throw staleHead(`Room ${chatId} has moved on from checkpoint ${from ? from.head : 'none'}`);
-        await tx.update(extractionWork).set({ ticket: null, batchKey: null }).where(eq(extractionWork.chatId, chatId));
+        if (!moved.length)
+          throw staleHead(
+            `Room ${chatId} has moved on from checkpoint ${from ? from.head : 'none'}`,
+          );
+        await tx
+          .update(extractionWork)
+          .set({ ticket: null, batchKey: null })
+          .where(eq(extractionWork.chatId, chatId));
         return next;
       });
     },
@@ -348,18 +462,47 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
     async reset(chatId, from) {
       const kept = from ? await db.query(PINS_AT, [from.head]) : [];
       return orm.transaction(async (tx) => {
-        const [added] = await tx.insert(checkpoint).values({ parentId: null, collectionId: null, throughPos: 0, inputHash: chainHash('', []), createdAt: Date.now(), cause: 'reset' }).returning({ id: checkpoint.id });
-        if (kept.length) await tx.insert(pin).values(kept.map((row) => ({ checkpointId: added.id, collectionId: text(row.collection_id), release: number(row.release) })));
+        const [added] = await tx
+          .insert(checkpoint)
+          .values({
+            parentId: null,
+            collectionId: null,
+            throughPos: 0,
+            inputHash: chainHash('', []),
+            createdAt: Date.now(),
+            cause: 'reset',
+          })
+          .returning({ id: checkpoint.id });
+        if (kept.length)
+          await tx.insert(pin).values(
+            kept.map((row) => ({
+              checkpointId: added.id,
+              collectionId: text(row.collection_id),
+              release: number(row.release),
+            })),
+          );
         const next = { chatId, head: added.id, historyRev: newId() };
         const moved = from
           ? await tx
               .update(room)
               .set({ head: next.head, historyRev: next.historyRev })
-              .where(and(eq(room.chatId, chatId), eq(room.head, from.head), eq(room.historyRev, from.historyRev)))
+              .where(
+                and(
+                  eq(room.chatId, chatId),
+                  eq(room.head, from.head),
+                  eq(room.historyRev, from.historyRev),
+                ),
+              )
               .returning({ head: room.head })
           : await tx.insert(room).values(next).onConflictDoNothing().returning({ head: room.head });
-        if (!moved.length) throw staleHead(`Room ${chatId} has moved on from checkpoint ${from ? from.head : 'none'}`);
-        await tx.update(extractionWork).set({ ticket: null, batchKey: null }).where(eq(extractionWork.chatId, chatId));
+        if (!moved.length)
+          throw staleHead(
+            `Room ${chatId} has moved on from checkpoint ${from ? from.head : 'none'}`,
+          );
+        await tx
+          .update(extractionWork)
+          .set({ ticket: null, batchKey: null })
+          .where(eq(extractionWork.chatId, chatId));
         return next;
       });
     },
@@ -378,9 +521,12 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
         throughPos: number(row.through_pos),
         learned: text(row.input_hash) !== '',
         rewoundFrom: typeof row.rewound_from === 'number' ? row.rewound_from : null,
+        summary: text(row.summary),
         revisions: number(row.revisions),
         removals: number(row.removals),
-        pins: (JSON.parse(text(row.pins) || '[]') as { collectionId: string; release: number | null }[]).map(({ collectionId, release }) => ({ collectionId, release })),
+        pins: (
+          JSON.parse(text(row.pins) || '[]') as { collectionId: string; release: number | null }[]
+        ).map(({ collectionId, release }) => ({ collectionId, release })),
       }));
     },
   };

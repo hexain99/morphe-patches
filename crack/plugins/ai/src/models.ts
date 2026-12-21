@@ -9,7 +9,12 @@ import { CODEX_DEFAULT_MODEL, CODEX_MODELS } from './codex.ts';
 import type { AiOperation } from './connections.ts';
 import { type Credential, type Provider, providerSchema } from './credentials.ts';
 import { decisionModels, decisionProviderOf } from './decide.ts';
-import { type AiBudget, REASONING_OVERRIDES, reasoningControls, type ReasoningOverride } from './reasoning.ts';
+import {
+  type AiBudget,
+  REASONING_OVERRIDES,
+  reasoningControls,
+  type ReasoningOverride,
+} from './reasoning.ts';
 import { lineField, listById, record, textField } from './util.ts';
 
 /** A model the user added in AI settings, shown in every plugin's model picker for its provider. */
@@ -38,7 +43,11 @@ const customModelsFileSchema = v.pipe(
 export const CUSTOM_MODELS_DOCUMENT = 'custom-models';
 
 /** A custom model with the fields given. What is missing or of another type gets its default. */
-export function customModelOf(id: string, provider: Provider, fields: Record<string, unknown>): CustomModel {
+export function customModelOf(
+  id: string,
+  provider: Provider,
+  fields: Record<string, unknown>,
+): CustomModel {
   // Every other field falls back to its default, so only an ID or provider the types rule out fails.
   return v.safeParse(customModelSchema, { ...fields, id, provider }).output as CustomModel;
 }
@@ -90,86 +99,87 @@ const GEMINI: OptionGroup[] = [
 ];
 
 /** Each provider's models. An Antigravity sign-in's account may have only some of its catalog. */
-const MODELS: Record<Provider, (credential?: Pick<Credential, 'models'> | null) => OptionGroup[]> = {
-  gemini: () => GEMINI,
-  firebase: () => GEMINI,
-  deepseek: () => [
-    [
-      'DeepSeek V4',
+const MODELS: Record<Provider, (credential?: Pick<Credential, 'models'> | null) => OptionGroup[]> =
+  {
+    gemini: () => GEMINI,
+    firebase: () => GEMINI,
+    deepseek: () => [
       [
-        ['V4 Flash', 'deepseek-v4-flash'],
-        ['V4 Pro', 'deepseek-v4-pro'],
+        'DeepSeek V4',
+        [
+          ['V4 Flash', 'deepseek-v4-flash'],
+          ['V4 Pro', 'deepseek-v4-pro'],
+        ],
       ],
     ],
-  ],
-  anthropic: () => [
-    [
-      'Claude',
+    anthropic: () => [
       [
-        ['Fable 5.2', 'claude-fable-5-2'],
-        ['Opus 5.5', 'claude-opus-5-5'],
-        ['Sonnet 5.5', 'claude-sonnet-5-5'],
-        ['Haiku 5.5', 'claude-haiku-5-5'],
+        'Claude',
+        [
+          ['Fable 5.2', 'claude-fable-5-2'],
+          ['Opus 5.5', 'claude-opus-5-5'],
+          ['Sonnet 5.5', 'claude-sonnet-5-5'],
+          ['Haiku 5.5', 'claude-haiku-5-5'],
+        ],
       ],
     ],
-  ],
-  openrouter: () => [
-    [
-      'OpenRouter',
+    openrouter: () => [
       [
-        ['Auto Router', 'openrouter/auto'],
-        ['Free Models Router', 'openrouter/free'],
+        'OpenRouter',
+        [
+          ['Auto Router', 'openrouter/auto'],
+          ['Free Models Router', 'openrouter/free'],
+        ],
+      ],
+      [
+        'Google',
+        [
+          ['Gemini Helium', 'google/gemini-helium'],
+          ['Gemini 4 Carbon', 'google/gemini-4-carbon'],
+          ['Gemini 4 Neon', 'google/gemini-4-neon'],
+          ['Gemini 4 Hydrogen', 'google/gemini-4-hydrogen'],
+          ['Gemini 4 Argon', 'google/gemini-4-argon'],
+          ['Gemini 3.8 Flash', 'google/gemini-3.8-flash'],
+          ['Gemini 3.7 Flash', 'google/gemini-3.7-flash'],
+          ['Gemini 3.5 Flash Lite', 'google/gemini-3.5-flash-lite'],
+          ['Gemini 3.1 Pro (Preview)', 'google/gemini-3.1-pro-preview'],
+          ['Gemini 3.1 Flash Lite', 'google/gemini-3.1-flash-lite'],
+          ['Gemini 3.0 Flash (Preview)', 'google/gemini-3-flash-preview'],
+        ],
+      ],
+      [
+        'Anthropic',
+        [
+          ['Claude Fable 5.2', 'anthropic/claude-fable-5.2'],
+          ['Claude Opus 5.5', 'anthropic/claude-opus-5.5'],
+          ['Claude Sonnet 5.5', 'anthropic/claude-sonnet-5.5'],
+          ['Claude Haiku 5.5', 'anthropic/claude-haiku-5.5'],
+        ],
+      ],
+      [
+        'OpenAI',
+        [
+          ['GPT-6.3 Astra', 'openai/gpt-6.3-astra'],
+          ['GPT-6.2 Astra', 'openai/gpt-6.2-astra'],
+          ['GPT-6.2 Sol', 'openai/gpt-6.2-sol'],
+          ['GPT-6.1 Terra', 'openai/gpt-6.1-terra'],
+          ['GPT-6 Luna', 'openai/gpt-6-luna'],
+        ],
+      ],
+      [
+        'DeepSeek',
+        [
+          ['DeepSeek V4.1 Flash', 'deepseek/deepseek-v4.1-flash'],
+          ['DeepSeek V4 Flash', 'deepseek/deepseek-v4-flash'],
+          ['DeepSeek V4 Pro', 'deepseek/deepseek-v4-pro'],
+        ],
       ],
     ],
-    [
-      'Google',
-      [
-        ['Gemini Helium', 'google/gemini-helium'],
-        ['Gemini 4 Carbon', 'google/gemini-4-carbon'],
-        ['Gemini 4 Neon', 'google/gemini-4-neon'],
-        ['Gemini 4 Hydrogen', 'google/gemini-4-hydrogen'],
-        ['Gemini 4 Argon', 'google/gemini-4-argon'],
-        ['Gemini 3.8 Flash', 'google/gemini-3.8-flash'],
-        ['Gemini 3.7 Flash', 'google/gemini-3.7-flash'],
-        ['Gemini 3.5 Flash Lite', 'google/gemini-3.5-flash-lite'],
-        ['Gemini 3.1 Pro (Preview)', 'google/gemini-3.1-pro-preview'],
-        ['Gemini 3.1 Flash Lite', 'google/gemini-3.1-flash-lite'],
-        ['Gemini 3.0 Flash (Preview)', 'google/gemini-3-flash-preview'],
-      ],
-    ],
-    [
-      'Anthropic',
-      [
-        ['Claude Fable 5.2', 'anthropic/claude-fable-5.2'],
-        ['Claude Opus 5.5', 'anthropic/claude-opus-5.5'],
-        ['Claude Sonnet 5.5', 'anthropic/claude-sonnet-5.5'],
-        ['Claude Haiku 5.5', 'anthropic/claude-haiku-5.5'],
-      ],
-    ],
-    [
-      'OpenAI',
-      [
-        ['GPT-6.3 Astra', 'openai/gpt-6.3-astra'],
-        ['GPT-6.2 Astra', 'openai/gpt-6.2-astra'],
-        ['GPT-6.2 Sol', 'openai/gpt-6.2-sol'],
-        ['GPT-6.1 Terra', 'openai/gpt-6.1-terra'],
-        ['GPT-6 Luna', 'openai/gpt-6-luna'],
-      ],
-    ],
-    [
-      'DeepSeek',
-      [
-        ['DeepSeek V4.1 Flash', 'deepseek/deepseek-v4.1-flash'],
-        ['DeepSeek V4 Flash', 'deepseek/deepseek-v4-flash'],
-        ['DeepSeek V4 Pro', 'deepseek/deepseek-v4-pro'],
-      ],
-    ],
-  ],
-  // An OpenAI-compatible server serves whatever its owner set up: the user types the name.
-  openai: () => [],
-  codex: () => [['ChatGPT (Codex)', CODEX_MODELS]],
-  antigravity: (credential) => [['Google Antigravity', antigravityModels(credential)]],
-};
+    // An OpenAI-compatible server serves whatever its owner set up: the user types the name.
+    openai: () => [],
+    codex: () => [['ChatGPT (Codex)', CODEX_MODELS]],
+    antigravity: (credential) => [['Google Antigravity', antigravityModels(credential)]],
+  };
 
 const DEFAULT_MODEL: Record<Provider, string> = {
   gemini: 'gemini-3-flash-preview',
@@ -197,7 +207,8 @@ export function providerModels(
   const custom: Option[] = [];
   for (const entry of customModels) {
     // Firebase AI Logic calls Gemini's models, so Gemini custom models apply to Firebase too.
-    const matches = entry.provider === provider || (provider === 'firebase' && entry.provider === 'gemini');
+    const matches =
+      entry.provider === provider || (provider === 'firebase' && entry.provider === 'gemini');
     if (!matches || !entry.model || seen.has(entry.model)) continue;
     seen.add(entry.model);
     custom.push([customModelLabel(entry), entry.model]);
@@ -206,8 +217,13 @@ export function providerModels(
 }
 
 /** The names of every model of a provider, built-in and custom, whichever credential calls it. */
-export function providerModelIds(provider: Provider, customModels: readonly CustomModel[] = []): string[] {
-  return providerModels(provider, undefined, customModels).flatMap(([, options]) => options.map(([, id]) => id));
+export function providerModelIds(
+  provider: Provider,
+  customModels: readonly CustomModel[] = [],
+): string[] {
+  return providerModels(provider, undefined, customModels).flatMap(([, options]) =>
+    options.map(([, id]) => id),
+  );
 }
 
 /** The model a call asks when it names none: the provider's fast one. '' for a provider that has no default. */
@@ -251,10 +267,15 @@ export interface AiModel {
   available: boolean;
 }
 
-const idsOf = (groups: readonly OptionGroup[]): string[] => groups.flatMap(([, options]) => options.map(([, id]) => id));
+const idsOf = (groups: readonly OptionGroup[]): string[] =>
+  groups.flatMap(([, options]) => options.map(([, id]) => id));
 
 /** The models a provider lists for an operation, whichever connection calls it. */
-function listedGroups(operation: AiOperation, provider: Provider, customModels: readonly CustomModel[]): OptionGroup[] {
+function listedGroups(
+  operation: AiOperation,
+  provider: Provider,
+  customModels: readonly CustomModel[],
+): OptionGroup[] {
   if (operation === 'generate') return providerModels(provider, undefined, customModels);
   if (operation === 'embed') return EMBEDDING_MODELS[provider] ?? [];
   const decisions = decisionProviderOf(provider);
@@ -264,16 +285,37 @@ function listedGroups(operation: AiOperation, provider: Provider, customModels: 
 const OPERATIONS: readonly AiOperation[] = ['generate', 'decide', 'embed'];
 
 /** What a custom model says of its own reasoning, or '' for a built-in model, a typed name, and a custom model that says nothing. */
-export function reasoningOverride(provider: Provider, model: string, customModels: readonly CustomModel[]): ReasoningOverride | '' {
+export function reasoningOverride(
+  provider: Provider,
+  model: string,
+  customModels: readonly CustomModel[],
+): ReasoningOverride | '' {
   if (idsOf(MODELS[provider]()).includes(model)) return '';
-  const entry = customModels.find((each) => each.model === model && (each.provider === provider || (provider === 'firebase' && each.provider === 'gemini')));
+  const entry = customModels.find(
+    (each) =>
+      each.model === model &&
+      (each.provider === provider || (provider === 'firebase' && each.provider === 'gemini')),
+  );
   return entry ? entry.reasoning : '';
 }
 
-function descriptor(provider: Provider, id: string, label: string, group: string, described: AiOperation, customModels: readonly CustomModel[], listed: boolean, available: boolean): AiModel {
-  const listedFor = OPERATIONS.filter((operation) => idsOf(listedGroups(operation, provider, customModels)).includes(id));
+function descriptor(
+  provider: Provider,
+  id: string,
+  label: string,
+  group: string,
+  described: AiOperation,
+  customModels: readonly CustomModel[],
+  listed: boolean,
+  available: boolean,
+): AiModel {
+  const listedFor = OPERATIONS.filter((operation) =>
+    idsOf(listedGroups(operation, provider, customModels)).includes(id),
+  );
   const operations = listedFor.includes(described) ? listedFor : [...listedFor, described];
-  const controls = operations.includes('generate') ? reasoningControls(provider, id, reasoningOverride(provider, id, customModels)) : { reasoning: [] };
+  const controls = operations.includes('generate')
+    ? reasoningControls(provider, id, reasoningOverride(provider, id, customModels))
+    : { reasoning: [] };
   return { id, label, group, provider, operations, ...controls, listed, available };
 }
 
@@ -282,17 +324,35 @@ function descriptor(provider: Provider, id: string, label: string, group: string
  * writing models of one connection, which may be fewer than the provider's; without it they are the
  * provider's.
  */
-export function modelDescriptors(operation: AiOperation, provider: Provider, customModels: readonly CustomModel[] = [], writing?: readonly OptionGroup[]): AiModel[] {
-  const groups = operation === 'generate' && writing ? writing : listedGroups(operation, provider, customModels);
-  return groups.flatMap(([group, options]) => options.map(([label, id]) => descriptor(provider, id, label, group, operation, customModels, true, true)));
+export function modelDescriptors(
+  operation: AiOperation,
+  provider: Provider,
+  customModels: readonly CustomModel[] = [],
+  writing?: readonly OptionGroup[],
+): AiModel[] {
+  const groups =
+    operation === 'generate' && writing ? writing : listedGroups(operation, provider, customModels);
+  return groups.flatMap(([group, options]) =>
+    options.map(([label, id]) =>
+      descriptor(provider, id, label, group, operation, customModels, true, true),
+    ),
+  );
 }
 
 /**
  * One model of a provider for an operation: the listed one with the name, or the name as the user
  * typed it, which gets what every model of the provider takes and nothing its name does not tell.
  */
-export function describeModel(operation: AiOperation, provider: Provider, id: string, customModels: readonly CustomModel[] = [], writing?: readonly OptionGroup[]): AiModel {
-  const offered = modelDescriptors(operation, provider, customModels, writing).find((model) => model.id === id);
+export function describeModel(
+  operation: AiOperation,
+  provider: Provider,
+  id: string,
+  customModels: readonly CustomModel[] = [],
+  writing?: readonly OptionGroup[],
+): AiModel {
+  const offered = modelDescriptors(operation, provider, customModels, writing).find(
+    (model) => model.id === id,
+  );
   if (offered) return offered;
   const elsewhere = idsOf(listedGroups(operation, provider, customModels)).includes(id);
   return descriptor(provider, id, id, '', operation, customModels, false, !elsewhere);

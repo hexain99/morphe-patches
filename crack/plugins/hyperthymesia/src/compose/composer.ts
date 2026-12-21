@@ -8,7 +8,15 @@
 import type { Entry, RoomView } from '../store/view.ts';
 import { type Mention, mentionAt, withoutMention } from './mention.ts';
 import { type Pick, type Preview, preview } from './preview.ts';
-import { type ChatContext, lastReply, type Near, recall, type Recalled, sameClaim, type Turn } from './recall.ts';
+import {
+  type ChatContext,
+  lastReply,
+  type Near,
+  recall,
+  type Recalled,
+  sameClaim,
+  type Turn,
+} from './recall.ts';
 import type { CheckLinks } from './relevance.ts';
 
 /** How long a draft rests before its automatic reminders are worked out again. */
@@ -23,6 +31,8 @@ export interface ComposerState {
   search: { query: string; results: readonly Entry[] } | null;
   /** Null until the room's view is prepared. */
   preview: Preview | null;
+  /** The stored message the player is picking for while they edit it, or null for a draft. */
+  editing: string | null;
 }
 
 export interface Composer {
@@ -36,8 +46,27 @@ export interface Composer {
   /** Removes a chip. What it says stays out of automatic recall for this draft. */
   remove(chatId: string, nodeId: string): void;
   /**
+   * The player started editing a stored message of theirs, with the entries it was sent with picked
+   * as the room holds them now, or stopped (null). While they edit, the message's text is recalled for
+   * as a draft is, against the chat as it was before the message; the draft's picks and removals are gone either way.
+   */
+  editing(
+    chatId: string,
+    edit: {
+      messageId: string;
+      picked: readonly { nodeId: string; title: string }[];
+      excluded: readonly string[];
+    } | null,
+  ): void;
+  /**
+   * The edit of a stored message is being confirmed. Returns what its text goes with, made as `send`
+   * makes it: the picks, and the automatic reminders when they were worked out for this text, with
+   * the node IDs of what the player took out. Null while no message is edited or the room's view is not in memory.
+   */
+  confirm(chatId: string): { messageId: string; preview: Preview; excluded: string[] } | null;
+  /**
    * Works out what is still pending for the draft without waiting for it to rest: its reminders, its
-   * search by meaning, and the decision model's answer. Resolves once nothing is pending, or after
+   * semantic search, and the decision model's answer. Resolves once nothing is pending, or after
    * SEND_WAIT_MS.
    */
   recalled(chatId: string): Promise<void>;
@@ -50,10 +79,18 @@ export interface Composer {
   /**
    * The preview of a stored message's text with the entries it was sent with picked, as the room
    * holds them now, apart from every draft: what a reroll of the reply to it adds. A picked entry the
-   * room no longer holds is stale. `recent` is the chat up to and including that message. Null while
-   * the room's view is not in memory.
+   * room no longer holds is stale. `recent` is the chat up to and including that message, and
+   * `excluded` the node IDs of the entries the player took out of it, which are not recalled. Null while
+   * the room's view is not in memory. In a room that finds by semantic search alone, the text is
+   * searched that way, and by words only when it cannot be.
    */
-  remind(chatId: string, text: string, picked: readonly { nodeId: string; title: string }[], recent: readonly Turn[]): Preview | null;
+  remind(
+    chatId: string,
+    text: string,
+    picked: readonly { nodeId: string; title: string }[],
+    recent: readonly Turn[],
+    excluded: readonly string[],
+  ): Promise<Preview | null>;
   /** The message that went out is stored: its picks and removals are done with. */
   delivered(chatId: string): void;
   /** The message that went out was refused: its picks and removals are the draft's again. */
@@ -76,15 +113,29 @@ export interface ComposerDeps {
   replies?(chatId: string): boolean;
   check?: CheckLinks;
   /**
-   * The entries close to the text in meaning, nearest first, worked out on the device after the
-   * draft has rested. Null when the room's search by meaning is off or a newer text was asked about.
+   * The entries semantically close to the text, nearest first, worked out on the device after the
+   * draft has rested. Null when the room's semantic search is off or a newer text was asked about.
    */
   near?(chatId: string, entries: readonly Entry[], text: string): Promise<readonly Near[] | null>;
   /** Asks about a text `near` holds while it rests now. */
   hurry?(): void;
+  /** Whether the room finds by semantic search alone now, with the entries its view holds. */
+  semantic?(chatId: string, entries: readonly Entry[]): boolean;
+  /**
+   * For each text, the entries close to it, nearest first, without taking the place of the draft
+   * `near` asks about. `cloud` lets a cloud model be sent the texts. Null when it cannot answer.
+   */
+  passages?(
+    chatId: string,
+    entries: readonly Entry[],
+    texts: readonly string[],
+    cloud: boolean,
+  ): Promise<readonly (readonly Near[])[] | null>;
 }
 
 interface Room {
+  /** The stored message being edited, or null. */
+  editing: string | null;
   draft: string;
   cursor: number;
   picks: Pick[];
@@ -100,21 +151,47 @@ interface Room {
   judged: { draft: string; asked: Set<number>; relevant: Set<number> } | null;
   /** The question to the decision model that waits for the draft to rest or for its answer, with the draft it is about. */
   checking: { draft: string; cancel: () => void; hurry: () => void } | null;
-  /** What is close in meaning to the draft's words, once worked out for exactly those words. */
-  near: { words: string; found: readonly Near[] } | null;
-  /** The search by meaning of the draft's words, while it has not answered. */
+  /** What is semantically close to the draft's words, once worked out for exactly those words, or null `found` when they could not be encoded. */
+  near: { words: string; found: readonly Near[] | null } | null;
+  /** The semantic search of the draft's words, while it has not answered. */
   nearing: object | null;
+  /** In a room that finds by semantic search alone, what is close to the reply recall searches. */
+  heard: { reply: string; found: readonly Near[] } | null;
+  /** The semantic search of that reply, while it has not answered. */
+  hearing: { reply: string } | null;
   /** The sends waiting for nothing to be pending. */
   waiters: Set<() => void>;
   state: ComposerState;
 }
 
-const IDLE: ComposerState = { search: null, preview: null };
+const IDLE: ComposerState = { search: null, preview: null, editing: null };
+
+/** The picks of entries by node, at the revision the room holds now, or a stale one when it holds none. */
+const picksOf = (
+  view: RoomView | undefined,
+  picked: readonly { nodeId: string; title: string }[],
+): Pick[] =>
+  picked.map(({ nodeId, title }) => ({
+    nodeId,
+    title,
+    revision: view?.entries.find((entry) => entry.nodeId === nodeId)?.revision ?? -1,
+  }));
+
+const asDrafted = (message: string): string =>
+  message.replace(/\(shortcut:[A-Za-z0-9_-]+:([^)]+)\)/g, '/$1');
 
 /** Which entries automatic recall leaves out: the picks, and whatever says what a pick or a removed entry says. */
-function skipping(view: RoomView, picks: readonly Pick[], excluded: readonly Entry[]): (entry: Entry) => boolean {
-  const picked = view.entries.filter((entry) => picks.some((pick) => pick.revision === entry.revision));
-  return (entry) => picks.some((pick) => pick.nodeId === entry.nodeId) || [...picked, ...excluded].some((other) => sameClaim(other, entry));
+function skipping(
+  view: RoomView,
+  picks: readonly Pick[],
+  excluded: readonly Entry[],
+): (entry: Entry) => boolean {
+  const picked = view.entries.filter((entry) =>
+    picks.some((pick) => pick.revision === entry.revision),
+  );
+  return (entry) =>
+    picks.some((pick) => pick.nodeId === entry.nodeId) ||
+    [...picked, ...excluded].some((other) => sameClaim(other, entry));
 }
 
 export function createComposer(deps: ComposerDeps): Composer {
@@ -124,7 +201,25 @@ export function createComposer(deps: ComposerDeps): Composer {
   function room(chatId: string): Room {
     let held = rooms.get(chatId);
     if (!held) {
-      held = { draft: '', cursor: 0, picks: [], excluded: [], automatic: [], settled: null, leaving: null, cancel: null, judged: null, checking: null, near: null, nearing: null, waiters: new Set(), state: IDLE };
+      held = {
+        editing: null,
+        draft: '',
+        cursor: 0,
+        picks: [],
+        excluded: [],
+        automatic: [],
+        settled: null,
+        leaving: null,
+        cancel: null,
+        judged: null,
+        checking: null,
+        near: null,
+        nearing: null,
+        heard: null,
+        hearing: null,
+        waiters: new Set(),
+        state: IDLE,
+      };
       rooms.set(chatId, held);
     }
     return held;
@@ -138,7 +233,10 @@ export function createComposer(deps: ComposerDeps): Composer {
     const found = mention(held);
     held.state = {
       search: view && found ? { query: found.query, results: view.find(found.query) } : null,
-      preview: view ? preview(view, held.draft, held.picks, held.draft.trim() ? held.automatic : []) : null,
+      preview: view
+        ? preview(view, held.draft, held.picks, held.draft.trim() ? held.automatic : [])
+        : null,
+      editing: held.editing,
     };
     listeners.forEach((listener) => listener());
     wake(held);
@@ -146,22 +244,41 @@ export function createComposer(deps: ComposerDeps): Composer {
 
   /** Lets the sends that wait go once nothing is pending for the draft. */
   function wake(held: Room): void {
-    if (!held.cancel && !held.nearing && !held.checking) held.waiters.forEach((done) => done());
+    if (!held.cancel && !held.nearing && !held.hearing && !held.checking)
+      held.waiters.forEach((done) => done());
+  }
+
+  /** What the draft is recalled against: the chat, and for a message being edited, the chat before that message, or nothing of it when the messages read do not hold it. */
+  function contextOf(chatId: string, held: Room): ChatContext {
+    const context = deps.context(chatId);
+    if (held.editing === null) return context;
+    const at = context.recent ? context.recent.findIndex((turn) => turn.id === held.editing) : -1;
+    return { ...context, recent: at < 0 ? null : (context.recent?.slice(0, at) ?? null) };
   }
 
   /** The reply recall also searches in the room: the newest of the messages, when the room recalls by it. */
-  const replyOf = (chatId: string, recent: readonly Turn[] | null): string => (deps.replies?.(chatId) ? lastReply(recent) : '');
+  const replyOf = (chatId: string, recent: readonly Turn[] | null): string =>
+    deps.replies?.(chatId) ? lastReply(recent) : '';
 
-  const checks = (chatId: string): boolean => deps.check !== undefined && deps.checks?.(chatId) === true;
+  const checks = (chatId: string): boolean =>
+    deps.check !== undefined && deps.checks?.(chatId) === true;
 
   /** What the decision model said of the text's linked reminders, when it was asked about that text. */
-  const judgedOf = (held: Room | undefined, text: string) => (held?.judged?.draft.trim() === text.trim() ? held.judged : null);
+  const judgedOf = (held: Room | undefined, text: string) =>
+    held?.judged?.draft.trim() === text.trim() ? held.judged : null;
 
   /** The reminders that may show: in a room that checks links, a linked one only once the decision model found the text is about it. */
-  function vetted(chatId: string, held: Room | undefined, text: string, found: readonly Recalled[]): Recalled[] {
+  function vetted(
+    chatId: string,
+    held: Room | undefined,
+    text: string,
+    found: readonly Recalled[],
+  ): Recalled[] {
     if (!checks(chatId)) return [...found];
     const judged = judgedOf(held, text);
-    return found.filter((each) => each.why.by !== 'link' || judged?.relevant.has(each.entry.revision) === true);
+    return found.filter(
+      (each) => each.why.by !== 'link' || judged?.relevant.has(each.entry.revision) === true,
+    );
   }
 
   function stopChecking(held: Room): void {
@@ -173,7 +290,9 @@ export function createComposer(deps: ComposerDeps): Composer {
   function check(chatId: string, held: Room, words: string, found: readonly Recalled[]): void {
     if (held.checking?.draft !== words) stopChecking(held);
     const judged = judgedOf(held, words);
-    const waiting = found.filter((each) => each.why.by === 'link' && !judged?.asked.has(each.entry.revision));
+    const waiting = found.filter(
+      (each) => each.why.by === 'link' && !judged?.asked.has(each.entry.revision),
+    );
     if (!checks(chatId) || !deps.check || held.checking || !waiting.length) return;
     const ask = deps.check;
     const controller = new AbortController();
@@ -184,7 +303,11 @@ export function createComposer(deps: ComposerDeps): Composer {
       void ask(chatId, words, waiting, controller.signal).then((relevant) => {
         if (controller.signal.aborted) return;
         held.checking = null;
-        const answered = judgedOf(held, words) || { draft: words, asked: new Set<number>(), relevant: new Set<number>() };
+        const answered = judgedOf(held, words) || {
+          draft: words,
+          asked: new Set<number>(),
+          relevant: new Set<number>(),
+        };
         waiting.forEach((each) => answered.asked.add(each.entry.revision));
         relevant?.forEach((revision) => answered.relevant.add(revision));
         held.judged = answered;
@@ -207,13 +330,54 @@ export function createComposer(deps: ComposerDeps): Composer {
     return found ? withoutMention(held.draft, found) : held.draft;
   }
 
-  /** Works out the automatic reminders of the draft as it is now, with what is known to be close to it in meaning. */
+  /** What is close to the reply, by the device's model only: a cloud model is never sent a reply. Asks once per reply and works the draft out again when it answers. */
+  function hear(chatId: string, held: Room, view: RoomView, reply: string): readonly Near[] {
+    if (!reply.trim() || !deps.passages) return [];
+    if (held.heard?.reply === reply) return held.heard.found;
+    if (held.hearing?.reply === reply) return [];
+    const hearing = { reply };
+    held.hearing = hearing;
+    void deps
+      .passages(chatId, view.entries, [reply], false)
+      .then(
+        (found) => found?.[0] || [],
+        () => [],
+      )
+      .then((found) => {
+        if (held.hearing !== hearing) return;
+        held.hearing = null;
+        held.heard = { reply, found };
+        if (rooms.get(chatId) === held) work(chatId, held);
+        else wake(held);
+      });
+    return [];
+  }
+
+  /**
+   * Works out the automatic reminders of the draft as it is now, with what is known to be semantically
+   * close to it. A room that finds by semantic search alone recalls nothing by words, unless the
+   * draft's words could not be encoded.
+   */
   function work(chatId: string, held: Room): void {
     const view = deps.view(chatId);
     if (view) {
       const words = wordsOf(held);
-      const context = deps.context(chatId);
-      const recalled = recall(view, words, context, skipping(view, held.picks, held.excluded), held.near?.words === words ? held.near.found : [], replyOf(chatId, context.recent));
+      const context = contextOf(chatId, held);
+      const near = held.near?.words === words ? held.near.found : [];
+      const reply = replyOf(chatId, context.recent);
+      const semantic =
+        near !== null && deps.semantic?.(chatId, view.entries) === true
+          ? { reply: hear(chatId, held, view, reply) }
+          : undefined;
+      const recalled = recall(
+        view,
+        words,
+        context,
+        skipping(view, held.picks, held.excluded),
+        near || [],
+        reply,
+        semantic,
+      );
       check(chatId, held, words, recalled);
       held.automatic = vetted(chatId, held, words, recalled);
       held.settled = held.draft;
@@ -225,11 +389,12 @@ export function createComposer(deps: ComposerDeps): Composer {
     publish(chatId, held);
   }
 
-  /** Works out the reminders now by words, and again when the device has compared the draft by meaning. */
+  /** Works out the reminders now by words, and again when the device has compared the draft by semantic search. */
   function settle(chatId: string, held: Room): void {
     held.cancel?.();
     held.cancel = null;
-    if (!held.draft.trim()) held.excluded = [];
+    // What was taken out of a stored message stays out of it, whatever its edit holds meanwhile.
+    if (!held.draft.trim() && held.editing === null) held.excluded = [];
     const view = deps.view(chatId);
     const words = wordsOf(held);
     const nearing = view && deps.near && words.trim() ? {} : null;
@@ -249,7 +414,9 @@ export function createComposer(deps: ComposerDeps): Composer {
     deps.near(chatId, view.entries, words).then(answered, () => {
       if (held.nearing !== nearing) return;
       held.nearing = null;
-      wake(held);
+      if (rooms.get(chatId) !== held || wordsOf(held) !== words) return wake(held);
+      held.near = { words, found: null };
+      work(chatId, held);
     });
   }
 
@@ -279,13 +446,44 @@ export function createComposer(deps: ComposerDeps): Composer {
     pick(chatId, entry) {
       const held = room(chatId);
       const found = mention(held);
-      held.picks = held.picks.filter((pick) => pick.nodeId !== entry.nodeId).concat({ nodeId: entry.nodeId, revision: entry.revision, title: entry.title });
+      held.picks = held.picks
+        .filter((pick) => pick.nodeId !== entry.nodeId)
+        .concat({ nodeId: entry.nodeId, revision: entry.revision, title: entry.title });
       if (found) {
         held.draft = withoutMention(held.draft, found);
         held.cursor = found.start;
       }
       settle(chatId, held);
       return held.draft;
+    },
+
+    editing(chatId, edit) {
+      const held = room(chatId);
+      const messageId = edit?.messageId ?? null;
+      if (held.editing === messageId) return;
+      held.editing = messageId;
+      const view = deps.view(chatId);
+      held.picks = edit ? picksOf(view, edit.picked) : [];
+      held.excluded =
+        edit && view ? view.entries.filter((entry) => edit.excluded.includes(entry.nodeId)) : [];
+      settle(chatId, held);
+    },
+
+    confirm(chatId) {
+      const held = rooms.get(chatId);
+      const view = deps.view(chatId);
+      if (!held || held.editing === null || !view) return null;
+      const settled = held.settled !== null && held.settled.trim() === held.draft.trim();
+      return {
+        messageId: held.editing,
+        preview: preview(
+          view,
+          held.draft,
+          held.picks,
+          settled && held.draft.trim() ? held.automatic : [],
+        ),
+        excluded: held.excluded.map((entry) => entry.nodeId),
+      };
     },
 
     remove(chatId, nodeId) {
@@ -319,8 +517,10 @@ export function createComposer(deps: ComposerDeps): Composer {
       const held = rooms.get(chatId);
       const view = deps.view(chatId);
       if (!held) return null;
-      const settled = held.settled !== null && held.settled.trim() === message.trim();
-      const sending = view ? preview(view, message, held.picks, settled ? held.automatic : []) : null;
+      const settled = held.settled !== null && held.settled.trim() === asDrafted(message).trim();
+      const sending = view
+        ? preview(view, message, held.picks, settled ? held.automatic : [])
+        : null;
       held.leaving = { picks: held.picks, excluded: held.excluded };
       held.picks = [];
       held.excluded = [];
@@ -328,11 +528,45 @@ export function createComposer(deps: ComposerDeps): Composer {
       return sending;
     },
 
-    remind(chatId, text, picked, recent) {
+    async remind(chatId, text, picked, recent, excluded) {
       const view = deps.view(chatId);
       if (!view) return null;
-      const picks = picked.map(({ nodeId, title }): Pick => ({ nodeId, title, revision: view.entries.find((entry) => entry.nodeId === nodeId)?.revision ?? -1 }));
-      return preview(view, text, picks, vetted(chatId, rooms.get(chatId), text, recall(view, text, { ...deps.context(chatId), recent }, skipping(view, picks, []), [], replyOf(chatId, recent))));
+      const picks = picksOf(view, picked);
+      const reply = replyOf(chatId, recent);
+      const drafted = asDrafted(text);
+      // The player's own message may go to a cloud model, as a draft does; the reply only to the device's.
+      const near =
+        deps.passages && deps.semantic?.(chatId, view.entries)
+          ? await deps.passages(chatId, view.entries, [drafted], true)
+          : null;
+      const heard =
+        near && reply.trim() && deps.passages
+          ? await deps.passages(chatId, view.entries, [reply], false)
+          : null;
+      const semantic = near ? { reply: heard?.[0] || [] } : undefined;
+      return preview(
+        view,
+        text,
+        picks,
+        vetted(
+          chatId,
+          rooms.get(chatId),
+          drafted,
+          recall(
+            view,
+            drafted,
+            { ...deps.context(chatId), recent },
+            skipping(
+              view,
+              picks,
+              view.entries.filter((entry) => excluded.includes(entry.nodeId)),
+            ),
+            near?.[0] || [],
+            reply,
+            semantic,
+          ),
+        ),
+      );
     },
 
     delivered(chatId) {
@@ -343,7 +577,11 @@ export function createComposer(deps: ComposerDeps): Composer {
     refused(chatId) {
       const held = rooms.get(chatId);
       if (!held?.leaving) return;
-      held.picks = held.leaving.picks.concat(held.picks.filter((pick) => !held.leaving?.picks.some((left) => left.nodeId === pick.nodeId)));
+      held.picks = held.leaving.picks.concat(
+        held.picks.filter(
+          (pick) => !held.leaving?.picks.some((left) => left.nodeId === pick.nodeId),
+        ),
+      );
       held.excluded = held.leaving.excluded.concat(held.excluded);
       held.leaving = null;
       settle(chatId, held);
@@ -354,6 +592,8 @@ export function createComposer(deps: ComposerDeps): Composer {
         if (chatId !== null && id !== chatId) continue;
         stopChecking(held);
         held.judged = null;
+        held.heard = null;
+        held.hearing = null;
         settle(id, held);
       }
     },

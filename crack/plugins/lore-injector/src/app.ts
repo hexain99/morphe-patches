@@ -13,11 +13,21 @@ import { createInjector, historyCount } from './lore/inject.ts';
 import { createRefiner, type NoticeTone, type Refiner } from './lore/refine.ts';
 import type { Binary } from '../../lib/binary.ts';
 import type { UserFiles } from '../../lib/user-files.ts';
-import { createCrackChat, type CrackChat, type CrackRequest, type ShowMessage } from './platform/crack.ts';
+import {
+  createCrackChat,
+  type CrackChat,
+  type CrackRequest,
+  type ShowMessage,
+} from './platform/crack.ts';
 import type { Ai } from '../../ai/src/api.ts';
 import type { BackgroundHold } from '../../lib/background.ts';
 import { createCostLog, type CostLog } from './providers/cost.ts';
-import { createEmbeddings, createEmbedTexts, type Embeddings, type EmbedTexts } from './providers/embed.ts';
+import {
+  createEmbeddings,
+  createEmbedTexts,
+  type Embeddings,
+  type EmbedTexts,
+} from './providers/embed.ts';
 import { createDecide } from './providers/decide.ts';
 import { createGenerate, type Generate } from './providers/generate.ts';
 import { createStore, type Store } from './store/store.ts';
@@ -120,7 +130,9 @@ export function createApp(platform: Platform): App {
   const ignoreFailedLoad = () => {};
   const state = createChatState(store);
   // Edits through the chat API reach the logs kept for the next send.
-  const history = createChatHistory(createCrackChat(platform.crack), () => historyCount(store.settings.config));
+  const history = createChatHistory(createCrackChat(platform.crack), () =>
+    historyCount(store.settings.config),
+  );
   const chat = history.chat;
   const costs = createCostLog(store.values);
   const generate = createGenerate(ai, costs);
@@ -139,7 +151,11 @@ export function createApp(platform: Platform): App {
   }
 
   // The injector, extraction, and the refiner each say what they wait on; the one that spoke last shows.
-  const statuses: Record<StatusSource, Status | null> = { inject: null, extract: null, refine: null };
+  const statuses: Record<StatusSource, Status | null> = {
+    inject: null,
+    extract: null,
+    refine: null,
+  };
   let shown: Status | null = null;
   const listeners = new Set<(text: string | null) => void>();
   const setStatus = (source: StatusSource) => (text: string | null) => {
@@ -160,8 +176,27 @@ export function createApp(platform: Platform): App {
   };
 
   let stopped = false;
-  const extractor = createExtractor({ store, state, chat, generate, resolve: ai.resolve, embeddings, warn, status: setStatus('extract'), keepRunning: platform.keepRunning, owns });
-  const converter = createConverter({ store, state, generate, resolve: ai.resolve, embeddings, fetch: platform.fetch, keepRunning: platform.keepRunning });
+  const extractor = createExtractor({
+    store,
+    state,
+    chat,
+    generate,
+    resolve: ai.resolve,
+    embeddings,
+    warn,
+    status: setStatus('extract'),
+    keepRunning: platform.keepRunning,
+    owns,
+  });
+  const converter = createConverter({
+    store,
+    state,
+    generate,
+    resolve: ai.resolve,
+    embeddings,
+    fetch: platform.fetch,
+    keepRunning: platform.keepRunning,
+  });
   const injector = createInjector({
     store,
     state,
@@ -263,7 +298,8 @@ export function createApp(platform: Platform): App {
       const config = store.settings.config;
       if (!config.statusBadgeEnabled) return null;
       // What extraction said stays hidden, and the others show as if it had not spoken.
-      if (shown?.source === 'extract' && !config.extractStatusBadgeEnabled) return statuses.inject || statuses.refine;
+      if (shown?.source === 'extract' && !config.extractStatusBadgeEnabled)
+        return statuses.inject || statuses.refine;
       return shown;
     },
     injecting: () => held > 0,

@@ -12,14 +12,20 @@ import { useAi } from '../../ai/src/api.ts';
 import { showToast } from '../../lib/crack.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
 import { errorMessage, isRecord } from '../../lib/util.ts';
-import { createCrackChat, nativeCrackRequest, nativeShowMessage, toMessage } from '../../lore-injector/src/platform/crack.ts';
+import {
+  createCrackChat,
+  nativeCrackRequest,
+  nativeShowMessage,
+  toMessage,
+} from '../../lore-injector/src/platform/crack.ts';
 import { createFiller, featuresOf, PLUGIN, readSettings, type Settings } from './fill.ts';
 import { migrations } from './migrations.texts.ts';
 import { installSettingsUi } from './ui.tsx';
 
 const REPLY_FINISHED = 'characterMessageGenerated';
 
-const chatIdOf = (value: unknown): string | null => (isRecord(value) && typeof value.chatId === 'string' && value.chatId ? value.chatId : null);
+const chatIdOf = (value: unknown): string | null =>
+  isRecord(value) && typeof value.chatId === 'string' && value.chatId ? value.chatId : null;
 
 palace.plugin({
   id: 'footer-fill',
@@ -55,7 +61,11 @@ palace.plugin({
         set(change) {
           settings = readSettings({ ...settings, ...change });
           const text = JSON.stringify(settings);
-          writing = writing.then(() => documents.write('settings', text)).catch((error: unknown) => logger.error(`Cannot save the settings: ${errorMessage(error)}`));
+          writing = writing
+            .then(() => documents.write('settings', text))
+            .catch((error: unknown) =>
+              logger.error(`Cannot save the settings: ${errorMessage(error)}`),
+            );
         },
       }),
     );
@@ -63,30 +73,50 @@ palace.plugin({
     /** The chat each socket entered. */
     const entered = new WeakMap<object, string>();
     let hooked = false;
-    return palace.modules.getModules(palace.modules.withProps('io', 'Manager', 'Socket'), (exports) => {
-      const Socket: unknown = isRecord(exports) || typeof exports === 'function' ? Reflect.get(exports, 'Socket') : undefined;
-      const prototype: unknown = typeof Socket === 'function' ? Socket.prototype : undefined;
-      if (hooked || !isRecord(prototype) || typeof prototype.emit !== 'function' || typeof prototype.emitEvent !== 'function') return;
-      const unhookEmit = palace.patcher.before(prototype, 'emit', function (this: unknown, args) {
-        const chatId = chatIdOf(args[1]);
-        if (args[0] === 'enter' && chatId && isRecord(this)) entered.set(this, chatId);
-      });
-      onCleanup(unhookEmit);
-      const unhookReceived = palace.patcher.before(prototype, 'emitEvent', function (this: unknown, args) {
-        const [event, payload] = Array.isArray(args[0]) ? (args[0] as unknown[]) : [];
-        if (event !== REPLY_FINISHED || !isRecord(payload) || !isRecord(payload.data)) return;
-        if (payload.result != null && payload.result !== 'success') return;
-        try {
-          const reply = toMessage(payload.data);
-          const chatId = chatIdOf(payload.data) || (isRecord(this) ? entered.get(this) : undefined);
-          const kind = isRecord(this) && typeof this.nsp === 'string' && /character/i.test(this.nsp) ? 'character' : 'episode';
-          if (reply && chatId) filler.onReply(chatId, kind, reply);
-        } catch (error) {
-          logger.warn(`Handling a finished reply failed: ${errorMessage(error)}`);
-        }
-      });
-      onCleanup(unhookReceived);
-      hooked = true;
-    });
+    return palace.modules.getModules(
+      palace.modules.withProps('io', 'Manager', 'Socket'),
+      (exports) => {
+        const Socket: unknown =
+          isRecord(exports) || typeof exports === 'function'
+            ? Reflect.get(exports, 'Socket')
+            : undefined;
+        const prototype: unknown = typeof Socket === 'function' ? Socket.prototype : undefined;
+        if (
+          hooked ||
+          !isRecord(prototype) ||
+          typeof prototype.emit !== 'function' ||
+          typeof prototype.emitEvent !== 'function'
+        )
+          return;
+        const unhookEmit = palace.patcher.before(prototype, 'emit', function (this: unknown, args) {
+          const chatId = chatIdOf(args[1]);
+          if (args[0] === 'enter' && chatId && isRecord(this)) entered.set(this, chatId);
+        });
+        onCleanup(unhookEmit);
+        const unhookReceived = palace.patcher.before(
+          prototype,
+          'emitEvent',
+          function (this: unknown, args) {
+            const [event, payload] = Array.isArray(args[0]) ? (args[0] as unknown[]) : [];
+            if (event !== REPLY_FINISHED || !isRecord(payload) || !isRecord(payload.data)) return;
+            if (payload.result != null && payload.result !== 'success') return;
+            try {
+              const reply = toMessage(payload.data);
+              const chatId =
+                chatIdOf(payload.data) || (isRecord(this) ? entered.get(this) : undefined);
+              const kind =
+                isRecord(this) && typeof this.nsp === 'string' && /character/i.test(this.nsp)
+                  ? 'character'
+                  : 'episode';
+              if (reply && chatId) filler.onReply(chatId, kind, reply);
+            } catch (error) {
+              logger.warn(`Handling a finished reply failed: ${errorMessage(error)}`);
+            }
+          },
+        );
+        onCleanup(unhookReceived);
+        hooked = true;
+      },
+    );
   },
 });

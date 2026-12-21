@@ -23,12 +23,18 @@ export function pluginDocuments(db: PalaceDatabase, migrations: readonly Migrati
   return {
     async read(name) {
       await ready;
-      const rows = await orm.select({ text: documents.text }).from(documents).where(eq(documents.name, name));
+      const rows = await orm
+        .select({ text: documents.text })
+        .from(documents)
+        .where(eq(documents.name, name));
       return rows.length ? rows[0].text : null;
     },
     async write(name, text) {
       await ready;
-      await orm.insert(documents).values({ name, text }).onConflictDoUpdate({ target: documents.name, set: { text } });
+      await orm
+        .insert(documents)
+        .values({ name, text })
+        .onConflictDoUpdate({ target: documents.name, set: { text } });
     },
   };
 }

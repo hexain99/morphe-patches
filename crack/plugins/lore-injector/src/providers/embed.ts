@@ -1,6 +1,10 @@
 // Gemini embeddings, the vectors behind similarity search, and their storage per lore entry.
 // Follows the userscript's embedTexts and core-embedding.js. The ai plugin makes the requests.
-import { buildEmbeddingText, type EmbeddingField, EMBEDDING_SCHEMA_VERSION } from '../core/embedding-text.ts';
+import {
+  buildEmbeddingText,
+  type EmbeddingField,
+  EMBEDDING_SCHEMA_VERSION,
+} from '../core/embedding-text.ts';
 import type { Ai } from '../../../ai/src/api.ts';
 import { CORE_DEFAULTS, type Config } from '../defaults.ts';
 import type { Database } from '../store/db.ts';
@@ -64,15 +68,30 @@ export function createEmbedTexts(ai: Pick<Ai, 'embed'>, costs: CostLog): EmbedTe
     try {
       const ctx = opts.costContext || { feature: 'embed', chatKey: 'global' };
       // Only the tokens the provider reported are logged. An answer without them is logged as a call of unknown cost, never with a guess.
-      for (const usage of result.usage) costs.record({ chatKey: ctx.chatKey, feature: ctx.feature, model, inTok: usage.tokens === 'reported' ? usage.inTok : 0, outTok: usage.tokens === 'reported' ? usage.outTok : 0, uncounted: usage.tokens !== 'reported' });
+      for (const usage of result.usage)
+        costs.record({
+          chatKey: ctx.chatKey,
+          feature: ctx.feature,
+          model,
+          inTok: usage.tokens === 'reported' ? usage.inTok : 0,
+          outTok: usage.tokens === 'reported' ? usage.outTok : 0,
+          uncounted: usage.tokens !== 'reported',
+        });
     } catch {
       // The cost log is not worth failing an embedding for.
     }
-    if (!result.ok) throw Object.assign(new Error(`${texts.length === 1 ? '임베딩 API 실패' : '배치 임베딩 API 실패'}: ${result.error.message}`), { status: result.error.status, transient: result.error.retryable });
+    if (!result.ok)
+      throw Object.assign(
+        new Error(
+          `${texts.length === 1 ? '임베딩 API 실패' : '배치 임베딩 API 실패'}: ${result.error.message}`,
+        ),
+        { status: result.error.status, transient: result.error.retryable },
+      );
     return result.value.vectors.map(normalizeVector);
   }
 
-  return (texts, opts = {}) => (opts.skipEmbeddingQueue ? embedNow(texts, opts) : queue(() => embedNow(texts, opts)));
+  return (texts, opts = {}) =>
+    opts.skipEmbeddingQueue ? embedNow(texts, opts) : queue(() => embedNow(texts, opts));
 }
 
 /**
@@ -80,7 +99,12 @@ export function createEmbedTexts(ai: Pick<Ai, 'embed'>, costs: CostLog): EmbedTe
  * among the ai plugin's. The ID is empty when there is none, the one chosen has no key, or the one
  * chosen was removed: no other is taken in its place.
  */
-export function buildEmbeddingOpts(config: Config, resolve: Ai['resolve'], overrides: EmbeddingOpts = {}, costContext: CostContext | null = null): EmbeddingOpts {
+export function buildEmbeddingOpts(
+  config: Config,
+  resolve: Ai['resolve'],
+  overrides: EmbeddingOpts = {},
+  costContext: CostContext | null = null,
+): EmbeddingOpts {
   const chosen = resolve('embed', embeddingChoice(config));
   return {
     credential: chosen.ok ? chosen.connection.id : '',
@@ -99,9 +123,16 @@ function documentTaskType(opts: EmbeddingOpts): string | undefined {
   return (opts.model || '').includes('embedding-001') ? 'RETRIEVAL_DOCUMENT' : opts.taskType;
 }
 
-function isFresh(existing: EmbeddingRow | undefined, entry: LoreEntry, text: string, model: string, taskType: string | undefined): boolean {
+function isFresh(
+  existing: EmbeddingRow | undefined,
+  entry: LoreEntry,
+  text: string,
+  model: string,
+  taskType: string | undefined,
+): boolean {
   if (!existing || !text) return false;
-  const taskTypeMismatch = taskType != null && existing.taskType != null && existing.taskType !== taskType;
+  const taskTypeMismatch =
+    taskType != null && existing.taskType != null && existing.taskType !== taskType;
   return !(
     (existing.sourceHash || existing.hash) !== simpleHash(text) ||
     (existing.model && existing.model !== model) ||
@@ -111,7 +142,15 @@ function isFresh(existing: EmbeddingRow | undefined, entry: LoreEntry, text: str
   );
 }
 
-function embeddingRow(entry: LoreEntry, field: Field, text: string, model: string, taskType: string | undefined, vector: number[], existing?: EmbeddingRow): Omit<EmbeddingRow, 'id'> & { id?: number } {
+function embeddingRow(
+  entry: LoreEntry,
+  field: Field,
+  text: string,
+  model: string,
+  taskType: string | undefined,
+  vector: number[],
+  existing?: EmbeddingRow,
+): Omit<EmbeddingRow, 'id'> & { id?: number } {
   return {
     id: existing?.id,
     entryId: entry.id,
@@ -129,13 +168,20 @@ function embeddingRow(entry: LoreEntry, field: Field, text: string, model: strin
 }
 
 function needsCondition(entry: LoreEntry): boolean {
-  return (entry.type === 'promise' || entry.type === 'prom') && !!buildEmbeddingText(entry, 'condition');
+  return (
+    (entry.type === 'promise' || entry.type === 'prom') && !!buildEmbeddingText(entry, 'condition')
+  );
 }
 
-const storedRow = (db: Database, entryId: number, field: Field) => db.embeddings.filter((row) => row.entryId === entryId && row.field === field)[0];
+const storedRow = (db: Database, entryId: number, field: Field) =>
+  db.embeddings.filter((row) => row.entryId === entryId && row.field === field)[0];
 
 /** Removes vectors whose entry is gone, moved, or changed, or that another model made. Returns how many. */
-export function cleanupStaleEmbeddings(db: Database, packName: string | null, model: string = CORE_DEFAULTS.embeddingModel): number {
+export function cleanupStaleEmbeddings(
+  db: Database,
+  packName: string | null,
+  model: string = CORE_DEFAULTS.embeddingModel,
+): number {
   return db.embeddings.deleteWhere((row) => {
     const entry = db.entries.get(row.entryId);
     if (packName && (entry ? entry.packName : row.packName) !== packName) return false;
@@ -152,10 +198,18 @@ export interface Embeddings {
   /** Makes one entry's vectors current. */
   ensure(entry: LoreEntry, opts: EmbeddingOpts): Promise<void>;
   /** Makes a pack's vectors current, in batches. Resolves to the number of entries embedded. */
-  embedPack(packName: string, opts: EmbeddingOpts, onProgress?: (done: number, total: number) => void): Promise<number>;
+  embedPack(
+    packName: string,
+    opts: EmbeddingOpts,
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<number>;
 }
 
-export function createEmbeddings(db: Database, embedTexts: EmbedTexts, wait: (ms: number) => Promise<void> = sleep): Embeddings {
+export function createEmbeddings(
+  db: Database,
+  embedTexts: EmbedTexts,
+  wait: (ms: number) => Promise<void> = sleep,
+): Embeddings {
   async function ensure(entry: LoreEntry, opts: EmbeddingOpts): Promise<void> {
     const taskType = documentTaskType(opts);
     const model = opts.model || CORE_DEFAULTS.embeddingModel;
@@ -166,7 +220,9 @@ export function createEmbeddings(db: Database, embedTexts: EmbedTexts, wait: (ms
       const existing = storedRow(db, entry.id, field);
       if (isFresh(existing, entry, text, model, taskType)) continue;
       const [vector] = await embedTexts([text], { ...opts, taskType, model });
-      db.embeddings.put(embeddingRow(entry, field, text, model, taskType, vector, storedRow(db, entry.id, field)));
+      db.embeddings.put(
+        embeddingRow(entry, field, text, model, taskType, vector, storedRow(db, entry.id, field)),
+      );
     }
   }
 
@@ -217,7 +273,17 @@ export function createEmbeddings(db: Database, embedTexts: EmbedTexts, wait: (ms
             const texts = batch.map((entry) => buildEmbeddingText(entry, field));
             const vectors = await embedTexts(texts, { ...opts, taskType, model });
             batch.forEach((entry, index) => {
-              db.embeddings.put(embeddingRow(entry, field, texts[index], model, taskType, vectors[index], storedRow(db, entry.id, field)));
+              db.embeddings.put(
+                embeddingRow(
+                  entry,
+                  field,
+                  texts[index],
+                  model,
+                  taskType,
+                  vectors[index],
+                  storedRow(db, entry.id, field),
+                ),
+              );
               markDone(entry, field);
             });
           } catch (batchError) {
@@ -241,7 +307,9 @@ export function createEmbeddings(db: Database, embedTexts: EmbedTexts, wait: (ms
           .slice(0, 3)
           .map((item) => item.entry.name || '이름 없는 로어')
           .join(', ');
-        throw new Error(`검색 준비 실패: ${failed.length}개 항목 (${names}) / ${errorMessage(failed[0].error)}`);
+        throw new Error(
+          `검색 준비 실패: ${failed.length}개 항목 (${names}) / ${errorMessage(failed[0].error)}`,
+        );
       }
       cleanupStaleEmbeddings(db, packName, model);
       return completed.size;

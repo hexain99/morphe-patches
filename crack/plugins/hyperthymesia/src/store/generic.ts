@@ -49,7 +49,11 @@ const START = new Set(
   ].flatMap((line) => line.split(' ')),
 );
 
-const PREDICATE = new Set('확인 시작 필요 가능 중요 궁금 미안 죄송 감사 부탁 대답 질문 설명 기억 걱정 결정 선택 사용 이용'.split(' '));
+const PREDICATE = new Set(
+  '확인 시작 필요 가능 중요 궁금 미안 죄송 감사 부탁 대답 질문 설명 기억 걱정 결정 선택 사용 이용'.split(
+    ' ',
+  ),
+);
 const DOES = new Set('하해했한할합함되돼됐된될됩');
 
 const WHOLE = new Set('다시 다시는 바로 해도 따라 따라서 그리고 하지만'.split(' '));

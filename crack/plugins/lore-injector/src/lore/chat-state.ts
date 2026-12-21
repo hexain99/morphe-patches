@@ -107,7 +107,10 @@ export function createChatState(store: Store): ChatState {
     return Array.from(new Set(config().urlDisabledEntries[chatKey]));
   }
 
-  function setEnabled(chatKey: string, change: (packs: string[], disabled: number[]) => { packs: string[]; disabled: number[] }): void {
+  function setEnabled(
+    chatKey: string,
+    change: (packs: string[], disabled: number[]) => { packs: string[]; disabled: number[] },
+  ): void {
     const result = change(activePacks(chatKey), disabledEntries(chatKey));
     config().urlPacks[chatKey] = writeActivePacks(chatKey, result.packs);
     config().urlDisabledEntries[chatKey] = result.disabled;
@@ -120,7 +123,10 @@ export function createChatState(store: Store): ChatState {
     settings.save();
   }
 
-  async function defaultPackName(chatKey: string, chatTitle: () => Promise<string>): Promise<string> {
+  async function defaultPackName(
+    chatKey: string,
+    chatTitle: () => Promise<string>,
+  ): Promise<string> {
     let baseName = '자동추출';
     try {
       baseName = (await chatTitle()) || baseName;
@@ -129,7 +135,11 @@ export function createChatState(store: Store): ChatState {
     }
     // Another chat with the same title must not share the pack.
     const map = config().urlAutoExtPacks;
-    const taken = new Set(Object.keys(map).filter((key) => key !== chatKey).map((key) => map[key]));
+    const taken = new Set(
+      Object.keys(map)
+        .filter((key) => key !== chatKey)
+        .map((key) => map[key]),
+    );
     let name = baseName;
     for (let n = 2; db.packs.get(name) || taken.has(name); n++) name = `${baseName} ${n}`;
     return name;
@@ -148,7 +158,10 @@ export function createChatState(store: Store): ChatState {
 
     recordMention(chatKey, entryId) {
       const all = mentionMap();
-      values.set(LAST_MENTION, { ...all, [chatKey]: { ...all[chatKey], [entryId]: turn(chatKey) } });
+      values.set(LAST_MENTION, {
+        ...all,
+        [chatKey]: { ...all[chatKey], [entryId]: turn(chatKey) },
+      });
     },
     lastMentions: (chatKey) => mentionMap()[chatKey] || {},
 
@@ -182,17 +195,25 @@ export function createChatState(store: Store): ChatState {
 
     activePacks,
     disabledEntries,
-    isEntryEnabled: (chatKey, entry) => activePacks(chatKey).includes(entry.packName) && !disabledEntries(chatKey).includes(entry.id),
+    isEntryEnabled: (chatKey, entry) =>
+      activePacks(chatKey).includes(entry.packName) && !disabledEntries(chatKey).includes(entry.id),
     setPackEnabled(chatKey, packName, enabled) {
       setEnabled(chatKey, (packs, disabled) => {
         if (!enabled) return { packs: packs.filter((name) => name !== packName), disabled };
-        const ids = new Set(db.entries.filter((entry) => entry.packName === packName).map((entry) => entry.id));
+        const ids = new Set(
+          db.entries.filter((entry) => entry.packName === packName).map((entry) => entry.id),
+        );
         return { packs: packs.concat(packName), disabled: disabled.filter((id) => !ids.has(id)) };
       });
     },
     setEntryEnabled(chatKey, entry, enabled) {
       setEnabled(chatKey, (packs, disabled) =>
-        enabled ? { packs: packs.concat(entry.packName), disabled: disabled.filter((id) => id !== entry.id) } : { packs, disabled: disabled.concat(entry.id) },
+        enabled
+          ? {
+              packs: packs.concat(entry.packName),
+              disabled: disabled.filter((id) => id !== entry.id),
+            }
+          : { packs, disabled: disabled.concat(entry.id) },
       );
     },
 
@@ -217,7 +238,11 @@ export function createChatState(store: Store): ChatState {
 
     async autoExtPack(chatKey, chatTitle) {
       const map = config().urlAutoExtPacks;
-      const known = map[chatKey] || legacyKeys(chatKey, map).map((key) => map[key]).find(Boolean);
+      const known =
+        map[chatKey] ||
+        legacyKeys(chatKey, map)
+          .map((key) => map[key])
+          .find(Boolean);
       if (known) {
         if (map[chatKey] !== known) {
           map[chatKey] = known;

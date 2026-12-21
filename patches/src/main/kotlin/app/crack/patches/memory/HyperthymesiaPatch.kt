@@ -39,7 +39,7 @@ val hyperthymesiaPatch = patch(
     execute {
         embedPalacePlugin("hyperthymesia", encoderPacksUrl.takeUnless { it.isNullOrEmpty() }?.let { mapOf("encoderPacksUrl" to it) } ?: emptyMap())
         embedPalacePlugin(AI_PLUGIN)
-        // The on-device text encoders the plugin searches by meaning with, once the player downloads a model.
+        // The on-device text encoders the plugin runs semantic search with, once the player downloads a model.
         embedEncoderLibrary()
     }
 }

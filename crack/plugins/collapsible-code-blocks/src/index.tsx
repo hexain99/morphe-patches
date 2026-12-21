@@ -60,7 +60,8 @@ const CHOICES: readonly Choice[] = [
   {
     value: 'latest',
     label: '마지막 답변만 펼치기',
-    description: '마지막 AI 답변의 코드 블록만 펼치고, 이전 답변은 접어 둡니다. 새 답변이 오면 이전 답변은 자동으로 접힙니다.',
+    description:
+      '마지막 AI 답변의 코드 블록만 펼치고, 이전 답변은 접어 둡니다. 새 답변이 오면 이전 답변은 자동으로 접힙니다.',
   },
   {
     value: 'expanded',
@@ -96,11 +97,23 @@ interface IconProps {
 type ThemedIcon = Component<{ color: 'lineGray2'; size: number; icon: Component<IconProps> }>;
 
 interface Svg {
-  Svg: Component<{ width: number; height: number; viewBox: string; fill: string; color: string; children?: Node }>;
+  Svg: Component<{
+    width: number;
+    height: number;
+    viewBox: string;
+    fill: string;
+    color: string;
+    children?: Node;
+  }>;
   Path: Component<{ d: string; fill: string; fillRule: 'evenodd'; clipRule: 'evenodd' }>;
 }
 
-type SettingsRow = Component<{ title: string; type: 'arrow'; rightElement?: Node; onPress(): void }>;
+type SettingsRow = Component<{
+  title: string;
+  type: 'arrow';
+  rightElement?: Node;
+  onPress(): void;
+}>;
 
 // Crack's ArrowShortDownStroke and ArrowShortUpStroke, which fill even-odd.
 const ARROW_DOWN = 'm5.645 9.566 1.13-1.132L12 13.66l5.224-5.225 1.132 1.132L12 15.92z';
@@ -144,10 +157,12 @@ function Chevron({ open }: { open: boolean }): Node {
 function withRowAtEnd(node: Node, Row: unknown, added: Node): Element | undefined {
   if (!isElement(node)) return undefined;
   const children = childrenOf(node);
-  if (children.some((child) => isElement(child) && child.type === Row)) return withChildren(node, ...children, added);
+  if (children.some((child) => isElement(child) && child.type === Row))
+    return withChildren(node, ...children, added);
   for (let at = children.length - 1; at >= 0; at--) {
     const changed = withRowAtEnd(children[at], Row, added);
-    if (changed) return withChildren(node, ...children.slice(0, at), changed, ...children.slice(at + 1));
+    if (changed)
+      return withChildren(node, ...children.slice(0, at), changed, ...children.slice(at + 1));
   }
   return undefined;
 }
@@ -184,7 +199,8 @@ palace.plugin({
       .then((text) => {
         if (chosenByUser || text == null) return;
         const parsed: unknown = JSON.parse(text);
-        if (isRecord(parsed) && isDefaultMode(parsed.defaultMode)) setDefaultMode(parsed.defaultMode);
+        if (isRecord(parsed) && isDefaultMode(parsed.defaultMode))
+          setDefaultMode(parsed.defaultMode);
       })
       .catch((error: unknown) => logger.error(`Cannot read the settings: ${errorMessage(error)}`));
 
@@ -193,7 +209,11 @@ palace.plugin({
       if (next === defaultMode) return;
       setDefaultMode(next);
       const text = JSON.stringify({ defaultMode: next });
-      writing = writing.then(() => documents.write('settings', text)).catch((error: unknown) => logger.error(`Cannot save the settings: ${errorMessage(error)}`));
+      writing = writing
+        .then(() => documents.write('settings', text))
+        .catch((error: unknown) =>
+          logger.error(`Cannot save the settings: ${errorMessage(error)}`),
+        );
     }
 
     function SettingsScreen({ navigation }: ScreenProps<undefined>) {
@@ -242,7 +262,12 @@ palace.plugin({
           {choiceOf(mode).label}
         </Typo>
       );
-      return h(props.Row, { title: SETTINGS_TITLE, type: 'arrow', rightElement, onPress: () => settingsScreen.open() });
+      return h(props.Row, {
+        title: SETTINGS_TITLE,
+        type: 'arrow',
+        rightElement,
+        onPress: () => settingsScreen.open(),
+      });
     }
 
     onCleanup(
@@ -252,25 +277,45 @@ palace.plugin({
           const screen = Screen(props);
           const Row = loaded('ChatRoomSettingItemMenu');
           if (!Row || !findDesignSystem()) return screen;
-          return withRowAtEnd(screen, Row, <ModeRow key="plugin:collapsible-code-blocks" Row={Row as SettingsRow} />) ?? screen;
+          return (
+            withRowAtEnd(
+              screen,
+              Row,
+              <ModeRow key="plugin:collapsible-code-blocks" Row={Row as SettingsRow} />,
+            ) ?? screen
+          );
         };
       }),
     );
 
     // Whether the AI reply being drawn is the latest, or undefined outside an AI reply.
-    const latestReply = createContext<boolean | undefined>(undefined) as ProvidingContext<boolean | undefined>;
+    const latestReply = createContext<boolean | undefined>(undefined) as ProvidingContext<
+      boolean | undefined
+    >;
 
     onCleanup(
-      palace.react.wrapComponent('EpisodeChatMessageProvider', (Provider) => (props: MessageGroupProps) => {
-        const isReply = props.messageGroup?.[0]?.role === 'assistant';
-        return <latestReply.Provider value={isReply ? !!props.isMostRecentMessage : undefined}>{h(Provider, props)}</latestReply.Provider>;
-      }),
+      palace.react.wrapComponent(
+        'EpisodeChatMessageProvider',
+        (Provider) => (props: MessageGroupProps) => {
+          const isReply = props.messageGroup?.[0]?.role === 'assistant';
+          return (
+            <latestReply.Provider value={isReply ? !!props.isMostRecentMessage : undefined}>
+              {h(Provider, props)}
+            </latestReply.Provider>
+          );
+        },
+      ),
     );
 
     onCleanup(
-      palace.react.wrapComponent('V2AssistantMessageContent', (Content) => (props: { isFirstGroup?: boolean }) => (
-        <latestReply.Provider value={!!props.isFirstGroup}>{h(Content, props)}</latestReply.Provider>
-      )),
+      palace.react.wrapComponent(
+        'V2AssistantMessageContent',
+        (Content) => (props: { isFirstGroup?: boolean }) => (
+          <latestReply.Provider value={!!props.isFirstGroup}>
+            {h(Content, props)}
+          </latestReply.Provider>
+        ),
+      ),
     );
 
     // Crack's code block -> its collapsible version, and back.
@@ -281,7 +326,10 @@ palace.plugin({
       if (originals.has(CodeBlock)) return CodeBlock;
       const existing = wrappers.get(CodeBlock);
       if (existing) return existing;
-      const inner = CodeBlock != null && typeof CodeBlock === 'object' ? (CodeBlock as { type?: unknown }).type : CodeBlock;
+      const inner =
+        CodeBlock != null && typeof CodeBlock === 'object'
+          ? (CodeBlock as { type?: unknown }).type
+          : CodeBlock;
       // A component Crack does not draw with a plain function stays as it is.
       if (!isFunctionComponent<object>(inner)) return CodeBlock;
       const render = inner;
@@ -299,7 +347,9 @@ palace.plugin({
         const block = render(props);
         if (latest === undefined || !isElement(block)) return block;
         const [header, ...code] = childrenOf(block);
-        const Pressable = isElement(header) ? (header.type as { Pressable?: unknown }).Pressable : undefined;
+        const Pressable = isElement(header)
+          ? (header.type as { Pressable?: unknown }).Pressable
+          : undefined;
         if (!isElement(header) || !Pressable) return block;
         const toggle = () => setState({ mode, wantOpen, open: !open });
         const pressableHeader = h(
@@ -326,12 +376,14 @@ palace.plugin({
     // crackPrimitives keeps the code block it read when its module loaded, which may be Crack's.
     onCleanup(
       palace.modules.getModules(palace.modules.withProps('crackPrimitives'), (exports, id) => {
-        const primitives = (exports as { crackPrimitives?: { CodeBlock?: unknown } }).crackPrimitives;
+        const primitives = (exports as { crackPrimitives?: { CodeBlock?: unknown } })
+          .crackPrimitives;
         if (!primitives?.CodeBlock) return;
         primitives.CodeBlock = collapsible(primitives.CodeBlock);
         logger.log(`Collapsing code blocks of Markdown's primitives in module ${id}`);
         onCleanup(() => {
-          if (originals.has(primitives.CodeBlock)) primitives.CodeBlock = originals.get(primitives.CodeBlock);
+          if (originals.has(primitives.CodeBlock))
+            primitives.CodeBlock = originals.get(primitives.CodeBlock);
         });
       }),
     );

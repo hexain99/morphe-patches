@@ -44,7 +44,11 @@ export interface MergeCandidates {
 }
 
 /** The entries whose vector is at least `threshold` close to that of another entry of the same kind. */
-export function findMergeCandidates(entries: LoreEntry[], vectors: Map<number, number[]>, threshold: number): MergeCandidates {
+export function findMergeCandidates(
+  entries: LoreEntry[],
+  vectors: Map<number, number[]>,
+  threshold: number,
+): MergeCandidates {
   const prepared = entries.filter((entry) => vectors.has(entry.id));
   const ids = new Set<number>();
   const scores = new Map<number, number>();
@@ -54,8 +58,12 @@ export function findMergeCandidates(entries: LoreEntry[], vectors: Map<number, n
   };
   for (let left = 0; left < prepared.length; left++) {
     for (let right = left + 1; right < prepared.length; right++) {
-      if (canonicalMergeType(prepared[left].type) !== canonicalMergeType(prepared[right].type)) continue;
-      const score = cosine(vectors.get(prepared[left].id) || [], vectors.get(prepared[right].id) || []);
+      if (canonicalMergeType(prepared[left].type) !== canonicalMergeType(prepared[right].type))
+        continue;
+      const score = cosine(
+        vectors.get(prepared[left].id) || [],
+        vectors.get(prepared[right].id) || [],
+      );
       if (score < threshold) continue;
       note(prepared[left].id, score);
       note(prepared[right].id, score);
@@ -72,7 +80,8 @@ export function summaryText(entry: EntryDraft): string {
 }
 
 const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-const unique = (...lists: unknown[]): unknown[] => Array.from(new Set(lists.flatMap(listOf).filter(Boolean)));
+const unique = (...lists: unknown[]): unknown[] =>
+  Array.from(new Set(lists.flatMap(listOf).filter(Boolean)));
 
 /** `a` with `b` laid over it: lists joined, objects merged field by field, and other values replaced unless empty. */
 function mergeFields(a: unknown, b: unknown): Fields {
@@ -86,11 +95,17 @@ function mergeFields(a: unknown, b: unknown): Fields {
   return output;
 }
 
-const textOf = (value: unknown): string => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '');
+const textOf = (value: unknown): string =>
+  typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
 
 /** A summary in three lengths, whatever form it has. One that is plain text is its longest. */
 function levels(summary: unknown): { full: string; compact: string; micro: string } {
-  if (isRecord(summary)) return { full: textOf(summary.full), compact: textOf(summary.compact), micro: textOf(summary.micro) };
+  if (isRecord(summary))
+    return {
+      full: textOf(summary.full),
+      compact: textOf(summary.compact),
+      micro: textOf(summary.micro),
+    };
   return { full: textOf(summary), compact: '', micro: '' };
 }
 
@@ -113,7 +128,15 @@ function mergeSummaries(a: unknown, b: unknown): { full: string; compact: string
   };
 }
 
-const JOINED_LISTS = ['entities', 'parties', 'participants', 'recallTriggers', 'linkedLore', 'eventHistory', 'callHistory'];
+const JOINED_LISTS = [
+  'entities',
+  'parties',
+  'participants',
+  'recallTriggers',
+  'linkedLore',
+  'eventHistory',
+  'callHistory',
+];
 const MERGED_OBJECTS = ['detail', 'call', 'callState', 'timeline'];
 const MAX_TRIGGERS = 12;
 
@@ -123,8 +146,12 @@ const MAX_TRIGGERS = 12;
  * entry over that: its summaries replace the joined ones, and its lists only add.
  */
 export function combineMerged(draft: EntryDraft, entries: LoreEntry[]): EntryDraft {
-  const sorted: Fields[] = entries.slice().sort((a, b) => (a.lastUpdated || a.ts || 0) - (b.lastUpdated || b.ts || 0));
-  const base: Fields = cloneJson(sorted.find((entry) => entry.anchor) || (sorted.length ? sorted[0] : {}));
+  const sorted: Fields[] = entries
+    .slice()
+    .sort((a, b) => (a.lastUpdated || a.ts || 0) - (b.lastUpdated || b.ts || 0));
+  const base: Fields = cloneJson(
+    sorted.find((entry) => entry.anchor) || (sorted.length ? sorted[0] : {}),
+  );
   for (const entry of sorted) {
     base.triggers = unique(base.triggers, entry.triggers).slice(0, MAX_TRIGGERS);
     JOINED_LISTS.forEach((key) => (base[key] = unique(base[key], entry[key])));
@@ -135,7 +162,9 @@ export function combineMerged(draft: EntryDraft, entries: LoreEntry[]): EntryDra
   const given: Fields = draft;
   const merged = mergeFields(base, given);
   merged.triggers = unique(base.triggers, given.triggers).slice(0, MAX_TRIGGERS);
-  ['entities', 'eventHistory', 'callHistory'].forEach((key) => (merged[key] = unique(base[key], given[key])));
+  ['entities', 'eventHistory', 'callHistory'].forEach(
+    (key) => (merged[key] = unique(base[key], given[key])),
+  );
   merged.summary = given.summary ? mergeSummaries(null, given.summary) : base.summary;
   const inject = given.inject || given.summary;
   merged.inject = inject ? mergeSummaries(null, inject) : base.inject;

@@ -9,7 +9,12 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 export function errorMessage(error: unknown): string {
   // Drizzle's DrizzleQueryError puts the query's arguments in its message, and those can be secrets
   // the query stores, such as credentials. The query and the error it caused say what failed.
-  if (error instanceof Error && 'params' in error && 'query' in error && typeof error.query === 'string') {
+  if (
+    error instanceof Error &&
+    'params' in error &&
+    'query' in error &&
+    typeof error.query === 'string'
+  ) {
     return `Failed query: ${error.query}: ${errorMessage((error as { cause?: unknown }).cause)}`;
   }
   return error instanceof Error ? error.message : String(error);

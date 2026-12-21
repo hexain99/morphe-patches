@@ -3,10 +3,26 @@
 // models, says the same about a choice that cannot be asked, and follows the user's edits of the
 // connections. A row shows what its plugin gives it and reports each choice: it stores nothing, so a
 // screen that keeps a draft saves as it did.
-import { LinkRow, Note, NumberRow, type Option, type OptionGroup, SelectRow, TextRow } from '../../lib/kit.tsx';
+import {
+  LinkRow,
+  Note,
+  NumberRow,
+  type Option,
+  type OptionGroup,
+  SelectRow,
+  TextRow,
+} from '../../lib/kit.tsx';
 import { type Component, Fragment, h, useEffect, useState } from '../../lib/react.ts';
 import type { Ai } from './api.ts';
-import { type AiChoice, type AiConnection, type AiModelsOf, type AiOperation, connectionGroups, defaultModelOf, noneFor } from './connections.ts';
+import {
+  type AiChoice,
+  type AiConnection,
+  type AiModelsOf,
+  type AiOperation,
+  connectionGroups,
+  defaultModelOf,
+  noneFor,
+} from './connections.ts';
 import type { Provider } from './credentials.ts';
 import type { AiModel } from './models.ts';
 import { SETTINGS_TITLE } from './place.ts';
@@ -73,7 +89,10 @@ export interface AiSelection {
   reasoningBudget?: number;
 }
 
-export interface AiModelPickerProps extends Pick<AiConnectionRowProps, 'operation' | 'inherited' | 'providers' | 'problem' | 'consequence'>, Pick<AiModelRowProps, 'recommended' | 'typed'> {
+export interface AiModelPickerProps
+  extends
+    Pick<AiConnectionRowProps, 'operation' | 'inherited' | 'providers' | 'problem' | 'consequence'>,
+    Pick<AiModelRowProps, 'recommended' | 'typed'> {
   selection: AiSelection;
   /**
    * The selection after the user's change, with the connection it now asks when there is one. After
@@ -111,21 +130,28 @@ const UNLISTED = '_unlisted';
 const TYPED = '_custom';
 const OTHER_MODELS: OptionGroup = ['기타', [['모델명 직접 입력', TYPED]]];
 
-const asked = (choice: AiPickerChoice, inherited: AiInherited | undefined): AiChoice => (choice.kind !== 'inherited' ? choice : (inherited?.choice ?? { kind: 'unselected' }));
+const asked = (choice: AiPickerChoice, inherited: AiInherited | undefined): AiChoice =>
+  choice.kind !== 'inherited' ? choice : (inherited?.choice ?? { kind: 'unselected' });
 
 /** Models under their headings, in the order given, with the recommended ones marked. */
 function groupsOf(models: readonly AiModel[], recommended: readonly string[] = []): OptionGroup[] {
   const groups: OptionGroup[] = [];
   let last: OptionGroup | undefined;
   for (const model of models) {
-    const option: Option = [model.label + (recommended.includes(model.id) ? ' (권장)' : ''), model.id];
+    const option: Option = [
+      model.label + (recommended.includes(model.id) ? ' (권장)' : ''),
+      model.id,
+    ];
     if (last?.[0] === model.group) last[1].push(option);
     else groups.push((last = [model.group, [option]]));
   }
   return groups;
 }
 
-type PickerAi = Pick<Ai, 'ready' | 'connections' | 'resolve' | 'models' | 'describeModel' | 'offeredModel' | 'onChange'>;
+type PickerAi = Pick<
+  Ai,
+  'ready' | 'connections' | 'resolve' | 'models' | 'describeModel' | 'offeredModel' | 'onChange'
+>;
 
 /** The picker of one running plugin. `openSettings` opens the screen where the user edits the connections. */
 export function createPicker(ai: PickerAi, openSettings: () => void): AiPicker {
@@ -165,27 +191,44 @@ export function createPicker(ai: PickerAi, openSettings: () => void): AiPicker {
    */
   function modelsOf(operation: AiOperation, choice: AiChoice): AiModelsOf | null {
     const connection = ai.resolve(operation, choice).connection;
-    if (connection) return connection.supports.includes(operation) ? { connection: connection.id } : null;
+    if (connection)
+      return connection.supports.includes(operation) ? { connection: connection.id } : null;
     return 'provider' in choice && choice.provider ? { provider: choice.provider } : null;
   }
 
   function Repair() {
-    return <LinkRow label={`${SETTINGS_TITLE} 열기`} desc="연결을 추가하거나 고치고 돌아오면 바로 반영됩니다." onPress={openSettings} />;
+    return (
+      <LinkRow
+        label={`${SETTINGS_TITLE} 열기`}
+        desc="연결을 추가하거나 고치고 돌아오면 바로 반영됩니다."
+        onPress={openSettings}
+      />
+    );
   }
 
   function AiConnectionRow(props: AiConnectionRowProps) {
     const { operation, choice, inherited, label } = props;
     if (!useConnections()) return <Note text={`${label}: 연결을 불러오는 중…`} />;
-    const listed = ai.connections(operation).filter((connection) => !props.providers || props.providers.includes(connection.provider));
+    const listed = ai
+      .connections(operation)
+      .filter((connection) => !props.providers || props.providers.includes(connection.provider));
     const choiceAsked = asked(choice, inherited);
     const resolution = ai.resolve(operation, choiceAsked);
     const suffix = props.consequence ? ` ${props.consequence}` : '';
     if (!listed.length && !inherited) {
-      const provider = props.providers?.length === 1 ? props.providers[0] : 'provider' in choiceAsked ? choiceAsked.provider : undefined;
+      const provider =
+        props.providers?.length === 1
+          ? props.providers[0]
+          : 'provider' in choiceAsked
+            ? choiceAsked.provider
+            : undefined;
       const removed = choice.kind === 'explicit' && !resolution.ok ? `${resolution.reason} ` : '';
       return (
         <Fragment>
-          <Note text={`${label}: ${removed}${noneFor(operation, provider)}${suffix}`} tone={removed ? 'error' : undefined} />
+          <Note
+            text={`${label}: ${removed}${noneFor(operation, provider)}${suffix}`}
+            tone={removed ? 'error' : undefined}
+          />
           <Repair />
         </Fragment>
       );
@@ -194,15 +237,27 @@ export function createPicker(ai: PickerAi, openSettings: () => void): AiPicker {
     const head: Option[] = inherited ? [[inherited.label, INHERITED]] : [];
     let value: string;
     if (choice.kind === 'inherited') value = INHERITED;
-    else if (choice.kind === 'explicit' && (resolution.ok || resolution.code !== 'missing-connection')) {
+    else if (
+      choice.kind === 'explicit' &&
+      (resolution.ok || resolution.code !== 'missing-connection')
+    ) {
       // A connection that is there and cannot be asked, such as one without the operation, shows by its name.
       value = choice.id;
-      if (!listed.some((connection) => connection.id === choice.id)) head.push([resolution.connection?.name ?? choice.id, choice.id]);
+      if (!listed.some((connection) => connection.id === choice.id))
+        head.push([resolution.connection?.name ?? choice.id, choice.id]);
     } else if (choice.kind === 'explicit') {
       // Not the connection's ID, so that choosing a connection of another kind again repairs the setting.
       value = UNLISTED;
-      head.push([ai.connections().some((connection) => connection.id === choice.id) ? '다른 종류의 연결' : '삭제된 연결', UNLISTED]);
-    } else if (choice.kind === 'automatic' && listed.some((connection) => connection.id === resolution.connection?.id)) {
+      head.push([
+        ai.connections().some((connection) => connection.id === choice.id)
+          ? '다른 종류의 연결'
+          : '삭제된 연결',
+        UNLISTED,
+      ]);
+    } else if (
+      choice.kind === 'automatic' &&
+      listed.some((connection) => connection.id === resolution.connection?.id)
+    ) {
       value = resolution.connection?.id ?? NONE;
     } else {
       value = NONE;
@@ -210,14 +265,18 @@ export function createPicker(ai: PickerAi, openSettings: () => void): AiPicker {
     }
     // Before the user chooses, the row itself says that nothing is chosen, and the repair is to choose.
     const unchosen = !resolution.ok && resolution.code === 'unselected';
-    const reason = props.problem || (resolution.ok || (unchosen && !props.consequence) ? '' : resolution.reason);
+    const reason =
+      props.problem || (resolution.ok || (unchosen && !props.consequence) ? '' : resolution.reason);
     return (
       <Fragment>
         <SelectRow
           label={label}
           desc={props.desc}
           value={value}
-          groups={[...(head.length ? [['', head] satisfies OptionGroup] : []), ...connectionGroups(listed)]}
+          groups={[
+            ...(head.length ? [['', head] satisfies OptionGroup] : []),
+            ...connectionGroups(listed),
+          ]}
           onChange={(next) => {
             if (next === INHERITED) return props.onChange({ kind: 'inherited' });
             const connection = listed.find((each) => each.id === next);
@@ -243,26 +302,51 @@ export function createPicker(ai: PickerAi, openSettings: () => void): AiPicker {
       setTypingFor(key);
       props.onChange(text.trim(), false);
     };
-    if (!models.length) return <TextRow label={label} desc={props.desc} placeholder={props.placeholder ?? '모델 이름'} value={model} onChange={type} />;
+    if (!models.length)
+      return (
+        <TextRow
+          label={label}
+          desc={props.desc}
+          placeholder={props.placeholder ?? '모델 이름'}
+          value={model}
+          onChange={type}
+        />
+      );
 
-    const listed = model ? models.some((each) => each.id === model) : props.defaultLabel !== undefined;
+    const listed = model
+      ? models.some((each) => each.id === model)
+      : props.defaultLabel !== undefined;
     const typing = !!props.typed && (typingFor === key || !listed);
-    const fallback: OptionGroup[] = props.defaultLabel === undefined ? [] : [['', [[props.defaultLabel, '']]]];
+    const fallback: OptionGroup[] =
+      props.defaultLabel === undefined ? [] : [['', [[props.defaultLabel, '']]]];
     return (
       <Fragment>
         <SelectRow
           label={label}
           desc={props.desc}
           value={typing ? TYPED : model}
-          groups={[...fallback, ...groupsOf(models, props.recommended), ...(props.typed ? [OTHER_MODELS] : [])]}
+          groups={[
+            ...fallback,
+            ...groupsOf(models, props.recommended),
+            ...(props.typed ? [OTHER_MODELS] : []),
+          ]}
           onChange={(next) => {
             setTypingFor(next === TYPED ? key : null);
             if (next === TYPED) props.onChange('', false);
             else props.onChange(next, true);
           }}
         />
-        {typing ? <TextRow label={`${label} (직접 입력)`} placeholder={props.placeholder ?? '모델명 직접 입력'} value={model} onChange={type} /> : null}
-        {!typing && model && ai.describeModel(operation, of, model)?.available === false ? <Note text="고른 연결의 계정이 부를 수 없는 모델. 다른 모델을 고를 것." tone="error" /> : null}
+        {typing ? (
+          <TextRow
+            label={`${label} (직접 입력)`}
+            placeholder={props.placeholder ?? '모델명 직접 입력'}
+            value={model}
+            onChange={type}
+          />
+        ) : null}
+        {!typing && model && ai.describeModel(operation, of, model)?.available === false ? (
+          <Note text="고른 연결의 계정이 부를 수 없는 모델. 다른 모델을 고를 것." tone="error" />
+        ) : null}
       </Fragment>
     );
   }
@@ -280,20 +364,39 @@ export function createPicker(ai: PickerAi, openSettings: () => void): AiPicker {
     const model = selection.reasoning === undefined ? undefined : writerOf(selection, choice);
     if (!model) return selection;
     const reasoning = effectiveReasoning(model, selection.reasoning, selection.reasoningBudget);
-    const reasoningBudget = selection.reasoningBudget === undefined || !model.budget ? selection.reasoningBudget : Math.min(model.budget.max, Math.max(model.budget.min, selection.reasoningBudget));
+    const reasoningBudget =
+      selection.reasoningBudget === undefined || !model.budget
+        ? selection.reasoningBudget
+        : Math.min(model.budget.max, Math.max(model.budget.min, selection.reasoningBudget));
     return { ...selection, reasoning, reasoningBudget };
   }
 
-  function Reasoning(props: { selection: AiSelection; choice: AiChoice; label: string; onChange: (selection: AiSelection) => void }) {
+  function Reasoning(props: {
+    selection: AiSelection;
+    choice: AiChoice;
+    label: string;
+    onChange: (selection: AiSelection) => void;
+  }) {
     const { selection, label } = props;
     const model = writerOf(selection, props.choice);
     if (!model?.reasoning.length) return null;
     const value = effectiveReasoning(model, selection.reasoning, selection.reasoningBudget);
     return (
       <Fragment>
-        <SelectRow label={label} value={value} options={model.reasoning} onChange={(reasoning) => props.onChange({ ...selection, reasoning })} />
+        <SelectRow
+          label={label}
+          value={value}
+          options={model.reasoning}
+          onChange={(reasoning) => props.onChange({ ...selection, reasoning })}
+        />
         {value === 'budget' && model.budget ? (
-          <NumberRow label={`${label} 예산(토큰)`} value={selection.reasoningBudget ?? 2048} min={model.budget.min} max={model.budget.max} onChange={(reasoningBudget) => props.onChange({ ...selection, reasoningBudget })} />
+          <NumberRow
+            label={`${label} 예산(토큰)`}
+            value={selection.reasoningBudget ?? 2048}
+            min={model.budget.min}
+            max={model.budget.max}
+            onChange={(reasoningBudget) => props.onChange({ ...selection, reasoningBudget })}
+          />
         ) : null}
       </Fragment>
     );
@@ -323,9 +426,20 @@ export function createPicker(ai: PickerAi, openSettings: () => void): AiPicker {
             if (connection) {
               model = ai.offeredModel(operation, connection.id, model, from);
               // The connection's default is the setting's empty value, where the setting has one.
-              if (model !== selection.model && labels.defaultModel !== undefined && model === defaultModelOf(operation, connection)) model = '';
+              if (
+                model !== selection.model &&
+                labels.defaultModel !== undefined &&
+                model === defaultModelOf(operation, connection)
+              )
+                model = '';
             }
-            props.onChange(withReasoning({ ...selection, connection: next, model }, connection ? { kind: 'explicit', id: connection.id } : nextAsked), connection);
+            props.onChange(
+              withReasoning(
+                { ...selection, connection: next, model },
+                connection ? { kind: 'explicit', id: connection.id } : nextAsked,
+              ),
+              connection,
+            );
           }}
         />
         <AiModelRow
@@ -338,10 +452,17 @@ export function createPicker(ai: PickerAi, openSettings: () => void): AiPicker {
           recommended={props.recommended}
           typed={props.typed}
           placeholder={labels.modelPlaceholder}
-          onChange={(model) => props.onChange(withReasoning({ ...selection, model }, choice), current)}
+          onChange={(model) =>
+            props.onChange(withReasoning({ ...selection, model }, choice), current)
+          }
         />
         {operation === 'generate' && selection.reasoning !== undefined ? (
-          <Reasoning selection={selection} choice={choice} label={labels.reasoning ?? '추론 강도'} onChange={(next) => props.onChange(withReasoning(next, choice), current)} />
+          <Reasoning
+            selection={selection}
+            choice={choice}
+            label={labels.reasoning ?? '추론 강도'}
+            onChange={(next) => props.onChange(withReasoning(next, choice), current)}
+          />
         ) : null}
       </Fragment>
     );

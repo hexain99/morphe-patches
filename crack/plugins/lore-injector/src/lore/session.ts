@@ -36,7 +36,8 @@ export function sessionRows(store: Store, state: ChatState, chatKey: string): Se
   store.db.entries.all().forEach((entry) => {
     if (!state.isEntryEnabled(chatKey, entry)) return;
     const lastInjected = cooldowns[entry.id];
-    const cooldownLeft = lastInjected === undefined ? 0 : Math.max(0, config.cooldownTurns - (turn - lastInjected));
+    const cooldownLeft =
+      lastInjected === undefined ? 0 : Math.max(0, config.cooldownTurns - (turn - lastInjected));
     const turnsSince = turn - (mentions[entry.id] || 0);
     const score = config.decayEnabled ? calcReinjectionScore(turnsSince, entry.type, config) : 0;
     if (cooldownLeft <= 0 && score <= 0.1 && turnsSince <= 0) return;
@@ -65,5 +66,7 @@ export function resetSession(store: Store, state: ChatState, chatKey: string): v
   const { db } = store;
   const packs = state.activePacks(chatKey);
   state.forgetChat(chatKey);
-  db.entries.filter((entry) => packs.includes(entry.packName)).forEach((entry) => db.entries.update(entry.id, { lastMentionedTurn: 0 }));
+  db.entries
+    .filter((entry) => packs.includes(entry.packName))
+    .forEach((entry) => db.entries.update(entry.id, { lastMentionedTurn: 0 }));
 }

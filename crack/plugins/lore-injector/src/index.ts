@@ -34,7 +34,9 @@ palace.plugin({
       keepRunning,
       userFiles: nativeUserFiles(),
       watchAppState(listener) {
-        const subscription = native().AppState.addEventListener('change', (state) => listener(state === 'active'));
+        const subscription = native().AppState.addEventListener('change', (state) =>
+          listener(state === 'active'),
+        );
         return () => subscription.remove();
       },
     });
@@ -46,7 +48,10 @@ palace.plugin({
     onCleanup(installInputLock(app));
     onCleanup(installSettingsUi(app));
     app.ready.then(
-      () => logger.log(`Loaded ${app.store.db.entries.all().length} lore entries in ${app.store.db.packs.all().length} packs`),
+      () =>
+        logger.log(
+          `Loaded ${app.store.db.entries.all().length} lore entries in ${app.store.db.packs.all().length} packs`,
+        ),
       (error) => logger.error(`Cannot load the stored data: ${errorMessage(error)}`),
     );
   },
