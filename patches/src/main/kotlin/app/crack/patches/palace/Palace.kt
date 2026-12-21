@@ -3,6 +3,7 @@ package app.crack.patches.palace
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.listApkEntries
 import app.morphe.patcher.patch.resourceFile
+import org.tukaani.xz.XZInputStream
 
 private const val RESOURCES = "crack-inject"
 private const val ASSETS = "assets/crack-inject"
@@ -17,6 +18,13 @@ internal fun patchResource(name: String): ByteArray =
 
 private fun writeAsset(path: String, content: ByteArray) =
     resourceFile("$ASSETS/$path", false).apply { parentFile.mkdirs() }.writeBytes(content)
+
+/**
+ * Unpacks the native library [name] for [abi], which the patches file carries as XZ, or gives null
+ * when it has none. The reader checks the library against the checksum the stream ends with.
+ */
+private fun patchLibraryOrNull(abi: String, name: String): ByteArray? =
+    object {}.javaClass.classLoader.getResourceAsStream("$RESOURCES/lib/$abi/$name.xz")?.use { XZInputStream(it).readBytes() }
 
 /**
  * The native libraries the extension loads: `palace.native`'s Nitro module, and AndroidX
@@ -39,7 +47,7 @@ internal fun embedNativeLibraries() {
     if (abis.isEmpty()) throw PatchException("The APK has no native libraries, so there is no ABI to add the extension's for")
     abis.forEach { abi ->
         NATIVE_LIBRARIES.forEach { name ->
-            val library = patchResourceOrNull("$RESOURCES/lib/$abi/$name")
+            val library = patchLibraryOrNull(abi, name)
                 ?: throw PatchException("The patches file has no $name for $abi")
             resourceFile("lib/$abi/$name", false).apply { parentFile.mkdirs() }.writeBytes(library)
         }
@@ -55,7 +63,7 @@ private const val EMBED_LIBRARY = "libpalace_embed.so"
  */
 internal fun embedEncoderLibrary() {
     apkAbis().forEach { abi ->
-        patchResourceOrNull("$RESOURCES/lib/$abi/$EMBED_LIBRARY")?.let {
+        patchLibraryOrNull(abi, EMBED_LIBRARY)?.let {
             resourceFile("lib/$abi/$EMBED_LIBRARY", false).apply { parentFile.mkdirs() }.writeBytes(it)
         }
     }

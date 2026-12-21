@@ -2,7 +2,7 @@
 // exact addition the message was sent or rerolled with, under the room that was open and the stored
 // message's ID, and whether the message was edited back since.
 // Later steps read it to tell a reminder this plugin added from text the player wrote.
-import { and, eq } from 'drizzle-orm/sql';
+import { and, eq, ne } from 'drizzle-orm/sql';
 import { delivery, type DeliveryState } from '../schema.ts';
 import type { Orm } from '../../../lib/database.ts';
 
@@ -47,6 +47,8 @@ export interface DeliveryRecord {
   addition: string;
   state: DeliveryState;
   reminders: readonly Reminder[];
+  /** The node IDs of the entries the player took out while editing the message. */
+  excluded: readonly string[];
 }
 
 export interface DeliveryLog {
@@ -59,7 +61,18 @@ export interface DeliveryLog {
   ): Promise<void>;
   /** The stored message was edited back to what the player typed. */
   cleaned(chatId: string, messageId: string): Promise<void>;
-  /** The newest reply to the stored message is written without reminders. */
+  /**
+   * Crack stored the player's edit of the message, confirmed with these reminders and without the
+   * entries of `excluded`: they replace what the record held. A message without a record gets one
+   * that holds no addition.
+   */
+  edited(
+    chatId: string,
+    messageId: string,
+    reminders: readonly Reminder[],
+    excluded: readonly string[],
+  ): Promise<void>;
+  /** The newest reply to the stored message is written without reminders. What the player took out of it stays. */
   forget(chatId: string, messageId: string): Promise<void>;
   /** What is recorded for the message, or undefined. */
   record(chatId: string, messageId: string): Promise<DeliveryRecord | undefined>;
@@ -70,6 +83,17 @@ export interface DeliveryLog {
   /** What the message went out with, from memory: the same list until it changes, or undefined when nothing is known. */
   reminders(chatId: string, messageId: string): readonly Reminder[] | undefined;
   onChange(listener: () => void): () => void;
+}
+
+function parseExcluded(json: string): string[] {
+  try {
+    const list: unknown = JSON.parse(json);
+    return Array.isArray(list)
+      ? list.filter((item): item is string => typeof item === 'string')
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 function parseReminders(json: string): Reminder[] {
@@ -108,7 +132,26 @@ export function createDeliveryLog(
   async function of(chatId: string): Promise<DeliveryRecord[]> {
     await ready;
     const rows = await orm.select().from(delivery).where(eq(delivery.chatId, chatId));
-    return rows.map((row) => ({ ...row, reminders: parseReminders(row.reminders) }));
+    return rows.map((row) => ({
+      ...row,
+      reminders: parseReminders(row.reminders),
+      excluded: parseExcluded(row.excluded),
+    }));
+  }
+
+  async function record(chatId: string, messageId: string): Promise<DeliveryRecord | undefined> {
+    await ready;
+    const rows = await orm
+      .select()
+      .from(delivery)
+      .where(and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId)));
+    if (!rows.length) return undefined;
+    const [row] = rows;
+    return {
+      ...row,
+      reminders: parseReminders(row.reminders),
+      excluded: parseExcluded(row.excluded),
+    };
   }
 
   return {
@@ -133,20 +176,30 @@ export function createDeliveryLog(
     async forget(chatId, messageId) {
       if (rooms.get(chatId)?.delete(messageId)) listeners.forEach((listener) => listener());
       await ready;
+      const row = and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId));
       await orm
-        .delete(delivery)
-        .where(and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId)));
+        .update(delivery)
+        .set({ addition: '', state: 'cleaned', reminders: '[]' })
+        .where(and(row, ne(delivery.excluded, '[]')));
+      await orm.delete(delivery).where(and(row, eq(delivery.excluded, '[]')));
     },
-    async record(chatId, messageId) {
-      await ready;
-      const rows = await orm
-        .select()
-        .from(delivery)
-        .where(and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId)));
-      if (!rows.length) return undefined;
-      const [row] = rows;
-      return { ...row, reminders: parseReminders(row.reminders) };
+    async edited(chatId, messageId, reminders, excluded) {
+      const held = await record(chatId, messageId);
+      if (!held && !reminders.length && !excluded.length) return;
+      const changed = { reminders: JSON.stringify(reminders), excluded: JSON.stringify(excluded) };
+      if (held)
+        await orm
+          .update(delivery)
+          .set(changed)
+          .where(and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId)));
+      else
+        await orm
+          .insert(delivery)
+          .values({ chatId, messageId, addition: '', state: 'cleaned', ...changed });
+      rooms.get(chatId)?.set(messageId, reminders);
+      listeners.forEach((listener) => listener());
     },
+    record,
     async cleaned(chatId, messageId) {
       await ready;
       await orm

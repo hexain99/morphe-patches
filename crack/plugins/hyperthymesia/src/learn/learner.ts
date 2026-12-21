@@ -19,6 +19,7 @@
 // be learned again. A fork that learned nothing yet starts from the newest checkpoint, of the
 // chats its copied messages are from, that matches those messages and ends at or before the last of
 // them. Either way the room only gets a new head: no row is copied or changed, and no other room moves.
+// A room that does not learn is read once, at its first wake, only to start a fork from that checkpoint.
 import type { Ai } from '../../../ai/src/api.ts';
 import type { BackgroundHold } from '../../../lib/background.ts';
 import type { HistoryReader } from '../platform/history.ts';
@@ -371,12 +372,36 @@ export function createLearner(deps: LearnerDeps): Learner {
     return { head: next, covered: { ...covered, whole: true } };
   }
 
+  /** A room without a head that does not learn: a fork starts from its shared checkpoint all the same. */
+  async function link(
+    chatId: string,
+    held: Room,
+    history: HistoryReader,
+    ours: () => boolean,
+  ): Promise<void> {
+    await deps.ready;
+    if (held.messages || (await deps.graph.room(chatId))) return;
+    const found = await shared(chatId, await read(chatId, held, history));
+    if (!found || !ours()) return;
+    try {
+      await deps.graph.rebase(chatId, null, found.checkpoint);
+    } catch (error) {
+      if (isStaleHead(error)) return;
+      throw error;
+    }
+    deps.log(
+      `Chat ${chatId} starts from what was learned of its first ${found.through} copied messages`,
+    );
+    deps.committed(chatId);
+  }
+
   /** One wake's work. Resolves to whether a batch was committed. */
   async function pass(chatId: string, held: Room, everything: boolean): Promise<boolean> {
     const { ai, history, facts } = deps;
     const ours = deps.claim(chatId);
     const choice = deps.choice(chatId);
     if (!ours() || !choice || !ai || !history) {
+      if (ours() && history) await link(chatId, held, history, ours);
       report(held, { state: 'off' });
       return false;
     }

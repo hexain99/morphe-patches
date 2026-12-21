@@ -43,6 +43,13 @@
       "when": 1797813536802,
       "tag": "0005_romantic_sway",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797817864285,
+      "tag": "0006_silly_steel_serpent",
+      "breakpoints": true
     }
   ]
 }

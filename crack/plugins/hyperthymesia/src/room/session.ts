@@ -24,6 +24,8 @@ export interface Sessions {
   sent(chatId: string): void;
   /** A reply has finished. `summarized` says that Crack rewrote its memory of the chat with it. */
   replied(chatId: string, summarized: boolean): void;
+  /** The player edited or deleted a stored message: the messages read are no longer the chat's, and are read again. */
+  rewritten(chatId: string): void;
   /** A rule or a pin changed: every view is prepared again. */
   changed(): void;
   /** Forgets the chat. */
@@ -160,6 +162,12 @@ export function createSessions(deps: SessionDeps): Sessions {
         session.memory = null;
         readMemory(chatId);
       }
+    },
+    rewritten(chatId) {
+      const session = sessions.get(chatId);
+      if (!session) return;
+      session.recent = null;
+      readRecent(chatId);
     },
     changed() {
       sessions.forEach((_, chatId) => readView(chatId));

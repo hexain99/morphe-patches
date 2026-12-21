@@ -348,6 +348,10 @@ export function createApp(
     rerolls: (chatId) => !rerollsOff.given(chatId),
     composer,
     log: deliveries,
+    answered(chatId) {
+      const recent = sessions.context(chatId).recent || [];
+      return recent.length > 0 && recent[recent.length - 1].role === 'assistant';
+    },
     recent: (chatId) => (reader ? reader.recent(chatId, REROLL_READ) : Promise.resolve([])),
     edit: (chatId, messageId, text) =>
       edit ? edit(chatId, messageId, text) : Promise.resolve({ ok: false, status: 0 }),

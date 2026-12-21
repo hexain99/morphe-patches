@@ -12,6 +12,10 @@
 // the first piece of the new reply. Once Crack takes the reroll, the record holds what the new reply
 // was given, or nothing.
 //
+// An autoPlay writes the reply to the player's last message when that message has none, as after
+// the player deleted its reply. It names no message either, so it is given reminders as a reroll
+// is, only when the chat's last message is the player's.
+//
 // Sending reads only what is in memory and waits on nothing. Cleanup can fail: a reply that never
 // starts, a lost connection, or a refused edit leaves the reminder in the stored message, and the
 // player is told when the edit fails. The edit writes what the player typed when they sent, so it
@@ -40,6 +44,28 @@ export interface Delivery {
   /** Crack took the reroll, or refused it. */
   rerolled(chatId: string, accepted: boolean): void;
   /**
+   * An autoPlay is going out in the chat. Resolves when it may go out: when the chat's last message
+   * is the player's, once that message holds what its reply should be given, as for a reroll. Null
+   * when it may go out at once.
+   */
+  autoPlay(chatId: string): Promise<void> | null;
+  /** Crack took the autoPlay, or refused it. */
+  autoPlayed(chatId: string, accepted: boolean): void;
+  /** Whether a stored message of the chat can be given picks for the next reroll of its reply. */
+  repicks(chatId: string): boolean;
+  /**
+   * The player confirmed an edit of their message to `text`, with this preview and without the
+   * entries of `excluded`. They become what the message holds, and what the next reroll of its reply
+   * is given, once Crack has stored the edit, or now when `unchanged` says Crack stores nothing.
+   */
+  confirmed(
+    chatId: string,
+    messageId: string,
+    edit: { text: string; unchanged: boolean; preview: Preview; excluded: readonly string[] },
+  ): void;
+  /** Crack stored the player's edit of a message. */
+  edited(chatId: string, messageId: string, content: string): void;
+  /**
    * What the chat shows in place of a stored message's text: what the player typed, from the moment
    * Crack stores the message with its addition until the edit that takes the addition out has
    * answered. Undefined for any other text, so a message that still holds its addition after a
@@ -67,6 +93,7 @@ export interface DeliveryDeps {
       text: string,
       picked: readonly { nodeId: string; title: string }[],
       recent: readonly Turn[],
+      excluded: readonly string[],
     ): Promise<Preview | null>;
   };
   log: {
@@ -77,9 +104,17 @@ export interface DeliveryDeps {
       reminders: readonly Reminder[],
     ): Promise<void>;
     cleaned(chatId: string, messageId: string): Promise<void>;
+    edited(
+      chatId: string,
+      messageId: string,
+      reminders: readonly Reminder[],
+      excluded: readonly string[],
+    ): Promise<void>;
     forget(chatId: string, messageId: string): Promise<void>;
     record(chatId: string, messageId: string): Promise<DeliveryRecord | undefined>;
   };
+  /** Whether the chat's messages in memory end with a reply. False when they are not in memory. */
+  answered(chatId: string): boolean;
   /** The chat's newest stored messages, oldest first, read from Crack now. */
   recent(chatId: string): Promise<Turn[]>;
   /** Edits a stored message. Resolves with whether Crack took the edit. */
@@ -120,6 +155,11 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
   const covered = new Map<string, { sent: string; typed: string }>();
   /** Per chat with a reroll out: the message it answers and what the new reply is given, until Crack answers. */
   const rerolls = new Map<string, { messageId: string; addition: string; reminders: Reminder[] }>();
+  /** Per chat, the edit the player confirmed that Crack has not stored yet: the text it saves, and what the message holds once it has. */
+  const confirmed = new Map<
+    string,
+    { messageId: string; text: string; reminders: Reminder[]; excluded: readonly string[] }
+  >();
   const listeners = new Set<() => void>();
   const inChips = (preview: Preview): Reminder[] =>
     preview.chips
@@ -134,6 +174,22 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
           ? { why: why.by === 'link' ? { by: 'link', from: { title: why.from.title } } : why }
           : {}),
       }));
+  const repicks = (chatId: string) =>
+    deps.ours(chatId) && deps.consented(chatId) && deps.rerolls(chatId);
+  function keep(
+    chatId: string,
+    messageId: string,
+    reminders: readonly Reminder[],
+    excluded: readonly string[],
+  ): void {
+    deps.log
+      .edited(chatId, messageId, reminders, excluded)
+      .catch((error: unknown) =>
+        deps.warn(
+          `Cannot record what the edit of message ${messageId} was confirmed with: ${errorMessage(error)}`,
+        ),
+      );
+  }
   function uncover(messageId: string): void {
     covered.delete(messageId);
     listeners.forEach((listener) => listener());
@@ -170,15 +226,16 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
   }
 
   /**
-   * Edits onto the message a reroll answers the block its current text recalls, or takes out a block it holds that recalls nothing now.
-   * The chat can stop allowing the block while it is recalled, so that is asked again before the edit; a block the message already
-   * holds is taken out all the same.
+   * Edits onto the message a reroll answers the block its current text recalls, or takes out a block
+   * it holds that recalls nothing now. The chat can stop allowing the block while it is recalled, so
+   * that is asked again before the edit; a block the message already holds is taken out all the
+   * same. `unanswered` is for an autoPlay, which answers that message only when it is the chat's last.
    */
-  async function attach(chatId: string, held: () => boolean): Promise<void> {
+  async function attach(chatId: string, held: () => boolean, unanswered = false): Promise<void> {
     const allowed = () => held() && deps.consented(chatId) && deps.rerolls(chatId);
     const recent = await deps.recent(chatId);
     const index = recent.map((turn) => turn.role).lastIndexOf('user');
-    if (index < 0) return;
+    if (index < 0 || (unanswered && index !== recent.length - 1)) return;
     const message = recent[index];
     if (!message.id) return;
     const messageId = message.id;
@@ -197,7 +254,7 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     const picked = (record?.reminders || []).flatMap(({ nodeId, title, origin }) =>
       origin === 'manual' && nodeId ? [{ nodeId, title }] : [],
     );
-    const preview = await deps.composer.remind(chatId, typed, picked, upTo);
+    const preview = await deps.composer.remind(chatId, typed, picked, upTo, record?.excluded || []);
     if (!preview) return;
     const attaches = allowed();
     if (!attaches && typed === content) return;
@@ -230,6 +287,27 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     const reminders = addition ? inChips(preview) : [];
     if (addition) pending.set(chatId, { typed, addition, reminders, messageId, replying: false });
     rerolls.set(chatId, { messageId, addition, reminders });
+  }
+
+  /** Crack answered the reroll or autoPlay that `attach` decided for: records what the new reply is given. Returns whether one was decided for. */
+  function given(chatId: string, accepted: boolean): boolean {
+    const decided = rerolls.get(chatId);
+    rerolls.delete(chatId);
+    if (!decided) return false;
+    if (!accepted) {
+      cleanWhenDue(chatId, true);
+      return true;
+    }
+    const { messageId, addition, reminders } = decided;
+    const recorded = addition
+      ? deps.log.sent(chatId, messageId, addition, reminders)
+      : deps.log.forget(chatId, messageId);
+    recorded.catch((error: unknown) =>
+      deps.warn(
+        `Cannot record what the new reply to message ${messageId} was given: ${errorMessage(error)}`,
+      ),
+    );
+    return true;
   }
 
   /** A reroll went out without being given reminders: the record of the message it answers goes, unless the message still holds its addition. */
@@ -318,25 +396,43 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     },
 
     rerolled(chatId, accepted) {
-      const decided = rerolls.get(chatId);
+      if (given(chatId, accepted)) return;
+      if (accepted && deps.ours(chatId))
+        unremind(chatId).catch((error: unknown) =>
+          deps.warn(`Cannot record that a reroll went without reminders: ${errorMessage(error)}`),
+        );
+    },
+
+    autoPlay(chatId) {
       rerolls.delete(chatId);
-      if (!decided) {
-        if (accepted && deps.ours(chatId))
-          unremind(chatId).catch((error: unknown) =>
-            deps.warn(`Cannot record that a reroll went without reminders: ${errorMessage(error)}`),
-          );
-        return;
-      }
-      if (!accepted) return cleanWhenDue(chatId, true);
-      const { messageId, addition, reminders } = decided;
-      const recorded = addition
-        ? deps.log.sent(chatId, messageId, addition, reminders)
-        : deps.log.forget(chatId, messageId);
-      recorded.catch((error: unknown) =>
-        deps.warn(
-          `Cannot record what the reroll of message ${messageId} was given: ${errorMessage(error)}`,
-        ),
+      const held = deps.claim(chatId);
+      if (!held() || !deps.consented(chatId) || !deps.rerolls(chatId) || deps.answered(chatId))
+        return null;
+      return attach(chatId, held, true).catch((error: unknown) =>
+        deps.warn(`Cannot give an autoPlay its reminders: ${errorMessage(error)}`),
       );
+    },
+
+    autoPlayed(chatId, accepted) {
+      given(chatId, accepted);
+    },
+
+    repicks,
+
+    confirmed(chatId, messageId, edit) {
+      confirmed.delete(chatId);
+      if (!repicks(chatId)) return;
+      const reminders = inChips(edit.preview);
+      if (edit.unchanged) keep(chatId, messageId, reminders, edit.excluded);
+      else
+        confirmed.set(chatId, { messageId, text: edit.text, reminders, excluded: edit.excluded });
+    },
+
+    edited(chatId, messageId, content) {
+      const edit = confirmed.get(chatId);
+      if (!edit || edit.messageId !== messageId || edit.text !== content) return;
+      confirmed.delete(chatId);
+      keep(chatId, messageId, edit.reminders, edit.excluded);
     },
 
     shown(messageId, content) {

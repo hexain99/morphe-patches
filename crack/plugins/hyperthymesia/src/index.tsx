@@ -65,6 +65,8 @@ palace.plugin({
         return app.delivery.reroll(chatId);
       },
       onRerolled: (chatId, accepted) => app.delivery.rerolled(chatId, accepted),
+      onAutoPlay: (chatId) => app.delivery.autoPlay(chatId),
+      onAutoPlayed: (chatId, accepted) => app.delivery.autoPlayed(chatId, accepted),
       onChunk: (chatId) => app.delivery.chunk(chatId),
       onReply(chatId, summarized, reply) {
         if (reply) app.continuity?.replied(chatId, reply.id, reply.content);
@@ -77,10 +79,15 @@ palace.plugin({
     onCleanup(unwatch);
     const unwatchEdits = watchEdits({
       onEdited(chatId, messageId, content) {
+        app.delivery.edited(chatId, messageId, content);
+        app.sessions.rewritten(chatId);
         app.continuity?.edited(chatId, messageId);
         void app.learner.edited(chatId, messageId, content);
       },
-      onDeleted: (chatId, messageId) => void app.learner.deleted(chatId, messageId),
+      onDeleted(chatId, messageId) {
+        app.sessions.rewritten(chatId);
+        void app.learner.deleted(chatId, messageId);
+      },
       warn,
     });
     onCleanup(unwatchEdits);

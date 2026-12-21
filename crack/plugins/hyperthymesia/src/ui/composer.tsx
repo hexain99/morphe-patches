@@ -1,6 +1,8 @@
 // What the plugin shows in the composer of an opted-in story chat: the `@` trigger button next to
 // Crack's shortcuts `(/)` button, the results of an `@` search, and the chips of what the player
-// picked and of what the draft recalls by itself. ChatInput gets the draft, cursor, and toolbar
+// picked and of what the draft recalls by itself. While the player edits their newest message, the
+// `@` button sits next to Crack's cancel button and the chips are what the message would be sent
+// with now, which it keeps once the edit is confirmed and its reply's next reroll is given. ChatInput gets the draft, cursor, and toolbar
 // (`ExpandedArea`) as props (Crack 2.2.12, modules 7183 and 8152), so the wrapper reads them there
 // and writes drafts back through Crack's callbacks. Other chats, and a Crack whose design system
 // cannot be found, get the input as Crack draws it.
@@ -77,6 +79,8 @@ const PROBLEMS = {
   over: '고른 기억이 한도를 넘습니다. 하나를 빼 주세요.',
 };
 const HELD = ' — 메시지를 보내지 않았습니다.';
+const EDIT_HELD = ' — 수정을 마치지 않았습니다.';
+const EDIT_NOTE = '기억은 이 메시지의 답변을 생성하거나 다시 생성할 때 붙습니다.';
 /** The props of Crack's send button the hold reads (InputActionButton, Crack 2.2.12, module 8157). */
 interface SendButtonProps {
   streamingStatus?: unknown;
@@ -158,18 +162,55 @@ function useFocusInput(inputRef: unknown): () => void {
 }
 
 /**
- * Whether the player is editing a stored message in the story chat's input, the player's own or a
- * reply (Crack 2.2.12, modules 7100 and 8152). An edit goes out as a PATCH, never with reminders,
- * so the composer recalls and offers nothing for it.
+ * The player's newest message among the chat's messages last read, which is the one a reroll
+ * answers (deliver/delivery.ts), or null while they are not in memory. Crack's list draws it in a
+ * row of its own, above the row of its replies (Crack 2.2.12, module 7114).
  */
-function useEditing(): boolean {
+function newestOwn(app: App, chatId: string): string | null {
+  const recent = app.sessions.context(chatId).recent || [];
+  const at = recent.map((turn) => turn.role).lastIndexOf('user');
+  return at < 0 ? null : (recent[at].id ?? null);
+}
+
+/**
+ * The stored message the player is editing in the story chat's input, the player's own or a reply
+ * (Crack 2.2.12, modules 7100 and 8152), or null. An edit goes out as a PATCH, never with reminders.
+ */
+function useEditing(): { id: unknown; role: unknown; content: unknown } | null {
   const useDataState = crackExport<() => unknown>('useEpisodeChatDataState');
-  if (!useDataState) return false;
+  if (!useDataState) return null;
   try {
     const state = useDataState();
-    return isRecord(state) && Boolean(state.editingMessage);
+    return isRecord(state) && isRecord(state.editingMessage)
+      ? {
+          id: state.editingMessage._id,
+          role: state.editingMessage.role,
+          content: state.editingMessage.content,
+        }
+      : null;
   } catch {
-    return false;
+    return null;
+  }
+}
+
+/**
+ * The input's text, and the text Crack saves when the edit in it is confirmed: the input with its
+ * shortcut chip written out, as Crack composes it (Crack 2.2.12, modules 7348 and 8015). Null when
+ * Crack's state cannot be read.
+ */
+function useEditText(): { input: string; saved: string } | null {
+  const useActionState = crackExport<() => unknown>('useEpisodeChatActionState');
+  if (!useActionState) return null;
+  try {
+    const state = useActionState();
+    if (!isRecord(state) || typeof state.input !== 'string') return null;
+    const compose = crackExport<(input: string, chip: unknown) => unknown>(
+      'composeContentWithShortcutChip',
+    );
+    const composed = compose ? compose(state.input, state.chip ?? null) : state.input;
+    return { input: state.input, saved: typeof composed === 'string' ? composed : state.input };
+  } catch {
+    return null;
   }
 }
 
@@ -204,11 +245,17 @@ function insertAfterShortcut(
   return { node, inserted: false };
 }
 
-function withAtButton(expandedArea: Node, button: Node, resetTrigger: unknown): Node {
-  const shortcutButton = crackExport('ShortcutPanelTriggerActionButton');
-  if (shortcutButton === undefined) return expandedArea;
+/** Puts the button after `anchor`: Crack's shortcuts button, or its cancel button while the player edits. */
+function withAtButton(
+  expandedArea: Node,
+  button: Node,
+  resetTrigger: unknown,
+  anchor: 'ShortcutPanelTriggerActionButton' | 'EditCancelActionButton',
+): Node {
+  const anchorButton = crackExport(anchor);
+  if (anchorButton === undefined) return expandedArea;
   const types: ShortcutTypes = {
-    button: shortcutButton,
+    button: anchorButton,
     reset: resetTrigger,
     tooltip: crackExport('ShortcutTooltip'),
   };
@@ -256,14 +303,84 @@ function installSendHold(app: App): () => void {
   });
 }
 
-/** Wraps Crack's ChatInput and its send button. Returns the undo. */
+/** How often a confirmed edit waits again for the composer to hold the text Crack is about to save. */
+const CONFIRM_TRIES = 3;
+
+/**
+ * Wraps the button that confirms an edit of the player's message. The press waits for the recall
+ * pending for the text, as Send does, and then confirms the text the input holds by then with what
+ * the composer worked out for exactly that text. Crack saves a changed text with a PATCH, which can
+ * fail, and stores nothing for an unchanged one, so the delivery is told which it is and keeps the
+ * chips for the message only once the text is stored. Picks that cannot go out as shown hold the
+ * edit as the send button holds a message.
+ */
+function installEditConfirm(app: App): () => void {
+  return palace.react.wrapComponent<unknown>('EditConfirmButton', (Original) => {
+    if (!isFunctionComponent<{ onPress?: () => void }>(Original)) return Original;
+    const ConfirmButton = Original;
+    return function HyperthymesiaEditConfirmButton(props: { onPress?: () => void }) {
+      const chat = useChatOfSettingsScreen();
+      const chatId = chat?.kind === 'episode' ? chat.chatId : null;
+      const state = useSyncExternalStore(
+        (onChange) => app.composer.onChange(onChange),
+        () => (chatId !== null ? app.composer.state(chatId) : null),
+      );
+      const waiting = useRef(false);
+      const edited = useEditing();
+      const text = useEditText();
+      const { onPress } = props;
+      // What Crack holds now, for a press that waited: the player may have typed meanwhile.
+      const latest = useRef({ onPress, text, stored: edited?.content });
+      latest.current = { onPress, text, stored: edited?.content };
+      const messageId = state?.editing;
+      if (chatId === null || !onPress || !messageId) return <ConfirmButton {...props} />;
+      const confirm = async () => {
+        for (let tries = 0; ; tries++) {
+          await app.recalling(chatId);
+          const now = latest.current;
+          const edit = app.composer.confirm(chatId);
+          if (!now.onPress || !edit || edit.messageId !== messageId) return;
+          const saved = now.text ? now.text.saved : edit.preview.draft;
+          // The composer follows the input an effect later, so it may still hold an older text.
+          if (now.text && edit.preview.draft !== now.text.input) {
+            if (tries < CONFIRM_TRIES) continue;
+            return now.onPress();
+          }
+          if (edit.preview.problem)
+            return showToast(PROBLEMS[edit.preview.problem] + EDIT_HELD, 'error');
+          app.delivery.confirmed(chatId, messageId, {
+            text: saved,
+            unchanged: saved === now.stored,
+            preview: edit.preview,
+            excluded: edit.excluded,
+          });
+          now.onPress();
+          if (edit.preview.chips.some((chip) => chip.status === 'in')) showToast(EDIT_NOTE, 'info');
+          return;
+        }
+      };
+      const press = () => {
+        if (waiting.current) return;
+        waiting.current = true;
+        confirm().then(
+          () => {
+            waiting.current = false;
+          },
+          (error: unknown) => {
+            waiting.current = false;
+            showToast(errorMessage(error), 'error');
+          },
+        );
+      };
+      return <ConfirmButton {...props} onPress={press} />;
+    };
+  });
+}
+
+/** Wraps Crack's ChatInput, its send button, and its edit's confirm button. Returns the undo. */
 export function installComposerUi(app: App): () => void {
-  const unhold = installSendHold(app);
-  const unwrap = wrapChatInput(app);
-  return () => {
-    unhold();
-    unwrap();
-  };
+  const undo = [installSendHold(app), installEditConfirm(app), wrapChatInput(app)];
+  return () => undo.forEach((each) => each());
 }
 
 function wrapChatInput(app: App): () => void {
@@ -298,7 +415,28 @@ function wrapChatInput(app: App): () => void {
       const selection = selectionOf(props.inputSelection, draft);
       const cursor = selection.end;
       const focusInput = useFocusInput(props.inputRef);
-      const editing = useEditing();
+      const edited = useEditing();
+      const prepared = useSyncExternalStore(
+        (onChange) => app.sessions.onChange(() => onChange()),
+        () => ours && chatId !== null && app.sessions.view(chatId) !== undefined,
+      );
+      const newest = useSyncExternalStore(
+        (onChange) => app.sessions.onChange(() => onChange()),
+        () => (ours && chatId !== null ? newestOwn(app, chatId) : null),
+      );
+      // Only the newest message's picks reach a reply, through a reroll, so only its edit offers them.
+      const repicking =
+        ours &&
+        chatId !== null &&
+        edited?.role === 'user' &&
+        typeof edited.id === 'string' &&
+        edited.id === newest &&
+        prepared &&
+        app.delivery.repicks(chatId)
+          ? edited.id
+          : null;
+      // Until the composer has started from what the message's record holds, the edit is Crack's alone.
+      const editing = edited !== null && (repicking === null || state?.editing !== repicking);
       const pendingRef = useRef<{ draft: string; cursor: number; cancel(): void } | null>(null);
 
       useEffect(
@@ -308,6 +446,33 @@ function wrapChatInput(app: App): () => void {
         },
         [],
       );
+
+      useEffect(() => {
+        if (!ours || chatId === null) return;
+        app.sessions.open(chatId);
+        if (repicking === null) {
+          app.composer.editing(chatId, null);
+          return;
+        }
+        let stopped = false;
+        app.deliveries.record(chatId, repicking).then(
+          (record) => {
+            if (stopped) return;
+            const picked = (record?.reminders || []).flatMap(({ nodeId, title, origin }) =>
+              origin === 'manual' && nodeId ? [{ nodeId, title }] : [],
+            );
+            app.composer.editing(chatId, {
+              messageId: repicking,
+              picked,
+              excluded: record?.excluded || [],
+            });
+          },
+          (error: unknown) => showToast(errorMessage(error), 'error'),
+        );
+        return () => {
+          stopped = true;
+        };
+      }, [ours, chatId, repicking]);
 
       useEffect(() => {
         if (!ours || chatId === null || editing) return;
@@ -383,6 +548,7 @@ function wrapChatInput(app: App): () => void {
                 onPress={pressAt}
               />,
               resetTrigger,
+              repicking === null ? 'ShortcutPanelTriggerActionButton' : 'EditCancelActionButton',
             )
           : props.ExpandedArea;
 

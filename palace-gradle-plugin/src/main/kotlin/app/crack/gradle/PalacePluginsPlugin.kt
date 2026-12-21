@@ -19,6 +19,7 @@ import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.Exec
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.Sync
+import org.gradle.jvm.tasks.Jar
 import org.gradle.maven.MavenModule
 import org.gradle.maven.MavenPomArtifact
 import org.gradle.process.ExecOperations
@@ -76,8 +77,9 @@ abstract class PalacePluginsExtension @Inject constructor(objects: ObjectFactory
  * crack-hot-updates/lkg.json, which the Pin last-known-good bundle patch reads. The
  * extensions declared in the `palaceExtensions` configuration add the libraries they pack to the
  * notices build.mjs gives the about plugin, and their native libraries, those they build and those
- * of the libraries they pack, such as AndroidX Bundled SQLite's, to crack-inject/lib/<abi>/, from
- * where the Palace patch adds them to the APK's lib/.
+ * of the libraries they pack, such as AndroidX Bundled SQLite's, to crack-inject/lib/<abi>/ as
+ * <name>.so.xz, which the Palace patch unpacks into the APK's lib/ with the XZ for Java it adds to
+ * the patches project's `implementation`. The patches file leaves out XZ's classes for newer JDKs.
  *
  * In an extension, an Android project, it lists the libraries the extension packs into the app:
  * each Maven module with the license and repository its POM names, SQLite when the extension packs
@@ -154,6 +156,13 @@ class PalacePluginsPlugin @Inject constructor(private val exec: ExecOperations) 
         }
 
         addResources(project, generated, build, unpackLibraries)
+
+        // The Palace patch unpacks the native libraries with it.
+        project.dependencies.add("implementation", XZ_MODULE)
+        // XZ's classes for newer JDKs, which nothing loads: the patches file is not a multi-release JAR.
+        project.tasks.named("jar", Jar::class.java) {
+            exclude("META-INF/versions/**")
+        }
 
         // What the patches project sets of the optional properties is known once its build file has run.
         project.afterEvaluate {
@@ -232,16 +241,22 @@ class PalacePluginsPlugin @Inject constructor(private val exec: ExecOperations) 
         }
 
         // The native libraries the extension builds and those of the libraries it packs, as
-        // <abi>/<name>.so, stripped: what the extension's own packaging keeps.
+        // <abi>/<name>.so.xz: what the extension's own packaging keeps, stripped, then compressed.
         val libraries = project.layout.buildDirectory.dir("palace/lib")
-        val collect = project.tasks.register("collectNativeLibraries", Sync::class.java) {
-            description = "Copies the native libraries the extension's classes load."
-            from(project.tasks.getByName("stripReleaseDebugSymbols").outputs.files.asFileTree) {
-                include("**/*.so")
-                eachFile { path = path.substringAfter("lib/") }
-                includeEmptyDirs = false
+        val collect = project.tasks.register("collectNativeLibraries") {
+            description = "Compresses the native libraries the extension's classes load."
+            val stripped = project.tasks.getByName("stripReleaseDebugSymbols").outputs.files.asFileTree.matching { include("**/*.so") }
+            inputs.files(stripped)
+            outputs.dir(libraries)
+            doLast {
+                val output = libraries.get().asFile
+                project.delete(output)
+                stripped.visit {
+                    if (isDirectory) return@visit
+                    val (abi, name) = relativePath.segments.takeLast(2)
+                    compressLibrary(file, output.resolve("$abi/$name.xz"), abi)
+                }
             }
-            into(libraries)
         }
         project.configurations.create("palaceNativeLibrariesElements") {
             description = "The extension's native libraries, for the patches file."

@@ -31,6 +31,8 @@ export interface ComposerState {
   search: { query: string; results: readonly Entry[] } | null;
   /** Null until the room's view is prepared. */
   preview: Preview | null;
+  /** The stored message the player is picking for while they edit it, or null for a draft. */
+  editing: string | null;
 }
 
 export interface Composer {
@@ -43,6 +45,25 @@ export interface Composer {
   pick(chatId: string, entry: Entry): string;
   /** Removes a chip. What it says stays out of automatic recall for this draft. */
   remove(chatId: string, nodeId: string): void;
+  /**
+   * The player started editing a stored message of theirs, with the entries it was sent with picked
+   * as the room holds them now, or stopped (null). While they edit, the message's text is recalled for
+   * as a draft is, against the chat as it was before the message; the draft's picks and removals are gone either way.
+   */
+  editing(
+    chatId: string,
+    edit: {
+      messageId: string;
+      picked: readonly { nodeId: string; title: string }[];
+      excluded: readonly string[];
+    } | null,
+  ): void;
+  /**
+   * The edit of a stored message is being confirmed. Returns what its text goes with, made as `send`
+   * makes it: the picks, and the automatic reminders when they were worked out for this text, with
+   * the node IDs of what the player took out. Null while no message is edited or the room's view is not in memory.
+   */
+  confirm(chatId: string): { messageId: string; preview: Preview; excluded: string[] } | null;
   /**
    * Works out what is still pending for the draft without waiting for it to rest: its reminders, its
    * semantic search, and the decision model's answer. Resolves once nothing is pending, or after
@@ -58,7 +79,8 @@ export interface Composer {
   /**
    * The preview of a stored message's text with the entries it was sent with picked, as the room
    * holds them now, apart from every draft: what a reroll of the reply to it adds. A picked entry the
-   * room no longer holds is stale. `recent` is the chat up to and including that message. Null while
+   * room no longer holds is stale. `recent` is the chat up to and including that message, and
+   * `excluded` the node IDs of the entries the player took out of it, which are not recalled. Null while
    * the room's view is not in memory. In a room that finds by semantic search alone, the text is
    * searched that way, and by words only when it cannot be.
    */
@@ -67,6 +89,7 @@ export interface Composer {
     text: string,
     picked: readonly { nodeId: string; title: string }[],
     recent: readonly Turn[],
+    excluded: readonly string[],
   ): Promise<Preview | null>;
   /** The message that went out is stored: its picks and removals are done with. */
   delivered(chatId: string): void;
@@ -111,6 +134,8 @@ export interface ComposerDeps {
 }
 
 interface Room {
+  /** The stored message being edited, or null. */
+  editing: string | null;
   draft: string;
   cursor: number;
   picks: Pick[];
@@ -139,7 +164,18 @@ interface Room {
   state: ComposerState;
 }
 
-const IDLE: ComposerState = { search: null, preview: null };
+const IDLE: ComposerState = { search: null, preview: null, editing: null };
+
+/** The picks of entries by node, at the revision the room holds now, or a stale one when it holds none. */
+const picksOf = (
+  view: RoomView | undefined,
+  picked: readonly { nodeId: string; title: string }[],
+): Pick[] =>
+  picked.map(({ nodeId, title }) => ({
+    nodeId,
+    title,
+    revision: view?.entries.find((entry) => entry.nodeId === nodeId)?.revision ?? -1,
+  }));
 
 const asDrafted = (message: string): string =>
   message.replace(/\(shortcut:[A-Za-z0-9_-]+:([^)]+)\)/g, '/$1');
@@ -166,6 +202,7 @@ export function createComposer(deps: ComposerDeps): Composer {
     let held = rooms.get(chatId);
     if (!held) {
       held = {
+        editing: null,
         draft: '',
         cursor: 0,
         picks: [],
@@ -199,6 +236,7 @@ export function createComposer(deps: ComposerDeps): Composer {
       preview: view
         ? preview(view, held.draft, held.picks, held.draft.trim() ? held.automatic : [])
         : null,
+      editing: held.editing,
     };
     listeners.forEach((listener) => listener());
     wake(held);
@@ -208,6 +246,14 @@ export function createComposer(deps: ComposerDeps): Composer {
   function wake(held: Room): void {
     if (!held.cancel && !held.nearing && !held.hearing && !held.checking)
       held.waiters.forEach((done) => done());
+  }
+
+  /** What the draft is recalled against: the chat, and for a message being edited, the chat before that message, or nothing of it when the messages read do not hold it. */
+  function contextOf(chatId: string, held: Room): ChatContext {
+    const context = deps.context(chatId);
+    if (held.editing === null) return context;
+    const at = context.recent ? context.recent.findIndex((turn) => turn.id === held.editing) : -1;
+    return { ...context, recent: at < 0 ? null : (context.recent?.slice(0, at) ?? null) };
   }
 
   /** The reply recall also searches in the room: the newest of the messages, when the room recalls by it. */
@@ -316,7 +362,7 @@ export function createComposer(deps: ComposerDeps): Composer {
     const view = deps.view(chatId);
     if (view) {
       const words = wordsOf(held);
-      const context = deps.context(chatId);
+      const context = contextOf(chatId, held);
       const near = held.near?.words === words ? held.near.found : [];
       const reply = replyOf(chatId, context.recent);
       const semantic =
@@ -347,7 +393,8 @@ export function createComposer(deps: ComposerDeps): Composer {
   function settle(chatId: string, held: Room): void {
     held.cancel?.();
     held.cancel = null;
-    if (!held.draft.trim()) held.excluded = [];
+    // What was taken out of a stored message stays out of it, whatever its edit holds meanwhile.
+    if (!held.draft.trim() && held.editing === null) held.excluded = [];
     const view = deps.view(chatId);
     const words = wordsOf(held);
     const nearing = view && deps.near && words.trim() ? {} : null;
@@ -410,6 +457,35 @@ export function createComposer(deps: ComposerDeps): Composer {
       return held.draft;
     },
 
+    editing(chatId, edit) {
+      const held = room(chatId);
+      const messageId = edit?.messageId ?? null;
+      if (held.editing === messageId) return;
+      held.editing = messageId;
+      const view = deps.view(chatId);
+      held.picks = edit ? picksOf(view, edit.picked) : [];
+      held.excluded =
+        edit && view ? view.entries.filter((entry) => edit.excluded.includes(entry.nodeId)) : [];
+      settle(chatId, held);
+    },
+
+    confirm(chatId) {
+      const held = rooms.get(chatId);
+      const view = deps.view(chatId);
+      if (!held || held.editing === null || !view) return null;
+      const settled = held.settled !== null && held.settled.trim() === held.draft.trim();
+      return {
+        messageId: held.editing,
+        preview: preview(
+          view,
+          held.draft,
+          held.picks,
+          settled && held.draft.trim() ? held.automatic : [],
+        ),
+        excluded: held.excluded.map((entry) => entry.nodeId),
+      };
+    },
+
     remove(chatId, nodeId) {
       const held = room(chatId);
       const entry = deps.view(chatId)?.entries.find((each) => each.nodeId === nodeId);
@@ -452,14 +528,10 @@ export function createComposer(deps: ComposerDeps): Composer {
       return sending;
     },
 
-    async remind(chatId, text, picked, recent) {
+    async remind(chatId, text, picked, recent, excluded) {
       const view = deps.view(chatId);
       if (!view) return null;
-      const picks = picked.map(({ nodeId, title }): Pick => ({
-        nodeId,
-        title,
-        revision: view.entries.find((entry) => entry.nodeId === nodeId)?.revision ?? -1,
-      }));
+      const picks = picksOf(view, picked);
       const reply = replyOf(chatId, recent);
       const drafted = asDrafted(text);
       // The player's own message may go to a cloud model, as a draft does; the reply only to the device's.
@@ -484,7 +556,11 @@ export function createComposer(deps: ComposerDeps): Composer {
             view,
             drafted,
             { ...deps.context(chatId), recent },
-            skipping(view, picks, []),
+            skipping(
+              view,
+              picks,
+              view.entries.filter((entry) => excluded.includes(entry.nodeId)),
+            ),
             near?.[0] || [],
             reply,
             semantic,

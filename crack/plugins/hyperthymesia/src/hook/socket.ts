@@ -5,7 +5,10 @@
 // "characterMessageGenerated" when the reply is written, whose data says with isSummaryCreated
 // that Crack rewrote its memory of the chat (Crack 2.2.12, module 7986). A story chat's reroll is
 // socket.emit("reroll", { chatId, freeChatPassCampaignId, instruction }, ack), answered the same way,
-// and is followed by the new reply's pieces; the watcher may hold it until it should go out.
+// and is followed by the new reply's pieces; the watcher may hold it until it should go out. A pull
+// of the list, or ▶ on an empty input, is socket.emit("autoPlay", { chatId, freeChatPassCampaignId,
+// prevMessageId }, ack), which writes the next reply without a new message of the player's: the
+// reply to their last message when it has none, as after its reply was deleted. It is held the same way.
 import { errorMessage, isRecord } from '../../../lib/util.ts';
 
 export interface SocketWatcher {
@@ -19,6 +22,10 @@ export interface SocketWatcher {
   onReroll(chatId: string): Promise<void> | null;
   /** Crack's server took the reroll, or refused it. */
   onRerolled(chatId: string, accepted: boolean): void;
+  /** An autoPlay is going out in the chat. Returns a promise to hold it until it settles, or null. */
+  onAutoPlay(chatId: string): Promise<void> | null;
+  /** Crack's server took the autoPlay, or refused it. */
+  onAutoPlayed(chatId: string, accepted: boolean): void;
   /** A piece of the reply that has text arrived. */
   onChunk(chatId: string): void;
   /** The story finished a reply. `reply` is the stored message, or null when the event does not hold it. */
@@ -87,20 +94,25 @@ export function watchSocket(watcher: SocketWatcher): () => void {
           const chatId = chatIdOf(payload);
           if (!chatId || !isRecord(payload)) return emit(...args);
           if (event === 'enter' && isRecord(this)) entered.set(this, chatId);
-          if (event === 'reroll') {
+          if (event === 'reroll' || event === 'autoPlay') {
+            const what = event === 'reroll' ? 'a reroll' : 'an autoPlay';
             let holding: Promise<void> | null = null;
             try {
-              holding = watcher.onReroll(chatId);
+              holding = event === 'reroll' ? watcher.onReroll(chatId) : watcher.onAutoPlay(chatId);
             } catch (error) {
-              watcher.warn(`Watching a reroll failed: ${errorMessage(error)}`);
+              watcher.warn(`Watching ${what} failed: ${errorMessage(error)}`);
             }
             const answered = withAnswer(rest, (accepted) =>
-              guarded("a reroll's answer", () => watcher.onRerolled(chatId, accepted)),
+              guarded(`the answer to ${what}`, () =>
+                event === 'reroll'
+                  ? watcher.onRerolled(chatId, accepted)
+                  : watcher.onAutoPlayed(chatId, accepted),
+              ),
             );
             if (!holding) return emit(event, payload, ...answered);
             void holding
               .catch((error: unknown) =>
-                watcher.warn(`Holding a reroll failed: ${errorMessage(error)}`),
+                watcher.warn(`Holding ${what} failed: ${errorMessage(error)}`),
               )
               .then(() => emit(event, payload, ...answered));
             return this;

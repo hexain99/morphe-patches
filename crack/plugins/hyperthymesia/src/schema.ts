@@ -64,6 +64,8 @@ export const delivery = sqliteTable(
     state: text('state').$type<DeliveryState>().notNull(),
     /** The reminders the addition was made of, in its order: a JSON list of their entries' node IDs and titles and how each was recalled. */
     reminders: text('reminders').notNull().default('[]'),
+    /** The node IDs of the entries the player took out while editing the message, which a reroll of its reply leaves out: a JSON list. */
+    excluded: text('excluded').notNull().default('[]'),
   },
   (table) => [
     primaryKey({ columns: [table.chatId, table.messageId] }),
