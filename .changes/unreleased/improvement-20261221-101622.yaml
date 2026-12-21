@@ -1,3 +1,0 @@
-kind: improvement
-body: '**Crack:** Shrink the patches file by 2.1% by packing plugin bytecode into one XZ archive'
-time: 2026-12-21T10:16:22.157301267Z

@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Fix Hyperthymesia rerolls attaching reminders after the permission was withdrawn, reminders for rerolls were turned off, or the chat''s memory plugin was switched'
-time: 2026-12-21T01:43:10.038927303Z

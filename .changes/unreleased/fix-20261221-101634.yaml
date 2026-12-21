@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Keep Hyperthymesia''s settings rows steady when returning from a sub-screen instead of redrawing them empty and shifting the rows below'
-time: 2026-12-21T10:16:34.339216293Z
