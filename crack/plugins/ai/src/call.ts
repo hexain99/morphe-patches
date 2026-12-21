@@ -7,19 +7,67 @@ import { errorMessage } from '../../lib/util.ts';
 import type { Usage } from './generate.ts';
 import type { AiError, AiResult } from './result.ts';
 
-export const cancelled = (): AiError => ({ code: 'cancelled', message: '취소됨', retryable: false });
-export const missingConnection = (): AiError => ({ code: 'missing-connection', message: '연결 없음', retryable: false });
+export const cancelled = (): AiError => ({
+  code: 'cancelled',
+  message: '취소됨',
+  retryable: false,
+});
+export const missingConnection = (): AiError => ({
+  code: 'missing-connection',
+  message: '연결 없음',
+  retryable: false,
+});
 /** An answer that arrived and cannot be read. */
-export const unreadable = (status?: number): AiError => ({ code: 'invalid-response', message: '응답 해석 실패', ...(status ? { status } : {}), retryable: false });
+export const unreadable = (status?: number): AiError => ({
+  code: 'invalid-response',
+  message: '응답 해석 실패',
+  ...(status ? { status } : {}),
+  retryable: false,
+});
 
 /** The error of an HTTP status that is no success. It says nothing of what the provider wrote. */
 export function refused(status: number): AiError {
-  if (status === 401 || status === 403) return { code: 'authentication', message: `연결의 키 또는 로그인이 거부됨 (HTTP ${status})`, status, retryable: false };
-  if (status === 429) return { code: 'rate-limit', message: `요청 한도 초과 (HTTP ${status})`, status, retryable: true };
-  if (status === 400) return { code: 'provider', message: `요청이 거부됨 (HTTP ${status}). 모델과 설정을 확인할 것`, status, retryable: false };
-  if (status === 402) return { code: 'provider', message: `결제 또는 크레딧 필요 (HTTP ${status})`, status, retryable: false };
-  if (status === 404) return { code: 'provider', message: `모델 또는 주소를 찾지 못함 (HTTP ${status})`, status, retryable: false };
-  return { code: 'provider', message: `HTTP ${status}`, status, retryable: status === 408 || status === 409 || status === 425 || status >= 500 };
+  if (status === 401 || status === 403)
+    return {
+      code: 'authentication',
+      message: `연결의 키 또는 로그인이 거부됨 (HTTP ${status})`,
+      status,
+      retryable: false,
+    };
+  if (status === 429)
+    return {
+      code: 'rate-limit',
+      message: `요청 한도 초과 (HTTP ${status})`,
+      status,
+      retryable: true,
+    };
+  if (status === 400)
+    return {
+      code: 'provider',
+      message: `요청이 거부됨 (HTTP ${status}). 모델과 설정을 확인할 것`,
+      status,
+      retryable: false,
+    };
+  if (status === 402)
+    return {
+      code: 'provider',
+      message: `결제 또는 크레딧 필요 (HTTP ${status})`,
+      status,
+      retryable: false,
+    };
+  if (status === 404)
+    return {
+      code: 'provider',
+      message: `모델 또는 주소를 찾지 못함 (HTTP ${status})`,
+      status,
+      retryable: false,
+    };
+  return {
+    code: 'provider',
+    message: `HTTP ${status}`,
+    status,
+    retryable: status === 408 || status === 409 || status === 425 || status >= 500,
+  };
 }
 
 /** What a provider wrote, cut to a line for the plugin's own log. A result never holds it. */
@@ -32,18 +80,34 @@ export interface Answered {
   text: string;
 }
 
-export const isError = (outcome: object): outcome is AiError => 'code' in outcome && 'retryable' in outcome;
+export const isError = (outcome: object): outcome is AiError =>
+  'code' in outcome && 'retryable' in outcome;
 
 /**
  * Posts a request once and resolves to its answer, or to why there is none: the time ran out, the
  * caller aborted, or the request did not arrive. Never rejects.
  */
-export async function post(fetch: typeof globalThis.fetch, request: { url: string; headers: Record<string, string>; body: string }, timeoutMs: number, signal?: AbortSignalLike | null): Promise<Answered | AiError> {
+export async function post(
+  fetch: typeof globalThis.fetch,
+  request: { url: string; headers: Record<string, string>; body: string },
+  timeoutMs: number,
+  signal?: AbortSignalLike | null,
+): Promise<Answered | AiError> {
   try {
-    const response = await fetch(request.url, { method: 'POST', headers: request.headers, body: request.body, signal: timeoutSignal(timeoutMs, signal) });
+    const response = await fetch(request.url, {
+      method: 'POST',
+      headers: request.headers,
+      body: request.body,
+      signal: timeoutSignal(timeoutMs, signal),
+    });
     return { ok: response.ok, status: response.status, text: await response.text() };
   } catch (error) {
-    if (timedOut(error, signal)) return { code: 'timeout', message: `타임아웃 (${Math.round(timeoutMs / 1000)}초)`, retryable: true };
+    if (timedOut(error, signal))
+      return {
+        code: 'timeout',
+        message: `타임아웃 (${Math.round(timeoutMs / 1000)}초)`,
+        retryable: true,
+      };
     if (signal?.aborted) return cancelled();
     return { code: 'network', message: `네트워크 오류: ${errorMessage(error)}`, retryable: true };
   }
@@ -79,7 +143,10 @@ export interface Retrying {
  * reached, and resolves to the call's result. An abort ends it at once, also during a wait, and no
  * request follows it.
  */
-export async function retrying<T>(attempt: () => Promise<{ value: T } | AiError>, { limit, backoffMs, maxBackoffMs, signal, usage }: Retrying): Promise<AiResult<T>> {
+export async function retrying<T>(
+  attempt: () => Promise<{ value: T } | AiError>,
+  { limit, backoffMs, maxBackoffMs, signal, usage }: Retrying,
+): Promise<AiResult<T>> {
   let retries = 0;
   const failed = (error: AiError): AiResult<T> => ({ ok: false, error, usage, retries });
   for (;;) {
@@ -95,4 +162,5 @@ export async function retrying<T>(attempt: () => Promise<{ value: T } | AiError>
 }
 
 /** A reason a provider names with one word, such as a finish reason, for a message: '' for anything longer or of other characters. */
-export const reasonWord = (value: unknown): string => (typeof value === 'string' && /^[\w.:-]{1,40}$/.test(value) ? value : '');
+export const reasonWord = (value: unknown): string =>
+  typeof value === 'string' && /^[\w.:-]{1,40}$/.test(value) ? value : '';

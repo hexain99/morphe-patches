@@ -32,7 +32,11 @@ export interface UsageRow {
 
 export interface UsageSummary {
   /** Counts the answers of one call. */
-  record: (connection: { id: string; name: string }, feature: AiFeatureRef | undefined, usage: readonly Usage[]) => void;
+  record: (
+    connection: { id: string; name: string },
+    feature: AiFeatureRef | undefined,
+    usage: readonly Usage[],
+  ) => void;
   /** The rows in the order their first answers came. */
   rows: () => readonly UsageRow[];
 }
@@ -45,7 +49,22 @@ export function createUsageSummary(): UsageSummary {
       const named = plugin && typeof feature?.feature === 'string' ? feature.feature : '';
       for (const each of usage) {
         const key = JSON.stringify([connection.id, each.model, plugin, named]);
-        const row = rows.get(key) ?? { connection: connection.id, name: connection.name, model: each.model, plugin, feature: named, answers: 0, inTok: 0, outTok: 0, estimatedAnswers: 0, estimatedInTok: 0, estimatedOutTok: 0, unknownAnswers: 0, pricedAnswers: 0, cost: 0 };
+        const row = rows.get(key) ?? {
+          connection: connection.id,
+          name: connection.name,
+          model: each.model,
+          plugin,
+          feature: named,
+          answers: 0,
+          inTok: 0,
+          outTok: 0,
+          estimatedAnswers: 0,
+          estimatedInTok: 0,
+          estimatedOutTok: 0,
+          unknownAnswers: 0,
+          pricedAnswers: 0,
+          cost: 0,
+        };
         rows.set(key, row);
         row.name = connection.name;
         row.answers++;
@@ -73,7 +92,18 @@ export function createUsageSummary(): UsageSummary {
 export function sumUsage(rows: readonly UsageRow[]): UsageRow {
   const sum = { ...rows[0] };
   for (const row of rows.slice(1)) {
-    for (const key of ['answers', 'inTok', 'outTok', 'estimatedAnswers', 'estimatedInTok', 'estimatedOutTok', 'unknownAnswers', 'pricedAnswers', 'cost'] as const) sum[key] += row[key];
+    for (const key of [
+      'answers',
+      'inTok',
+      'outTok',
+      'estimatedAnswers',
+      'estimatedInTok',
+      'estimatedOutTok',
+      'unknownAnswers',
+      'pricedAnswers',
+      'cost',
+    ] as const)
+      sum[key] += row[key];
   }
   return sum;
 }

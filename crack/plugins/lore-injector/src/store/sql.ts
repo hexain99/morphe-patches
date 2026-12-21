@@ -31,7 +31,10 @@ export function writer(orm: Orm): Writer {
     upsert(name, key, value) {
       const table = sqlTable(name);
       // An upsert updates the row in place; INSERT OR REPLACE would move it to the end.
-      return orm.insert(table).values({ key, value: json(value) }).onConflictDoUpdate({ target: table.key, set: { value: json(value) } });
+      return orm
+        .insert(table)
+        .values({ key, value: json(value) })
+        .onConflictDoUpdate({ target: table.key, set: { value: json(value) } });
     },
     insert: (name, key, value) => orm.insert(sqlTable(name)).values({ key, value: json(value) }),
     delete: (name, key) => orm.delete(sqlTable(name)).where(eq(sqlTable(name).key, key)),

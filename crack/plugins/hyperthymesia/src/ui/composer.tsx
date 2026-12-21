@@ -15,7 +15,23 @@ import { BusyPill, indexingLabel, useIndexing, useLearning } from './learning-pi
 import { Details, detailsOf } from './screens.tsx';
 import { crackExport, useChatOfSettingsScreen } from '../../../lib/chat-screen.ts';
 import { crack, findDesignSystem, showToast } from '../../../lib/crack.ts';
-import { childrenOf, type Component, type Context, Fragment, h, isElement, isFunctionComponent, native, type Node, useContext, useEffect, useRef, useState, useSyncExternalStore, withChildren } from '../../../lib/react.ts';
+import {
+  childrenOf,
+  type Component,
+  type Context,
+  Fragment,
+  h,
+  isElement,
+  isFunctionComponent,
+  native,
+  type Node,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  withChildren,
+} from '../../../lib/react.ts';
 import { errorMessage, isRecord } from '../../../lib/util.ts';
 
 interface SelectionEvent {
@@ -69,7 +85,12 @@ interface SendButtonProps {
 }
 /** The statuses in which the button stops a reply instead of sending. */
 const REPLYING = ['streaming', 'loading'];
-const CHIP_NOTES: Record<Chip['status'], string> = { in: '', stale: ' · 바뀜', over: ' · 한도 초과', repeat: ' · 중복' };
+const CHIP_NOTES: Record<Chip['status'], string> = {
+  in: '',
+  stale: ' · 바뀜',
+  over: ' · 한도 초과',
+  repeat: ' · 중복',
+};
 const STATUS_NOTES: Record<Chip['status'], string> = {
   in: '',
   stale: '고른 뒤에 바뀌었거나 이 채팅에서 빠져서 붙지 않습니다.',
@@ -86,11 +107,15 @@ const RESULTS_HEIGHT = 220;
 /** Why a reminder came, for the player to read. `writing` names the text it was recalled from, such as `쓰고 있는 글`. */
 function reasonOf(reminder: Pick<Reminder, 'origin' | 'why'>, writing: string): string {
   const why = reminder.why;
-  if (!why) return reminder.origin === 'manual' ? '@로 직접 고른 기억입니다.' : '자동으로 떠올린 기억입니다.';
+  if (!why)
+    return reminder.origin === 'manual'
+      ? '@로 직접 고른 기억입니다.'
+      : '자동으로 떠올린 기억입니다.';
   switch (why.by) {
     case 'words':
       return `${writing}의 ${why.words.map((word) => `‘${word}’`).join(', ')}에 맞아 자동으로 떠올렸습니다.`;
     case 'reply':
+      if (!why.words.length) return 'AI 답변과 뜻이 가까워 자동으로 떠올렸습니다.';
       return `AI 답변 속 ${why.words.map((word) => `‘${word}’`).join(', ')}에 맞아 자동으로 떠올렸습니다.`;
     case 'link':
       return `떠올린 기억 ‘${why.from.title}’에 이어져 있어 함께 떠올렸습니다.`;
@@ -151,12 +176,17 @@ function useEditing(): boolean {
 function isShortcutSlot(node: Node, types: ShortcutTypes): boolean {
   if (!isElement(node)) return false;
   if (node.type === types.button) return true;
-  if (node.type !== types.reset && (types.tooltip === undefined || node.type !== types.tooltip)) return false;
+  if (node.type !== types.reset && (types.tooltip === undefined || node.type !== types.tooltip))
+    return false;
   const children = childrenOf(node);
   return children.length === 1 && isShortcutSlot(children[0], types);
 }
 
-function insertAfterShortcut(node: Node, button: Node, types: ShortcutTypes): { node: Node; inserted: boolean } {
+function insertAfterShortcut(
+  node: Node,
+  button: Node,
+  types: ShortcutTypes,
+): { node: Node; inserted: boolean } {
   if (!isElement(node)) return { node, inserted: false };
   const children = childrenOf(node);
   const slot = children.findIndex((child) => isShortcutSlot(child, types));
@@ -199,7 +229,13 @@ function installSendHold(app: App): () => void {
       const chatId = chat?.kind === 'episode' ? chat.chatId : null;
       const waiting = useRef(false);
       const { onPress } = props;
-      if (chatId === null || !onPress || props.isAutoPlay || REPLYING.includes(String(props.streamingStatus))) return <SendButton {...props} />;
+      if (
+        chatId === null ||
+        !onPress ||
+        props.isAutoPlay ||
+        REPLYING.includes(String(props.streamingStatus))
+      )
+        return <SendButton {...props} />;
       const send = () => {
         const problem = app.held(chatId);
         if (problem) showToast(PROBLEMS[problem] + HELD, 'error');
@@ -254,7 +290,10 @@ function wrapChatInput(app: App): () => void {
       );
       const learning = useLearning(app, ours ? chatId : null);
       const indexing = useIndexing(app, ours ? chatId : null);
-      const busy = [learning ? '기억 배우는 중' : '', indexing ? indexingLabel(indexing) : ''].filter(Boolean);
+      const busy = [
+        learning ? '기억 배우는 중' : '',
+        indexing ? indexingLabel(indexing) : '',
+      ].filter(Boolean);
       const draft = typeof props.inputValue === 'string' ? props.inputValue : '';
       const selection = selectionOf(props.inputSelection, draft);
       const cursor = selection.end;
@@ -287,10 +326,16 @@ function wrapChatInput(app: App): () => void {
           const id = setTimeout(() => {
             pendingRef.current = null;
           }, SELECTION_HOLD_MS);
-          pendingRef.current = { draft: nextDraft, cursor: nextCursor, cancel: () => clearTimeout(id) };
+          pendingRef.current = {
+            draft: nextDraft,
+            cursor: nextCursor,
+            cancel: () => clearTimeout(id),
+          };
         }
         props.onChangeText?.(nextDraft);
-        props.onSelectionChange?.({ nativeEvent: { selection: { start: nextCursor, end: nextCursor } } });
+        props.onSelectionChange?.({
+          nativeEvent: { selection: { start: nextCursor, end: nextCursor } },
+        });
         if (focus) focusInput();
       };
 
@@ -331,18 +376,38 @@ function wrapChatInput(app: App): () => void {
         !props.isProhibited && props.ExpandedArea !== undefined
           ? withAtButton(
               props.ExpandedArea,
-              <AtButton key="hyperthymesia-at" active={Boolean(state?.search)} disabled={Boolean(props.disabled)} onPress={pressAt} />,
+              <AtButton
+                key="hyperthymesia-at"
+                active={Boolean(state?.search)}
+                disabled={Boolean(props.disabled)}
+                onPress={pressAt}
+              />,
               resetTrigger,
             )
           : props.ExpandedArea;
 
-      const input = <ChatInput {...props} ExpandedArea={expandedArea} onChangeText={onChangeText} onSelectionChange={onSelectionChange} />;
+      const input = (
+        <ChatInput
+          {...props}
+          ExpandedArea={expandedArea}
+          onChangeText={onChangeText}
+          onSelectionChange={onSelectionChange}
+        />
+      );
       return (
         <Fragment>
           <ds.View onLayout={(event) => setBarHeight(event.nativeEvent.layout.height)}>
-            {state ? <ComposerBar app={app} chatId={chatId} state={state} busy={busy} onPick={pick} /> : null}
+            {state ? (
+              <ComposerBar app={app} chatId={chatId} state={state} busy={busy} onPick={pick} />
+            ) : null}
           </ds.View>
-          {insetsContext && insets ? <insetsContext.Provider value={{ ...insets, top: insets.top + barHeight }}>{input}</insetsContext.Provider> : input}
+          {insetsContext && insets ? (
+            <insetsContext.Provider value={{ ...insets, top: insets.top + barHeight }}>
+              {input}
+            </insetsContext.Provider>
+          ) : (
+            input
+          )}
         </Fragment>
       );
     }
@@ -377,7 +442,13 @@ function AtButton(props: { active: boolean; disabled: boolean; onPress: () => vo
   );
 }
 
-function ComposerBar(props: { app: App; chatId: string; state: ComposerState; busy: readonly string[]; onPick: (entry: Entry) => void }) {
+function ComposerBar(props: {
+  app: App;
+  chatId: string;
+  state: ComposerState;
+  busy: readonly string[];
+  onPick: (entry: Entry) => void;
+}) {
   const { app, chatId, state, busy } = props;
   const { View } = crack();
   const { search, preview } = state;
@@ -385,19 +456,35 @@ function ComposerBar(props: { app: App; chatId: string; state: ComposerState; bu
   if (!search && !chips.length && !busy.length) return null;
   return (
     <View ph={12} pt={8} pb={4} gap={6}>
-      {search ? <SearchResults query={search.query} results={search.results} onPick={props.onPick} /> : null}
-      {chips.length || busy.length ? <Chips app={app} chatId={chatId} chips={chips} busy={busy} onRemove={(nodeId) => app.composer.remove(chatId, nodeId)} /> : null}
+      {search ? (
+        <SearchResults query={search.query} results={search.results} onPick={props.onPick} />
+      ) : null}
+      {chips.length || busy.length ? (
+        <Chips
+          app={app}
+          chatId={chatId}
+          chips={chips}
+          busy={busy}
+          onRemove={(nodeId) => app.composer.remove(chatId, nodeId)}
+        />
+      ) : null}
     </View>
   );
 }
 
-function SearchResults(props: { query: string; results: readonly Entry[]; onPick(entry: Entry): void }) {
+function SearchResults(props: {
+  query: string;
+  results: readonly Entry[];
+  onPick(entry: Entry): void;
+}) {
   const { Pressable, Typo, View } = crack();
   const { ScrollView } = native();
   if (!props.results.length) {
     return (
       <Typo size="xs" fontColor="mutedForeground">
-        {props.query ? `@${props.query}에 맞는 기억이 없습니다.` : '이 채팅에 켜 둔 규칙이 없습니다.'}
+        {props.query
+          ? `@${props.query}에 맞는 기억이 없습니다.`
+          : '이 채팅에 켜 둔 규칙이 없습니다.'}
       </Typo>
     );
   }
@@ -405,7 +492,16 @@ function SearchResults(props: { query: string; results: readonly Entry[]; onPick
     <View border rounded={12} bg="card" style={{ overflow: 'hidden' }}>
       <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: RESULTS_HEIGHT }}>
         {props.results.map((entry) => (
-          <Pressable key={entry.revision} accessibilityRole="button" accessibilityLabel={`@ ${entry.title}`} pressedEffect ph={12} pv={8} gap={2} onPress={() => props.onPick(entry)}>
+          <Pressable
+            key={entry.revision}
+            accessibilityRole="button"
+            accessibilityLabel={`@ ${entry.title}`}
+            pressedEffect
+            ph={12}
+            pv={8}
+            gap={2}
+            onPress={() => props.onPick(entry)}
+          >
             <Typo size="sm" weight="medium" leading="none" numberOfLines={1}>
               {entry.title}
             </Typo>
@@ -433,32 +529,63 @@ async function inspectReminder(
   const { Typo, View, showDialog } = crack();
   const { ScrollView } = native();
   const view = app.sessions.view(chatId);
-  const entry = view?.entries.find((each) => (reminder.revision !== undefined ? each.revision === reminder.revision : each.nodeId === reminder.nodeId));
+  const entry = view?.entries.find((each) =>
+    reminder.revision !== undefined
+      ? each.revision === reminder.revision
+      : each.nodeId === reminder.nodeId,
+  );
   const cited = entry && (await app.cited([entry.revision])).get(entry.revision);
   const body = reminder.statement || (entry ? statement(entry) : '');
-  const children =
-    body ? (
-      <ScrollView style={{ maxHeight: DIALOG_CONTENT_HEIGHT }}>
-        <View gap={4}>
-          <Typo size="xs" fontColor="mutedForeground">
-            {options.label}
-          </Typo>
-          {view && entry ? <Details body={body} details={detailsOf(entry, view, cited)} /> : <Typo size="sm">{body}</Typo>}
-        </View>
-      </ScrollView>
-    ) : undefined;
-  const description = [reasonOf(reminder, options.writing), options.note].filter(Boolean).join('\n');
-  return showDialog({ title: reminder.title, size: 'medium', children, description, descriptionAlign: 'left', primaryLabel: '닫기', secondaryLabel: options.secondaryLabel });
+  const children = body ? (
+    <ScrollView style={{ maxHeight: DIALOG_CONTENT_HEIGHT }}>
+      <View gap={4}>
+        <Typo size="xs" fontColor="mutedForeground">
+          {options.label}
+        </Typo>
+        {view && entry ? (
+          <Details body={body} details={detailsOf(entry, view, cited)} />
+        ) : (
+          <Typo size="sm">{body}</Typo>
+        )}
+      </View>
+    </ScrollView>
+  ) : undefined;
+  const description = [reasonOf(reminder, options.writing), options.note]
+    .filter(Boolean)
+    .join('\n');
+  return showDialog({
+    title: reminder.title,
+    size: 'medium',
+    children,
+    description,
+    descriptionAlign: 'left',
+    primaryLabel: '닫기',
+    secondaryLabel: options.secondaryLabel,
+  });
 }
 
-const inspectChip = (app: App, chatId: string, chip: Chip) => inspectReminder(app, chatId, chip, { label: SENTENCE_LABEL, writing: '쓰고 있는 글', note: STATUS_NOTES[chip.status], secondaryLabel: '빼기' });
+const inspectChip = (app: App, chatId: string, chip: Chip) =>
+  inspectReminder(app, chatId, chip, {
+    label: SENTENCE_LABEL,
+    writing: '쓰고 있는 글',
+    note: STATUS_NOTES[chip.status],
+    secondaryLabel: '빼기',
+  });
 
 /** Opens a sent message's pill. */
 export function inspectSent(app: App, chatId: string, reminder: Reminder): void {
-  inspectReminder(app, chatId, reminder, { label: SENT_SENTENCE_LABEL, writing: '보낸 글' }).catch((error: unknown) => showToast(errorMessage(error), 'error'));
+  inspectReminder(app, chatId, reminder, { label: SENT_SENTENCE_LABEL, writing: '보낸 글' }).catch(
+    (error: unknown) => showToast(errorMessage(error), 'error'),
+  );
 }
 
-function Chips(props: { app: App; chatId: string; chips: readonly Chip[]; busy: readonly string[]; onRemove(nodeId: string): void }) {
+function Chips(props: {
+  app: App;
+  chatId: string;
+  chips: readonly Chip[];
+  busy: readonly string[];
+  onRemove(nodeId: string): void;
+}) {
   const { Pressable, Typo, View } = crack();
   const inspect = (chip: Chip) => {
     inspectChip(props.app, props.chatId, chip).then(
@@ -471,13 +598,38 @@ function Chips(props: { app: App; chatId: string; chips: readonly Chip[]; busy: 
   return (
     <View row gap={6} style={{ flexWrap: 'wrap' }}>
       {props.chips.map((chip) => (
-        <View key={chip.nodeId} row items="center" border rounded={12} bg="card" borderColor={chip.status === 'in' ? 'border' : 'destructive'}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`기억 ${chip.title}`} pressedEffect style={{ paddingLeft: 10, paddingVertical: 4 }} onPress={() => inspect(chip)}>
-            <Typo size="xs" leading="none" fontColor={chip.status === 'in' ? 'primary' : 'mutedForeground'} numberOfLines={1}>
+        <View
+          key={chip.nodeId}
+          row
+          items="center"
+          border
+          rounded={12}
+          bg="card"
+          borderColor={chip.status === 'in' ? 'border' : 'destructive'}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`기억 ${chip.title}`}
+            pressedEffect
+            style={{ paddingLeft: 10, paddingVertical: 4 }}
+            onPress={() => inspect(chip)}
+          >
+            <Typo
+              size="xs"
+              leading="none"
+              fontColor={chip.status === 'in' ? 'primary' : 'mutedForeground'}
+              numberOfLines={1}
+            >
               {`${chip.origin === 'auto' ? '자동 · ' : '@ '}${chip.title}${CHIP_NOTES[chip.status]}`}
             </Typo>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={`${chip.title} 빼기`} pressedEffect style={{ paddingHorizontal: 8, paddingVertical: 4 }} onPress={() => props.onRemove(chip.nodeId)}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${chip.title} 빼기`}
+            pressedEffect
+            style={{ paddingHorizontal: 8, paddingVertical: 4 }}
+            onPress={() => props.onRemove(chip.nodeId)}
+          >
             <Typo size="xs" leading="none" fontColor="mutedForeground">
               ✕
             </Typo>

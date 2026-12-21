@@ -13,7 +13,8 @@ export function openStore(db: PalaceDatabase): { orm: Orm; ready: Promise<void> 
     .query('PRAGMA foreign_keys = ON')
     .then(() => db.values('PRAGMA foreign_keys'))
     .then((rows) => {
-      if (rows[0]?.[0] !== 1) throw new Error('SQLite does not check foreign keys on this connection');
+      if (rows[0]?.[0] !== 1)
+        throw new Error('SQLite does not check foreign keys on this connection');
     });
   const { orm, ready } = openDatabase(db, migrations);
   return { orm, ready: Promise.all([enabled, ready]).then(() => {}) };

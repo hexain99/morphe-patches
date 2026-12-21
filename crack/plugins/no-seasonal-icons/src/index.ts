@@ -9,7 +9,9 @@ import { ownExport } from '../../lib/modules.ts';
 
 function iconNames(exports: unknown): string[] | undefined {
   const names = ownExport(exports, 'APP_ICON_NAMES');
-  return Array.isArray(names) && names.every((name) => typeof name === 'string') ? names : undefined;
+  return Array.isArray(names) && names.every((name) => typeof name === 'string')
+    ? names
+    : undefined;
 }
 
 palace.plugin({

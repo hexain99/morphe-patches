@@ -16,7 +16,11 @@
 //
 // Google's Antigravity terms forbid using its sign-in in other software, and Google may suspend the
 // account's Antigravity access for it. The settings screen says so before signing in.
-import { buildAgyAgentRequestMetadata, createAgyRequestSessionContext, orderAgyRequestPayloadInPlace } from '../../node_modules/@cortexkit/antigravity-auth-core/dist/agy-request-metadata.js';
+import {
+  buildAgyAgentRequestMetadata,
+  createAgyRequestSessionContext,
+  orderAgyRequestPayloadInPlace,
+} from '../../node_modules/@cortexkit/antigravity-auth-core/dist/agy-request-metadata.js';
 import { calculateTokenExpiry } from '../../node_modules/@cortexkit/antigravity-auth-core/dist/auth.js';
 import {
   ANTIGRAVITY_CLIENT_ID as CLIENT_ID,
@@ -27,8 +31,14 @@ import {
   ANTIGRAVITY_REDIRECT_URI as REDIRECT_URI,
   ANTIGRAVITY_SCOPES as SCOPES,
 } from '../../node_modules/@cortexkit/antigravity-auth-core/dist/constants.js';
-import { buildAntigravityHarnessUserAgent, buildAntigravityLoadCodeAssistMetadata } from '../../node_modules/@cortexkit/antigravity-auth-core/dist/fingerprint.js';
-import { getAgyNativeModel, getPublicModelDefinitions } from '../../node_modules/@cortexkit/antigravity-auth-core/dist/model-registry.js';
+import {
+  buildAntigravityHarnessUserAgent,
+  buildAntigravityLoadCodeAssistMetadata,
+} from '../../node_modules/@cortexkit/antigravity-auth-core/dist/fingerprint.js';
+import {
+  getAgyNativeModel,
+  getPublicModelDefinitions,
+} from '../../node_modules/@cortexkit/antigravity-auth-core/dist/model-registry.js';
 import { aggregateQuotaSummary } from '../../node_modules/@cortexkit/antigravity-auth-core/dist/quota-manager.js';
 import { applyAgyNativeGenerationConfig } from '../../node_modules/@cortexkit/antigravity-auth-core/dist/transform/agy-generation.js';
 import { resolveModelWithVariant } from '../../node_modules/@cortexkit/antigravity-auth-core/dist/transform/model-resolver.js';
@@ -49,16 +59,27 @@ export const AGY_USER_AGENT = buildAntigravityHarnessUserAgent(undefined, 'darwi
  * The models, as [label, model]: the library's catalog. A model's thinking level is part of its
  * name on the wire, and a call picks it from its reasoning option (wireModel).
  */
-export const ANTIGRAVITY_MODELS: [label: string, model: string][] = Object.values(getPublicModelDefinitions()).map((model) => [model.name.replace(/ \(Antigravity\)$/, ''), model.id]);
+export const ANTIGRAVITY_MODELS: [label: string, model: string][] = Object.values(
+  getPublicModelDefinitions(),
+).map((model) => [model.name.replace(/ \(Antigravity\)$/, ''), model.id]);
 export const ANTIGRAVITY_DEFAULT_MODEL = 'antigravity-gemini-4-neon';
 
-const LEVELS: Partial<Record<string, 'low' | 'medium' | 'high' | 'xhigh'>> = { minimal: 'low', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'xhigh' };
+const LEVELS: Partial<Record<string, 'low' | 'medium' | 'high' | 'xhigh'>> = {
+  minimal: 'low',
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  xhigh: 'xhigh',
+  max: 'xhigh',
+};
 
 /**
  * The library's thinking level that a reasoning option names, or undefined for one that names none,
  * such as "off" or "default". Settings screens show this, so they show what a call does.
  */
-export function thinkingLevel(reasoning: string | undefined): 'low' | 'medium' | 'high' | 'xhigh' | undefined {
+export function thinkingLevel(
+  reasoning: string | undefined,
+): 'low' | 'medium' | 'high' | 'xhigh' | undefined {
   return LEVELS[(reasoning || '').trim().toLowerCase()];
 }
 
@@ -69,7 +90,11 @@ export function thinkingLevel(reasoning: string | undefined): 'low' | 'medium' |
  */
 export function wireModel(model: string, reasoning: string | undefined): string {
   const level = thinkingLevel(reasoning);
-  for (const thinkingLevel of level === 'xhigh' ? (['xhigh', 'high'] as const) : level ? [level] : []) {
+  for (const thinkingLevel of level === 'xhigh'
+    ? (['xhigh', 'high'] as const)
+    : level
+      ? [level]
+      : []) {
     const route = resolveModelWithVariant(model, { thinkingLevel }).actualModel;
     if (getAgyNativeModel(route)) return route;
   }
@@ -92,11 +117,15 @@ function routesOf(model: string): string[] {
  */
 export function offeredModels(answer: unknown): string[] {
   const routes = isRecord(answer) && isRecord(answer.models) ? answer.models : {};
-  return ANTIGRAVITY_MODELS.map(([, id]) => id).filter((id) => routesOf(id).some((route) => Object.prototype.hasOwnProperty.call(routes, route)));
+  return ANTIGRAVITY_MODELS.map(([, id]) => id).filter((id) =>
+    routesOf(id).some((route) => Object.prototype.hasOwnProperty.call(routes, route)),
+  );
 }
 
 /** The catalog as [label, model], without the models a sign-in's account cannot call when it knows which. */
-export function antigravityModels(credential?: Pick<Credential, 'models'> | null): [label: string, model: string][] {
+export function antigravityModels(
+  credential?: Pick<Credential, 'models'> | null,
+): [label: string, model: string][] {
   const offered = credential?.models.length ? credential.models : null;
   return offered ? ANTIGRAVITY_MODELS.filter(([, id]) => offered.includes(id)) : ANTIGRAVITY_MODELS;
 }
@@ -116,7 +145,10 @@ export function modelUnavailable(status: number, body: string | undefined): bool
 }
 
 /** What a sign-in stores in its credential. */
-export type AntigravityTokens = Pick<Credential, 'accessToken' | 'refreshToken' | 'expiresAt' | 'email' | 'projectId' | 'models'>;
+export type AntigravityTokens = Pick<
+  Credential,
+  'accessToken' | 'refreshToken' | 'expiresAt' | 'email' | 'projectId' | 'models'
+>;
 
 /** The sign-in page to open, and what finishing the sign-in checks the redirect against. */
 export interface Authorization {
@@ -133,7 +165,8 @@ export interface Crypto {
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
-export const base64Url = (base64: string): string => base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export const base64Url = (base64: string): string =>
+  base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 function parse(body: string): Record<string, unknown> {
   try {
@@ -181,20 +214,26 @@ export function codeFrom(pasted: string, authorization: Authorization): string {
   if (!input) throw new Error('주소를 붙여넣을 것');
   if (!/^https?:\/\//i.test(input)) {
     // Google's codes look like "4/0Ab...": a slash is fine, a broken address is not.
-    if (input.startsWith('//') || /[\s:?#&\\]/.test(input)) throw new Error('로그인 후 이동한 주소가 아님');
+    if (input.startsWith('//') || /[\s:?#&\\]/.test(input))
+      throw new Error('로그인 후 이동한 주소가 아님');
     return input;
   }
   const query = input.replace(/#.*$/, '').split('?')[1] || '';
   const error = param(query, 'error');
   if (error) throw new Error(`Google이 로그인을 거부함: ${error}`);
-  if (param(query, 'state') !== authorization.state) throw new Error('다른 로그인의 주소임. 로그인을 다시 시작할 것');
+  if (param(query, 'state') !== authorization.state)
+    throw new Error('다른 로그인의 주소임. 로그인을 다시 시작할 것');
   const code = param(query, 'code');
   if (!code) throw new Error('주소에 인증 코드가 없음');
   return code;
 }
 
 /** What loadCodeAssist and onboardUser are sent with (fingerprint.ts). */
-const bootstrapHeaders = (accessToken: string): Record<string, string> => ({ 'User-Agent': AGY_USER_AGENT, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' });
+const bootstrapHeaders = (accessToken: string): Record<string, string> => ({
+  'User-Agent': AGY_USER_AGENT,
+  Authorization: `Bearer ${accessToken}`,
+  'Content-Type': 'application/json',
+});
 
 function projectOf(value: unknown): string {
   return typeof value === 'string' ? value : isRecord(value) ? text(value.id) : '';
@@ -204,12 +243,22 @@ function projectOf(value: unknown): string {
  * The account's Cloud project: the one Antigravity has for it, or one it sets up for the account's
  * default tier (project.ts), or else the project Antigravity serves accounts without one.
  */
-async function findProject(fetch: typeof globalThis.fetch, accessToken: string, wait: (ms: number) => Promise<void>, signal?: AbortSignalLike | null): Promise<string> {
+async function findProject(
+  fetch: typeof globalThis.fetch,
+  accessToken: string,
+  wait: (ms: number) => Promise<void>,
+  signal?: AbortSignalLike | null,
+): Promise<string> {
   const headers = bootstrapHeaders(accessToken);
   let tier = 'free-tier';
   for (const base of ANTIGRAVITY_ENDPOINTS) {
     if (signal?.aborted) throw new AbortError('aborted');
-    const r = await fetch(`${base}/v1internal:loadCodeAssist`, { method: 'POST', headers, body: JSON.stringify({ metadata: buildAntigravityLoadCodeAssistMetadata() }), signal: timeoutSignal(10000, signal) }).catch(() => null);
+    const r = await fetch(`${base}/v1internal:loadCodeAssist`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ metadata: buildAntigravityLoadCodeAssistMetadata() }),
+      signal: timeoutSignal(10000, signal),
+    }).catch(() => null);
     if (!r?.ok) continue;
     const answer = parse(await r.text());
     const project = projectOf(answer.cloudaicompanionProject);
@@ -221,10 +270,17 @@ async function findProject(fetch: typeof globalThis.fetch, accessToken: string, 
   // Setting up a project takes a few seconds, which onboardUser reports by answering not done.
   for (let attempt = 0; attempt < 5; attempt++) {
     if (signal?.aborted) throw new AbortError('aborted');
-    const r = await fetch(`${PROD}/v1internal:onboardUser`, { method: 'POST', headers, body: JSON.stringify({ tierId: tier }), signal: timeoutSignal(10000, signal) }).catch(() => null);
+    const r = await fetch(`${PROD}/v1internal:onboardUser`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ tierId: tier }),
+      signal: timeoutSignal(10000, signal),
+    }).catch(() => null);
     if (!r?.ok) break;
     const answer = parse(await r.text());
-    const project = isRecord(answer.response) ? projectOf(answer.response.cloudaicompanionProject) : '';
+    const project = isRecord(answer.response)
+      ? projectOf(answer.response.cloudaicompanionProject)
+      : '';
     if (answer.done === true && project) return project;
     await wait(3000);
   }
@@ -239,7 +295,11 @@ export async function completeLogin(
   fetch: typeof globalThis.fetch,
   authorization: Authorization,
   pasted: string,
-  options: { signal?: AbortSignalLike | null; wait: (ms: number) => Promise<void>; now?: () => number },
+  options: {
+    signal?: AbortSignalLike | null;
+    wait: (ms: number) => Promise<void>;
+    now?: () => number;
+  },
 ): Promise<AntigravityTokens> {
   const { signal, wait } = options;
   const now = options.now || Date.now;
@@ -247,34 +307,65 @@ export async function completeLogin(
   const started = now();
   const r = await fetch(TOKEN_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'User-Agent': AGY_USER_AGENT },
-    body: encode({ client_id: CLIENT_ID, client_secret: CLIENT_SECRET, code, grant_type: 'authorization_code', redirect_uri: REDIRECT_URI, code_verifier: authorization.verifier }),
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+      'User-Agent': AGY_USER_AGENT,
+    },
+    body: encode({
+      client_id: CLIENT_ID,
+      client_secret: CLIENT_SECRET,
+      code,
+      grant_type: 'authorization_code',
+      redirect_uri: REDIRECT_URI,
+      code_verifier: authorization.verifier,
+    }),
     signal: timeoutSignal(30000, signal),
   });
   const body = await r.text();
-  if (!r.ok) throw new Error(`토큰 교환 실패 (HTTP ${r.status}) ${body.slice(0, 200).replace(/\n/g, ' ')}`);
+  if (!r.ok)
+    throw new Error(`토큰 교환 실패 (HTTP ${r.status}) ${body.slice(0, 200).replace(/\n/g, ' ')}`);
   const answer = parse(body);
   const accessToken = text(answer.access_token);
   const refreshToken = text(answer.refresh_token);
   if (!accessToken || !refreshToken) throw new Error('토큰 교환의 응답에 토큰이 없음');
-  const user = await fetch('https://www.googleapis.com/oauth2/v1/userinfo?alt=json', { headers: { Authorization: `Bearer ${accessToken}`, 'User-Agent': AGY_USER_AGENT }, signal: timeoutSignal(30000, signal) }).catch(() => null);
+  const user = await fetch('https://www.googleapis.com/oauth2/v1/userinfo?alt=json', {
+    headers: { Authorization: `Bearer ${accessToken}`, 'User-Agent': AGY_USER_AGENT },
+    signal: timeoutSignal(30000, signal),
+  }).catch(() => null);
   if (signal?.aborted) throw new AbortError('aborted');
   const projectId = await findProject(fetch, accessToken, wait, signal);
   const models = (await fetchAntigravityModels(fetch, accessToken, projectId, signal)) ?? [];
-  return { accessToken, refreshToken, expiresAt: calculateTokenExpiry(started, answer.expires_in), email: user?.ok ? text(parse(await user.text()).email) : '', projectId, models };
+  return {
+    accessToken,
+    refreshToken,
+    expiresAt: calculateTokenExpiry(started, answer.expires_in),
+    email: user?.ok ? text(parse(await user.text()).email) : '',
+    projectId,
+    models,
+  };
 }
 
 /**
  * The catalog models the account can call, as Antigravity lists them (fetchAvailableModels in the
  * library's quota-manager.ts), or null when no host answered.
  */
-export async function fetchAntigravityModels(fetch: typeof globalThis.fetch, accessToken: string, projectId: string, signal?: AbortSignalLike | null): Promise<string[] | null> {
+export async function fetchAntigravityModels(
+  fetch: typeof globalThis.fetch,
+  accessToken: string,
+  projectId: string,
+  signal?: AbortSignalLike | null,
+): Promise<string[] | null> {
   const headers = bootstrapHeaders(accessToken);
   for (const base of ANTIGRAVITY_ENDPOINTS) {
     // A project that is not the account's is refused, and the account is then asked about without one.
     for (const body of projectId ? [{ project: projectId }, {}] : [{}]) {
       if (signal?.aborted) return null;
-      const r = await fetch(`${base}/v1internal:fetchAvailableModels`, { method: 'POST', headers, body: JSON.stringify(body), signal: timeoutSignal(10000, signal) }).catch(() => null);
+      const r = await fetch(`${base}/v1internal:fetchAvailableModels`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal: timeoutSignal(10000, signal),
+      }).catch(() => null);
       if (r?.ok) return offeredModels(parse(await r.text()));
       if (r?.status !== 403) break;
     }
@@ -286,17 +377,30 @@ export async function fetchAntigravityModels(fetch: typeof globalThis.fetch, acc
 export type RenewedTokens = Pick<Credential, 'accessToken' | 'refreshToken' | 'expiresAt'>;
 
 /** A new access token for a sign-in. Google keeps the refresh token unless it sends another. */
-export async function refreshAntigravityTokens(fetch: typeof globalThis.fetch, credential: Pick<Credential, 'refreshToken'>, now = Date.now()): Promise<RenewedTokens> {
+export async function refreshAntigravityTokens(
+  fetch: typeof globalThis.fetch,
+  credential: Pick<Credential, 'refreshToken'>,
+  now = Date.now(),
+): Promise<RenewedTokens> {
   const r = await fetch(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: encode({ grant_type: 'refresh_token', refresh_token: credential.refreshToken, client_id: CLIENT_ID, client_secret: CLIENT_SECRET }),
+    body: encode({
+      grant_type: 'refresh_token',
+      refresh_token: credential.refreshToken,
+      client_id: CLIENT_ID,
+      client_secret: CLIENT_SECRET,
+    }),
     signal: timeoutSignal(45000),
   });
   const body = await r.text();
   if (!r.ok) throw new Error(`HTTP ${r.status} ${body.slice(0, 300).replace(/\n/g, ' ')}`);
   const answer = parse(body);
-  return { accessToken: text(answer.access_token), refreshToken: text(answer.refresh_token) || credential.refreshToken, expiresAt: calculateTokenExpiry(now, answer.expires_in) };
+  return {
+    accessToken: text(answer.access_token),
+    refreshToken: text(answer.refresh_token) || credential.refreshToken,
+    expiresAt: calculateTokenExpiry(now, answer.expires_in),
+  };
 }
 
 /**
@@ -319,12 +423,21 @@ export interface QuotaReading {
  * (aggregateQuotaSummary). Resolves to null when Antigravity turns the access token away; rejects
  * with a message for the user, or "aborted".
  */
-export async function fetchAntigravityQuota(fetch: typeof globalThis.fetch, credential: Pick<Credential, 'accessToken' | 'projectId'>, signal?: AbortSignalLike | null): Promise<QuotaReading[] | null> {
+export async function fetchAntigravityQuota(
+  fetch: typeof globalThis.fetch,
+  credential: Pick<Credential, 'accessToken' | 'projectId'>,
+  signal?: AbortSignalLike | null,
+): Promise<QuotaReading[] | null> {
   const body = JSON.stringify({ project: credential.projectId || DEFAULT_PROJECT });
   let failure = '';
   for (const base of ANTIGRAVITY_ENDPOINTS) {
     if (signal?.aborted) throw new AbortError('aborted');
-    const r = await fetch(`${base}/v1internal:retrieveUserQuotaSummary`, { method: 'POST', headers: bootstrapHeaders(credential.accessToken), body, signal: timeoutSignal(10000, signal) }).catch((error: unknown) => {
+    const r = await fetch(`${base}/v1internal:retrieveUserQuotaSummary`, {
+      method: 'POST',
+      headers: bootstrapHeaders(credential.accessToken),
+      body,
+      signal: timeoutSignal(10000, signal),
+    }).catch((error: unknown) => {
       failure = error instanceof Error ? error.message : String(error);
       return null;
     });
@@ -335,12 +448,24 @@ export async function fetchAntigravityQuota(fetch: typeof globalThis.fetch, cred
       continue;
     }
     // The library reads each bucket's fields with care, but expects every group to list its buckets.
-    const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? (value as unknown[]).filter(isRecord) : []);
-    const summary = { groups: list(parse(await r.text()).groups).map((group) => ({ ...group, buckets: list(group.buckets) })) } as unknown as Parameters<typeof aggregateQuotaSummary>[0];
+    const list = (value: unknown): Record<string, unknown>[] =>
+      Array.isArray(value) ? (value as unknown[]).filter(isRecord) : [];
+    const summary = {
+      groups: list(parse(await r.text()).groups).map((group) => ({
+        ...group,
+        buckets: list(group.buckets),
+      })),
+    } as unknown as Parameters<typeof aggregateQuotaSummary>[0];
     const { groups } = aggregateQuotaSummary(summary);
     const readings: QuotaReading[] = [];
     for (const pool of Object.keys(groups) as (keyof typeof groups)[]) {
-      for (const window of groups[pool]?.windows || []) readings.push({ pool, window: window.window, remaining: window.remainingFraction, ...(window.resetTime ? { resetTime: window.resetTime } : {}) });
+      for (const window of groups[pool]?.windows || [])
+        readings.push({
+          pool,
+          window: window.window,
+          remaining: window.remainingFraction,
+          ...(window.resetTime ? { resetTime: window.resetTime } : {}),
+        });
     }
     return readings;
   }
@@ -364,7 +489,11 @@ export interface AntigravityCall {
  * CLI's labels, IDs, and key order for a new conversation; the envelope around them is the one its
  * request engine builds, which the package does not export.
  */
-export function antigravityBody(call: AntigravityCall, jsonInstruction: string, now = Date.now()): string {
+export function antigravityBody(
+  call: AntigravityCall,
+  jsonInstruction: string,
+  now = Date.now(),
+): string {
   const claude = call.model.startsWith('claude-');
   const generationConfig: Record<string, unknown> = {};
   if (call.temperature != null && !claude) generationConfig.temperature = call.temperature;
@@ -373,14 +502,28 @@ export function antigravityBody(call: AntigravityCall, jsonInstruction: string, 
   applyAgyNativeGenerationConfig(call.model, generationConfig);
   const request: Record<string, unknown> = {
     contents: [{ role: 'user', parts: [{ text: call.prompt }] }],
-    ...(call.json ? { systemInstruction: { role: 'user', parts: [{ text: jsonInstruction }] } } : {}),
+    ...(call.json
+      ? { systemInstruction: { role: 'user', parts: [{ text: jsonInstruction }] } }
+      : {}),
     generationConfig,
   };
-  const metadata = buildAgyAgentRequestMetadata(createAgyRequestSessionContext(), request, call.model, now);
+  const metadata = buildAgyAgentRequestMetadata(
+    createAgyRequestSessionContext(),
+    request,
+    call.model,
+    now,
+  );
   request.labels = metadata.labels;
   request.sessionId = metadata.sessionId;
   orderAgyRequestPayloadInPlace(request);
-  return JSON.stringify({ project: call.projectId || DEFAULT_PROJECT, requestId: metadata.requestId, request, model: call.model, userAgent: 'antigravity', requestType: 'agent' });
+  return JSON.stringify({
+    project: call.projectId || DEFAULT_PROJECT,
+    requestId: metadata.requestId,
+    request,
+    model: call.model,
+    userAgent: 'antigravity',
+    requestType: 'agent',
+  });
 }
 
 interface Part {
@@ -389,7 +532,12 @@ interface Part {
 }
 
 /** What an Antigravity stream carried: the answer's text without the model's thinking, why it ended, and its token counts. */
-export function readAntigravityStream(body: string): { text: string; finishReason?: string; usage?: Record<string, number>; blocked?: string } {
+export function readAntigravityStream(body: string): {
+  text: string;
+  finishReason?: string;
+  usage?: Record<string, number>;
+  blocked?: string;
+} {
   let answer = '';
   let finishReason: string | undefined;
   let usage: Record<string, number> | undefined;
@@ -405,12 +553,15 @@ export function readAntigravityStream(body: string): { text: string; finishReaso
     const chunk = isRecord(event) && isRecord(event.response) ? event.response : event;
     if (!isRecord(chunk)) continue;
     if (isRecord(chunk.usageMetadata)) usage = chunk.usageMetadata as Record<string, number>;
-    if (isRecord(chunk.promptFeedback) && typeof chunk.promptFeedback.blockReason === 'string') blocked = chunk.promptFeedback.blockReason;
+    if (isRecord(chunk.promptFeedback) && typeof chunk.promptFeedback.blockReason === 'string')
+      blocked = chunk.promptFeedback.blockReason;
     const candidate: unknown = Array.isArray(chunk.candidates) ? chunk.candidates[0] : undefined;
     if (!isRecord(candidate)) continue;
     if (typeof candidate.finishReason === 'string') finishReason = candidate.finishReason;
     const parts: unknown = isRecord(candidate.content) ? candidate.content.parts : undefined;
-    if (Array.isArray(parts)) for (const part of parts as Part[]) if (!part.thought && typeof part.text === 'string') answer += part.text;
+    if (Array.isArray(parts))
+      for (const part of parts as Part[])
+        if (!part.thought && typeof part.text === 'string') answer += part.text;
   }
   return { text: answer, finishReason, usage, blocked };
 }

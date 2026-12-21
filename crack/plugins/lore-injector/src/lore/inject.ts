@@ -21,13 +21,29 @@ import {
   isTimelineEvent,
   resolveTemporalRecall,
 } from '../core/memory.ts';
-import { hybridSearch, prepareTriggerScan, smartRerank, triggerScan, type ScanMemo, type Scored, type SearchConfig } from '../core/search.ts';
+import {
+  hybridSearch,
+  prepareTriggerScan,
+  smartRerank,
+  triggerScan,
+  type ScanMemo,
+  type Scored,
+  type SearchConfig,
+} from '../core/search.ts';
 import { CORE_DEFAULTS, MAX_INPUT_CHARS, type Config } from '../defaults.ts';
 import { buildEmbeddingOpts, type EmbeddingOpts, type EmbedTexts } from '../providers/embed.ts';
 import { buildGenerationOpts, featureModel, type Generate } from '../providers/generate.ts';
 import { parseJsonLoose } from '../providers/json.ts';
 import type { Store } from '../store/store.ts';
-import { chatKeyOf, type ChatMessage, type ChatRef, type InjLogItem, type LoreEntry, type RawChatMessage, type TemporalDecision } from '../types.ts';
+import {
+  chatKeyOf,
+  type ChatMessage,
+  type ChatRef,
+  type InjLogItem,
+  type LoreEntry,
+  type RawChatMessage,
+  type TemporalDecision,
+} from '../types.ts';
 import * as prompts from '../upstream/prompts.texts.ts';
 import { charLen, cloneJson, fill } from '../util.ts';
 import { errorMessage, isRecord } from '../../../lib/util.ts';
@@ -105,11 +121,17 @@ function readJudgeReply(reply: string, validIds: Set<string>): JudgeDecision {
   const parsed = parseJsonLoose(reply);
   if (!isRecord(parsed)) return { error: 'invalid_json', fallback: true };
   const text = (value: unknown) => (typeof value === 'string' ? value : '');
-  const mode = JUDGE_MODES.includes(text(parsed.mode)) ? text(parsed.mode) : parsed.recall ? 'compact_timeline' : 'none';
+  const mode = JUDGE_MODES.includes(text(parsed.mode))
+    ? text(parsed.mode)
+    : parsed.recall
+      ? 'compact_timeline'
+      : 'none';
   return {
     recall: !!parsed.recall && mode !== 'none',
     mode,
-    wantedDepth: text(parsed.wantedDepth) || (mode === 'specific_event' ? 'detail' : mode === 'none' ? 'none' : 'compact'),
+    wantedDepth:
+      text(parsed.wantedDepth) ||
+      (mode === 'specific_event' ? 'detail' : mode === 'none' ? 'none' : 'compact'),
     maxChars: Math.max(0, Math.min(600, Number(parsed.maxChars) || 0)),
     eventIds: (Array.isArray(parsed.eventIds) ? parsed.eventIds : [])
       .map((id) => (typeof id === 'number' ? String(id) : text(id)))
@@ -126,7 +148,18 @@ interface TemporalPlan extends TemporalRecallBlock {
   source: 'none' | 'judge' | 'deterministic';
 }
 
-const NO_TEMPORAL_PLAN: TemporalPlan = { text: '', entries: [], entryIds: [], eventIds: [], usedChars: 0, mode: 'none', level: 'none', source: 'none', compressionActions: [], droppedEventIds: [] };
+const NO_TEMPORAL_PLAN: TemporalPlan = {
+  text: '',
+  entries: [],
+  entryIds: [],
+  eventIds: [],
+  usedChars: 0,
+  mode: 'none',
+  level: 'none',
+  source: 'none',
+  compressionActions: [],
+  droppedEventIds: [],
+};
 
 /** A send in progress: the turn it counts as, and the lore it may draw on. */
 interface Send {
@@ -218,7 +251,8 @@ function summaryOf(entry: LoreEntry): string {
  * removes them. That lore is not what the chat said, and searching it would bring the same entries
  * back every turn.
  */
-const searchable = (messages: RawChatMessage[]): ChatMessage[] => messages.map((message) => ({ role: message.role, message: stripLoreContext(message.content) }));
+const searchable = (messages: RawChatMessage[]): ChatMessage[] =>
+  messages.map((message) => ({ role: message.role, message: stripLoreContext(message.content) }));
 
 export function createInjector(deps: InjectorDeps): Injector {
   const { store, state, history, embedTexts, generate, cleanup, warn } = deps;
@@ -233,7 +267,11 @@ export function createInjector(deps: InjectorDeps): Injector {
   const scanMemo: ScanMemo = new Map();
 
   /** Runs `step` and records how long it took under `name`. */
-  async function timed<T>(send: Send, name: 'history' | 'embedding' | 'judge' | 'rerank', step: () => Promise<T>): Promise<T> {
+  async function timed<T>(
+    send: Send,
+    name: 'history' | 'embedding' | 'judge' | 'rerank',
+    step: () => Promise<T>,
+  ): Promise<T> {
     const started = now();
     try {
       return await step();
@@ -243,7 +281,13 @@ export function createInjector(deps: InjectorDeps): Injector {
   }
 
   /** Asks a model whether the user is recalling past events, and which. Null when off or nothing to judge. */
-  async function judgeTemporalRecall(userInput: string, recentMsgs: ChatMessage[], scored: Scored[], config: Config, chatKey: string): Promise<JudgeDecision | null> {
+  async function judgeTemporalRecall(
+    userInput: string,
+    recentMsgs: ChatMessage[],
+    scored: Scored[],
+    config: Config,
+    chatKey: string,
+  ): Promise<JudgeDecision | null> {
     if (!config.temporalRecallJudgeEnabled) return null;
     const candidates = scored
       .filter((row) => isTimelineEvent(row.entry))
@@ -264,14 +308,16 @@ export function createInjector(deps: InjectorDeps): Injector {
         };
       });
     if (!candidates.length) return null;
-    const template = config.temporalRecallJudgePrompt || prompts.DEFAULT_TEMPORAL_RECALL_JUDGE_PROMPT;
+    const template =
+      config.temporalRecallJudgePrompt || prompts.DEFAULT_TEMPORAL_RECALL_JUDGE_PROMPT;
     if (!template) return null;
     const recentText = recentMsgs
       .slice(-4)
       .map((m) => `${m.role}: ${m.message.slice(0, 180)}`)
       .join('\n');
     const prompt = fill(template, {
-      schema: config.temporalRecallJudgeSchema || prompts.DEFAULT_TEMPORAL_RECALL_JUDGE_SCHEMA || '{}',
+      schema:
+        config.temporalRecallJudgeSchema || prompts.DEFAULT_TEMPORAL_RECALL_JUDGE_SCHEMA || '{}',
       context: `${recentText}\nuser: ${userInput.slice(0, 500)}`.trim(),
       candidates: JSON.stringify(candidates, null, 2),
     });
@@ -324,7 +370,12 @@ export function createInjector(deps: InjectorDeps): Injector {
       if (!decision.recall) {
         if (recalled) row.score *= 0.55;
       } else if (selected.has(eventIdOf(row.entry))) {
-        row.score *= decision.mode === 'specific_event' ? 1.45 : decision.mode === 'unresolved_hook' ? 1.25 : 1.18;
+        row.score *=
+          decision.mode === 'specific_event'
+            ? 1.45
+            : decision.mode === 'unresolved_hook'
+              ? 1.25
+              : 1.18;
       } else if (selected.size > 0 && recalled) {
         row.score *= 0.85;
       }
@@ -333,30 +384,44 @@ export function createInjector(deps: InjectorDeps): Injector {
   }
 
   /** Chooses the past events to remind the model of, and formats them within their own budget. */
-  function planTemporalInjection(scored: Scored[], decision: JudgeDecision | null, config: Config, currentTurn: number): TemporalPlan {
+  function planTemporalInjection(
+    scored: Scored[],
+    decision: JudgeDecision | null,
+    config: Config,
+    currentTurn: number,
+  ): TemporalPlan {
     if (!config.temporalInjectionEnabled) return NO_TEMPORAL_PLAN;
     const rows = scored.filter((row) => isTimelineEvent(row.entry));
     if (!rows.length) return NO_TEMPORAL_PLAN;
-    const judged = decision && !decision.error && !decision.fallback && decision.recall ? decision : null;
+    const judged =
+      decision && !decision.error && !decision.fallback && decision.recall ? decision : null;
     const selected = new Set(judged?.eventIds);
     const recallScore = (row: Scored) => row.components?.timelineRecall || 0;
-    const hasSignal = (row: Scored) => selected.has(eventIdOf(row.entry)) || !!row.temporalRecall || recallScore(row) > 0;
+    const hasSignal = (row: Scored) =>
+      selected.has(eventIdOf(row.entry)) || !!row.temporalRecall || recallScore(row) > 0;
     const explicitMax = Math.max(1, config.temporalRecallExplicitMaxEvents || 3);
     const naturalMax = Math.max(1, config.temporalRecallMaxEvents || 2);
     const picked = selected.size
       ? rows.filter((row) => selected.has(eventIdOf(row.entry))).slice(0, explicitMax)
       : judged
         ? rows.filter(hasSignal).slice(0, explicitMax)
-        : rows.filter((row) => hasSignal(row) && (row.temporalRecall || recallScore(row) >= 0.12)).slice(0, naturalMax);
+        : rows
+            .filter((row) => hasSignal(row) && (row.temporalRecall || recallScore(row) >= 0.12))
+            .slice(0, naturalMax);
     if (!picked.length) return NO_TEMPORAL_PLAN;
     const mode = judged?.mode || 'compact_timeline';
     const depth = judged?.wantedDepth || 'compact';
     const budget = judged
       ? Math.max(120, Math.min(650, judged.maxChars || config.temporalRecallChars || 450))
-      : Math.max(80, Math.min(config.temporalRecallChars || 450, config.temporalRecallNaturalChars || 260));
+      : Math.max(
+          80,
+          Math.min(config.temporalRecallChars || 450, config.temporalRecallNaturalChars || 260),
+        );
     const block = buildTemporalRecallBlock(
       // The formatter ranks judged events by the decision on the entry.
-      picked.map((row) => (row.temporalJudge ? { ...row.entry, _temporalJudge: row.temporalJudge } : row.entry)),
+      picked.map((row) =>
+        row.temporalJudge ? { ...row.entry, _temporalJudge: row.temporalJudge } : row.entry,
+      ),
       {
         decision: judged || { mode, wantedDepth: depth, maxChars: budget },
         mode,
@@ -369,17 +434,32 @@ export function createInjector(deps: InjectorDeps): Injector {
       },
     );
     if (!block.text) return NO_TEMPORAL_PLAN;
-    return { ...block, entryIds: block.entries.map(eventIdOf), source: judged ? 'judge' : 'deterministic' };
+    return {
+      ...block,
+      entryIds: block.entries.map(eventIdOf),
+      source: judged ? 'judge' : 'deterministic',
+    };
   }
 
   /** Adds an entry to the chat's injection log, for this send's turn. */
   function log(send: Send, item: Partial<InjLogItem>): void {
     const timings = { ...send.timings, total: now() - send.startedAt };
-    state.addInjLog(send.chatKey, { time: new Date(now()).toLocaleTimeString(), turn: send.turn, matched: [], count: 0, ...item, timings });
+    state.addInjLog(send.chatKey, {
+      time: new Date(now()).toLocaleTimeString(),
+      turn: send.turn,
+      matched: [],
+      count: 0,
+      ...item,
+      timings,
+    });
   }
 
   /** Counts the turn and starts what every send starts, then copies the lore this send may draw on. */
-  function begin(ref: ChatRef, userInput: string, prevMessageId: string | undefined): { send: Send; skip?: Partial<InjLogItem> } {
+  function begin(
+    ref: ChatRef,
+    userInput: string,
+    prevMessageId: string | undefined,
+  ): { send: Send; skip?: Partial<InjLogItem> } {
     const startedAt = now();
     const chatKey = chatKeyOf(ref.chatId);
     const config = settings.config;
@@ -388,21 +468,45 @@ export function createInjector(deps: InjectorDeps): Injector {
     const activePacks = state.activePacks(chatKey);
     // Extraction is checked before the injection switch, so the lorebook keeps growing with injection off.
     const extractHere = !config.autoOnlyWithPacks || activePacks.length > 0;
-    if (config.autoExtEnabled && extractHere && turn > 0 && turn % config.autoExtTurns === 0) setTimeout(() => deps.runAutoExtract(ref), 100);
+    if (config.autoExtEnabled && extractHere && turn > 0 && turn % config.autoExtTurns === 0)
+      setTimeout(() => deps.runAutoExtract(ref), 100);
 
-    const send: Send = { ref, chatKey, config, turn, userInput, prevMessageId, startedAt, timings: {}, activePacks: [], entries: [] };
-    if (!config.enabled) return { send, skip: { note: '자동 삽입 꺼짐', reason: 'injection_disabled' } };
+    const send: Send = {
+      ref,
+      chatKey,
+      config,
+      turn,
+      userInput,
+      prevMessageId,
+      startedAt,
+      timings: {},
+      activePacks: [],
+      entries: [],
+    };
+    if (!config.enabled)
+      return { send, skip: { note: '자동 삽입 꺼짐', reason: 'injection_disabled' } };
     send.activePacks = activePacks;
-    if (!send.activePacks.length) return { send, skip: { note: '활성 로어팩 없음', reason: 'no_active_packs' } };
+    if (!send.activePacks.length)
+      return { send, skip: { note: '활성 로어팩 없음', reason: 'no_active_packs' } };
     send.entries = cloneJson(enabledEntries(chatKey, activePacks));
-    if (!send.entries.length) return { send, skip: { note: '사용 가능한 로어 없음', reason: 'no_enabled_entries', activePacks: send.activePacks.slice(0, 8) } };
+    if (!send.entries.length)
+      return {
+        send,
+        skip: {
+          note: '사용 가능한 로어 없음',
+          reason: 'no_enabled_entries',
+          activePacks: send.activePacks.slice(0, 8),
+        },
+      };
     return { send };
   }
 
   /** The live rows of the entries a chat injects from. */
   function enabledEntries(chatKey: string, activePacks: string[]): LoreEntry[] {
     const disabled = new Set(state.disabledEntries(chatKey));
-    return db.entries.filter((entry) => activePacks.includes(entry.packName) && !disabled.has(entry.id));
+    return db.entries.filter(
+      (entry) => activePacks.includes(entry.packName) && !disabled.has(entry.id),
+    );
   }
 
   /**
@@ -411,7 +515,9 @@ export function createInjector(deps: InjectorDeps): Injector {
    */
   async function rank(send: Send): Promise<Ranked> {
     const { config } = send;
-    const recentMsgs: ChatMessage[] = await timed(send, 'history', () => history.read(send.ref.chatId, send.prevMessageId)).then(
+    const recentMsgs: ChatMessage[] = await timed(send, 'history', () =>
+      history.read(send.ref.chatId, send.prevMessageId),
+    ).then(
       ({ messages, cached }) => {
         send.timings.historyCached = cached;
         return searchable(messages);
@@ -425,7 +531,8 @@ export function createInjector(deps: InjectorDeps): Injector {
 
     if (config.pendingPromiseBoost) {
       scored.forEach((row) => {
-        if (row.entry.type === 'promise' && row.entry.detail?.status === 'pending') row.score = Math.max(row.score, 0.3);
+        if (row.entry.type === 'promise' && row.entry.detail?.status === 'pending')
+          row.score = Math.max(row.score, 0.3);
       });
     }
     // An entry superseded by a newer arc of the same story line.
@@ -434,18 +541,35 @@ export function createInjector(deps: InjectorDeps): Injector {
     });
     scored.sort((a, b) => b.score - a.score);
 
-    return { recentMsgs, activeNames, judgeDecision, scored: config.rerankEnabled ? await timed(send, 'rerank', () => rerank(send, scored, recentMsgs)) : scored };
+    return {
+      recentMsgs,
+      activeNames,
+      judgeDecision,
+      scored: config.rerankEnabled
+        ? await timed(send, 'rerank', () => rerank(send, scored, recentMsgs))
+        : scored,
+    };
   }
 
   /** Hybrid search, the second recall pass and the judge; trigger words alone when any of them fails. */
-  async function search(send: Send, recentMsgs: ChatMessage[]): Promise<Omit<Ranked, 'recentMsgs'>> {
+  async function search(
+    send: Send,
+    recentMsgs: ChatMessage[],
+  ): Promise<Omit<Ranked, 'recentMsgs'>> {
     const { config, chatKey, turn, userInput, entries } = send;
     const searchConfig = searchConfigFor(config, turn, recentMsgs);
     let judgeDecision: JudgeDecision | null = null;
     try {
-      const embeddingOpts = buildEmbeddingOpts(config, deps.resolve, {}, { feature: 'embed', chatKey });
+      const embeddingOpts = buildEmbeddingOpts(
+        config,
+        deps.resolve,
+        {},
+        { feature: 'embed', chatKey },
+      );
       const result = await hybridSearch(userInput, recentMsgs, entries, searchConfig, {
-        embedQuery: embeddingOpts.credential ? (text) => embedQuery(send, text, embeddingOpts) : undefined,
+        embedQuery: embeddingOpts.credential
+          ? (text) => embedQuery(send, text, embeddingOpts)
+          : undefined,
         embeddings: (ids) => {
           const wanted = new Set(ids);
           return db.embeddings.filter((row) => wanted.has(row.entryId));
@@ -455,12 +579,18 @@ export function createInjector(deps: InjectorDeps): Injector {
         warn,
       });
       let scored = addTemporalRecall(send, recentMsgs, result.scored, result.activeNames);
-      if (config.temporalRecallJudgeEnabled) judgeDecision = await timed(send, 'judge', () => judgeTemporalRecall(userInput, recentMsgs, scored, config, chatKey));
-      if (judgeDecision && !judgeDecision.fallback && !judgeDecision.error) scored = applyJudge(scored, judgeDecision);
+      if (config.temporalRecallJudgeEnabled)
+        judgeDecision = await timed(send, 'judge', () =>
+          judgeTemporalRecall(userInput, recentMsgs, scored, config, chatKey),
+        );
+      if (judgeDecision && !judgeDecision.fallback && !judgeDecision.error)
+        scored = applyJudge(scored, judgeDecision);
       return { scored, activeNames: result.activeNames, judgeDecision };
     } catch (error) {
       warn(`Lore search failed, falling back to trigger words: ${errorMessage(error)}`);
-      const scored = triggerScan(userInput, recentMsgs, entries, searchConfig, scanMemo).map((hit): Scored => ({ entry: hit.entry, score: hit.triggerScore }));
+      const scored = triggerScan(userInput, recentMsgs, entries, searchConfig, scanMemo).map(
+        (hit): Scored => ({ entry: hit.entry, score: hit.triggerScore }),
+      );
       return { scored, activeNames: detectActiveCharacters(recentMsgs, entries), judgeDecision };
     }
   }
@@ -470,16 +600,33 @@ export function createInjector(deps: InjectorDeps): Injector {
    * added to the search rows or raising their scores. Separate from the search's own timeline recall,
    * as upstream's is: the two ask for different ranges and pools.
    */
-  function addTemporalRecall(send: Send, recentMsgs: ChatMessage[], scored: Scored[], activeNames: string[]): Scored[] {
+  function addTemporalRecall(
+    send: Send,
+    recentMsgs: ChatMessage[],
+    scored: Scored[],
+    activeNames: string[],
+  ): Scored[] {
     if (!send.config.timelineRetrievalEnabled) return scored;
-    const resolved = resolveTemporalRecall(send.userInput, recentMsgs, send.entries, { currentTurn: send.turn, activeNames, limit: 4 });
-    if (!resolved.candidates.length || !(send.config.periodicRecallEnabled || resolved.hasCue)) return scored;
+    const resolved = resolveTemporalRecall(send.userInput, recentMsgs, send.entries, {
+      currentTurn: send.turn,
+      activeNames,
+      limit: 4,
+    });
+    if (!resolved.candidates.length || !(send.config.periodicRecallEnabled || resolved.hasCue))
+      return scored;
     const byId = new Map(scored.map((row) => [row.entry.id, row]));
     resolved.candidates.forEach((candidate) => {
       const existing = byId.get(candidate.entry.id);
       const triggers = candidate.matchedTriggers.join(',');
       if (!existing) {
-        const row: Scored = { entry: candidate.entry, score: candidate.score * (resolved.hasCue ? 0.9 : 0.45), tScore: 0, eSim: 0, matchedTrigger: triggers, temporalRecall: candidate };
+        const row: Scored = {
+          entry: candidate.entry,
+          score: candidate.score * (resolved.hasCue ? 0.9 : 0.45),
+          tScore: 0,
+          eSim: 0,
+          matchedTrigger: triggers,
+          temporalRecall: candidate,
+        };
         scored.push(row);
         byId.set(candidate.entry.id, row);
       } else if ((existing.components?.timelineRecall || 0) > 0) {
@@ -503,7 +650,13 @@ export function createInjector(deps: InjectorDeps): Injector {
     const known = queryVectors.get(key);
     if (known) return known;
     const [vector] = await timed(send, 'embedding', () =>
-      embedTexts([text], { ...opts, taskType: 'RETRIEVAL_QUERY', skipEmbeddingQueue: true, maxRetries: 0, timeoutMs: QUERY_EMBEDDING_TIMEOUT_MS }),
+      embedTexts([text], {
+        ...opts,
+        taskType: 'RETRIEVAL_QUERY',
+        skipEmbeddingQueue: true,
+        maxRetries: 0,
+        timeoutMs: QUERY_EMBEDDING_TIMEOUT_MS,
+      }),
     );
     queryVectors.set(key, vector);
     for (const oldest of queryVectors.keys()) {
@@ -514,20 +667,36 @@ export function createInjector(deps: InjectorDeps): Injector {
   }
 
   /** Lets a model reorder the rows, keeping the order when it fails. The status shows while any send waits for one. */
-  async function rerank(send: Send, scored: Scored[], recentMsgs: ChatMessage[]): Promise<Scored[]> {
+  async function rerank(
+    send: Send,
+    scored: Scored[],
+    recentMsgs: ChatMessage[],
+  ): Promise<Scored[]> {
     reranking++;
     status('에리가 로어 재정렬 중');
     try {
       const opts = buildGenerationOpts(
         send.config,
-        { model: featureModel(send.config, 'rerankModel', 'gemini-3-flash-preview'), skipGenerationQueue: true, responseMimeType: 'application/json', maxRetries: 1 },
+        {
+          model: featureModel(send.config, 'rerankModel', 'gemini-3-flash-preview'),
+          skipGenerationQueue: true,
+          responseMimeType: 'application/json',
+          maxRetries: 1,
+        },
         { feature: 'rerank', chatKey: send.chatKey },
       );
       const recentText = recentMsgs
         .slice(-4)
         .map((m) => `${m.role}: ${m.message}`)
         .join('\n');
-      return await smartRerank(send.userInput, scored, recentText, async (prompt) => (await generate(prompt, opts)).text || '', send.config, { deepSeek: opts.apiType === 'deepseek', warn });
+      return await smartRerank(
+        send.userInput,
+        scored,
+        recentText,
+        async (prompt) => (await generate(prompt, opts)).text || '',
+        send.config,
+        { deepSeek: opts.apiType === 'deepseek', warn },
+      );
     } catch (error) {
       warn(`Rerank failed: ${errorMessage(error)}`);
       return scored;
@@ -555,7 +724,16 @@ export function createInjector(deps: InjectorDeps): Injector {
       return turn - last >= config.cooldownTurns;
     });
     if (ranked.scored.length && !rested.length) {
-      return { kind: 'unchanged', staleCooldowns, why: { note: '삽입 쿨타임 대기', reason: 'cooldown_filtered_all', cooldownTurns: config.cooldownTurns, activePacks } };
+      return {
+        kind: 'unchanged',
+        staleCooldowns,
+        why: {
+          note: '삽입 쿨타임 대기',
+          reason: 'cooldown_filtered_all',
+          cooldownTurns: config.cooldownTurns,
+          activePacks,
+        },
+      };
     }
 
     const temporalPlan = planTemporalInjection(rested, ranked.judgeDecision, config, turn);
@@ -566,11 +744,24 @@ export function createInjector(deps: InjectorDeps): Injector {
       // The formatter ranks entries by the search's components on the entry.
       .map((row) => (row.components ? { ...row.entry, _nway: row.components } : row.entry));
     if (!lore.length && !temporalPlan.text) {
-      return { kind: 'unchanged', staleCooldowns, why: { note: '삽입 후보 없음', reason: 'no_injection_candidates', activePacks } };
+      return {
+        kind: 'unchanged',
+        staleCooldowns,
+        why: { note: '삽입 후보 없음', reason: 'no_injection_candidates', activePacks },
+      };
     }
     const userChars = charLen(userInput);
     if (userChars >= MAX_INPUT_CHARS - 20) {
-      return { kind: 'unchanged', staleCooldowns, why: { note: '공간부족', budgetPlan: { userChars, maxInputChars: MAX_INPUT_CHARS }, finalChars: userChars, reason: 'user_input_too_long' } };
+      return {
+        kind: 'unchanged',
+        staleCooldowns,
+        why: {
+          note: '공간부족',
+          budgetPlan: { userChars, maxInputChars: MAX_INPUT_CHARS },
+          finalChars: userChars,
+          reason: 'user_input_too_long',
+        },
+      };
     }
 
     const notes = sceneNotes(send, ranked);
@@ -581,7 +772,15 @@ export function createInjector(deps: InjectorDeps): Injector {
       activeNames: ranked.activeNames,
       sceneTag: notes.sceneTag,
       honorifics: notes.honorifics,
-      temporalHints: config.firstEncounterWarning ? formatTemporalHints(lore, { currentTurn: turn, budget: Math.min(config.temporalHintChars || CORE_DEFAULTS.temporalHintChars || 120, 120) }) : '',
+      temporalHints: config.firstEncounterWarning
+        ? formatTemporalHints(lore, {
+            currentTurn: turn,
+            budget: Math.min(
+              config.temporalHintChars || CORE_DEFAULTS.temporalHintChars || 120,
+              120,
+            ),
+          })
+        : '',
       temporalRecallBlock: temporalPlan.text,
       config,
       prefix: config.prefix || prompts.OOC_FORMATS.default.prefix,
@@ -589,7 +788,17 @@ export function createInjector(deps: InjectorDeps): Injector {
     });
     const selection: Selection = { ranked, notes, temporalPlan };
     if (!plan.injected) {
-      return { kind: 'cancelled', staleCooldowns, selection, why: { note: '주입 취소', budgetPlan: plan.budgetPlan, finalChars: plan.finalChars || userChars, reason: plan.reason || 'empty' } };
+      return {
+        kind: 'cancelled',
+        staleCooldowns,
+        selection,
+        why: {
+          note: '주입 취소',
+          budgetPlan: plan.budgetPlan,
+          finalChars: plan.finalChars || userChars,
+          reason: plan.reason || 'empty',
+        },
+      };
     }
     return { kind: 'injected', staleCooldowns, selection, plan };
   }
@@ -598,8 +807,13 @@ export function createInjector(deps: InjectorDeps): Injector {
   function sceneNotes(send: Send, { recentMsgs, activeNames }: Ranked): SceneNotes {
     const { config } = send;
     return {
-      honorifics: config.honorificMatrixEnabled ? formatHonorificMatrix(buildHonorificMatrix(send.entries, activeNames), 80) : '',
-      sceneTag: config.firstEncounterWarning && recentMsgs.length ? formatSceneTag(extractSceneKeywords(recentMsgs)) : '',
+      honorifics: config.honorificMatrixEnabled
+        ? formatHonorificMatrix(buildHonorificMatrix(send.entries, activeNames), 80)
+        : '',
+      sceneTag:
+        config.firstEncounterWarning && recentMsgs.length
+          ? formatSceneTag(extractSceneKeywords(recentMsgs))
+          : '',
     };
   }
 
@@ -622,9 +836,17 @@ export function createInjector(deps: InjectorDeps): Injector {
     return recordInjection(send, outcome.selection, outcome.plan);
   }
 
-  function recordInjection(send: Send, { ranked, notes, temporalPlan }: Selection, plan: InjectionPlan): string {
+  function recordInjection(
+    send: Send,
+    { ranked, notes, temporalPlan }: Selection,
+    plan: InjectionPlan,
+  ): string {
     const { ref, chatKey, config, turn, userInput } = send;
-    const included = Array.from(new Map(plan.included.concat(temporalPlan.entries).map((entry) => [entry.id, entry])).values());
+    const included = Array.from(
+      new Map(
+        plan.included.concat(temporalPlan.entries).map((entry) => [entry.id, entry]),
+      ).values(),
+    );
     included.forEach((entry) => {
       state.recordMention(chatKey, entry.id);
       state.setCooldown(chatKey, entry.id, turn);
@@ -692,7 +914,16 @@ export function createInjector(deps: InjectorDeps): Injector {
       // The app's own work, such as showing the reply, goes on between slices.
       for (let start = 0; start < entries.length; start += PREPARE_SLICE) {
         if (start) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        prepareTriggerScan(recentMsgs, entries.slice(start, start + PREPARE_SLICE), { scanRange: config.scanRange, scanOffset: config.scanOffset, similarityMatch: config.similarityMatch }, scanMemo);
+        prepareTriggerScan(
+          recentMsgs,
+          entries.slice(start, start + PREPARE_SLICE),
+          {
+            scanRange: config.scanRange,
+            scanOffset: config.scanOffset,
+            similarityMatch: config.similarityMatch,
+          },
+          scanMemo,
+        );
       }
     },
   };

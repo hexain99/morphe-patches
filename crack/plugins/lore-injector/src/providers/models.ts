@@ -38,7 +38,10 @@ export function apiTypeLabel(apiType: string): string {
 }
 
 /** The embedding models the ai plugin lists for Gemini, whose connections embed whichever provider generates. */
-export const embeddingModels = (): Option[] => useAi().models('embed', { provider: 'gemini' }).map((model) => [model.label, model.id]);
+export const embeddingModels = (): Option[] =>
+  useAi()
+    .models('embed', { provider: 'gemini' })
+    .map((model) => [model.label, model.id]);
 
 /** The features that call a model, as [label, settings prefix], for the per-feature reasoning choice. */
 export const REASONING_FEATURES: [label: string, feature: ThinkingFeature][] = [
@@ -50,7 +53,11 @@ export const REASONING_FEATURES: [label: string, feature: ThinkingFeature][] = [
 ];
 
 /** The features with a model of their own. The others use the extraction model. */
-const FEATURE_MODEL: Partial<Record<ThinkingFeature, ModelSetting>> = { rerank: 'rerankModel', temporalRecallJudge: 'temporalRecallJudgeModel', refiner: 'refinerModel' };
+const FEATURE_MODEL: Partial<Record<ThinkingFeature, ModelSetting>> = {
+  rerank: 'rerankModel',
+  temporalRecallJudge: 'temporalRecallJudgeModel',
+  refiner: 'refinerModel',
+};
 
 export interface ReasoningChoice {
   options: Option[];
@@ -68,16 +75,28 @@ export interface ReasoningChoice {
  */
 export function reasoningChoice(config: Config, feature: ThinkingFeature): ReasoningChoice {
   const ai = useAi();
-  const name = configuredModel(config, FEATURE_MODEL[feature] ?? 'autoExtModel') || config.autoExtModel;
-  const model = ai.describeModel('generate', { provider: providerOf(config.autoExtApiType) ?? 'gemini' }, name);
+  const name =
+    configuredModel(config, FEATURE_MODEL[feature] ?? 'autoExtModel') || config.autoExtModel;
+  const model = ai.describeModel(
+    'generate',
+    { provider: providerOf(config.autoExtApiType) ?? 'gemini' },
+    name,
+  );
   const saved = savedReasoning(config, feature);
   if (!model) return { options: [], value: saved.shown, budget: undefined, set: saved.set };
   const value = ai.reasoningOf(model, saved.shown, saved.budget);
-  return { options: model.reasoning, value, budget: value === 'budget' ? model.budget : undefined, set: saved.set };
+  return {
+    options: model.reasoning,
+    value,
+    budget: value === 'budget' ? model.budget : undefined,
+    set: saved.set,
+  };
 }
 
 /** The API type whose model list a model is from, or '' for a name the user typed. Gemini's list ("key") is Firebase's too. */
-function listOf(m: string): 'key' | 'deepseek' | 'anthropic' | 'openrouter' | 'openai' | 'codex' | 'antigravity' | '' {
+function listOf(
+  m: string,
+): 'key' | 'deepseek' | 'anthropic' | 'openrouter' | 'openai' | 'codex' | 'antigravity' | '' {
   if (m.startsWith('antigravity-')) return 'antigravity';
   if (m.startsWith('deepseek-')) return 'deepseek';
   if (m.startsWith('claude-')) return 'anthropic';
@@ -106,8 +125,18 @@ function compatible(m: string, apiType: string): boolean {
   const list = listOf(m);
   if (apiType === 'deepseek') return list === 'deepseek';
   // An OpenAI-compatible server has no built-in list, and may well serve a model the Codex, Claude, or OpenRouter list names.
-  if (apiType === 'openai') return list === '' || list === 'codex' || list === 'anthropic' || list === 'openrouter';
-  return list === '' || list === (apiType === 'codex' || apiType === 'anthropic' || apiType === 'openrouter' || apiType === 'antigravity' ? apiType : 'key');
+  if (apiType === 'openai')
+    return list === '' || list === 'codex' || list === 'anthropic' || list === 'openrouter';
+  return (
+    list === '' ||
+    list ===
+      (apiType === 'codex' ||
+      apiType === 'anthropic' ||
+      apiType === 'openrouter' ||
+      apiType === 'antigravity'
+        ? apiType
+        : 'key')
+  );
 }
 
 const RETIRED_MODELS: Partial<Record<string, string>> = {
@@ -138,14 +167,16 @@ export function keepOfferedModels(config: Config, connection: Pick<AiConnection,
  */
 export function normalizeApiModelDefaults(config: Config): void {
   for (const key of MODEL_SETTINGS) config[key] = RETIRED_MODELS[config[key]] ?? config[key];
-  if (config.embeddingModel === 'gemini-embedding-2-preview') config.embeddingModel = 'gemini-embedding-2';
+  if (config.embeddingModel === 'gemini-embedding-2-preview')
+    config.embeddingModel = 'gemini-embedding-2';
 
   const apiType = config.autoExtApiType || 'key';
   const fallback = generationFallbackModel(config);
   if (!compatible(config.autoExtModel, apiType)) config.autoExtModel = fallback;
 
   if (apiType === 'deepseek') {
-    if (!config.autoExtModel || config.autoExtModel === CUSTOM_MODEL) config.autoExtModel = fallback;
+    if (!config.autoExtModel || config.autoExtModel === CUSTOM_MODEL)
+      config.autoExtModel = fallback;
     for (const key of ['rerankModel', 'temporalRecallJudgeModel', 'refinerModel'] as const) {
       if (!config[key] || !compatible(config[key], apiType)) config[key] = fallback;
     }
@@ -158,7 +189,11 @@ export function normalizeApiModelDefaults(config: Config): void {
       const customKey = CUSTOM_MODEL_SETTING[key];
       if (listed.length && current && listed.includes(current)) continue;
       if (listed.length && current === CUSTOM_MODEL && config[customKey].trim()) continue;
-      const preset = !current || current === CUSTOM_MODEL || current === 'gpt-4.1-mini' || !compatible(current, apiType);
+      const preset =
+        !current ||
+        current === CUSTOM_MODEL ||
+        current === 'gpt-4.1-mini' ||
+        !compatible(current, apiType);
       if (listed.length && preset) {
         config[key] = listed[0];
         continue;
@@ -172,12 +207,18 @@ export function normalizeApiModelDefaults(config: Config): void {
     const model = configuredModel(config, key).trim();
     return !model || !compatible(model, apiType);
   };
-  if (apiType === 'codex' || apiType === 'anthropic' || apiType === 'openrouter' || apiType === 'antigravity') {
+  if (
+    apiType === 'codex' ||
+    apiType === 'anthropic' ||
+    apiType === 'openrouter' ||
+    apiType === 'antigravity'
+  ) {
     for (const key of MODEL_SETTINGS) if (invalid(key)) config[key] = fallback;
     return;
   }
   if (invalid('autoExtModel')) config.autoExtModel = fallback;
   if (invalid('rerankModel')) config.rerankModel = 'gemini-3-flash-preview';
-  if (invalid('temporalRecallJudgeModel')) config.temporalRecallJudgeModel = 'gemini-3.1-flash-lite';
+  if (invalid('temporalRecallJudgeModel'))
+    config.temporalRecallJudgeModel = 'gemini-3.1-flash-lite';
   if (invalid('refinerModel')) config.refinerModel = 'gemini-3.1-flash-lite';
 }

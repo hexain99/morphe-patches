@@ -2,7 +2,13 @@
 // similarity, and what the scene and the timeline say, combined into one score per entry.
 // Gives the same result as the userscript's core-search.js; test/parity.test.ts checks that.
 import { CORE_DEFAULTS } from '../defaults.ts';
-import type { ChatMessage, EmbeddingRow, LoreEntry, RankComponents, TemporalDecision } from '../types.ts';
+import type {
+  ChatMessage,
+  EmbeddingRow,
+  LoreEntry,
+  RankComponents,
+  TemporalDecision,
+} from '../types.ts';
 import { escapeRegExp, fill } from '../util.ts';
 import { errorMessage, isRecord } from '../../../lib/util.ts';
 import { embeddingSourceHash } from './embedding-text.ts';
@@ -82,7 +88,14 @@ export interface SearchResult {
   /** Entries with a score above zero, best first. */
   scored: Scored[];
   activeNames: string[];
-  searchStats: { trigOnly: number; embOnly: number; both: number; embeddingOk: boolean; temporalRecallCount: number; temporalRecallHasCue: boolean };
+  searchStats: {
+    trigOnly: number;
+    embOnly: number;
+    both: number;
+    embeddingOk: boolean;
+    temporalRecallCount: number;
+    temporalRecallHasCue: boolean;
+  };
 }
 
 /** Similarity of two strings by the two-character sequences they share, 0 to 1. */
@@ -163,14 +176,20 @@ function windowSimilarity(window: string, pattern: string, memo?: ScanMemo): num
 }
 
 /** Fills the memo for the fuzzy triggers of `entries` in the window `triggerScan` would search with these messages. */
-export function prepareTriggerScan(recentMsgs: ChatMessage[], entries: LoreEntry[], config: ScanConfig, memo: ScanMemo): void {
+export function prepareTriggerScan(
+  recentMsgs: ChatMessage[],
+  entries: LoreEntry[],
+  config: ScanConfig,
+  memo: ScanMemo,
+): void {
   if (config.similarityMatch !== true) return;
   const window = scanWindow(recentMsgs, config).toLowerCase();
   for (const entry of entries) {
     if (entry.enabled === false) continue;
     for (const raw of entry.triggers || []) {
       const trigger = raw.trim();
-      if (trigger.startsWith('~') && !trigger.includes('&&') && trigger.length > 1) windowSimilarity(window, trigger.slice(1).toLowerCase(), memo);
+      if (trigger.startsWith('~') && !trigger.includes('&&') && trigger.length > 1)
+        windowSimilarity(window, trigger.slice(1).toLowerCase(), memo);
     }
   }
 }
@@ -186,7 +205,13 @@ export interface TriggerHit {
  * must occur), or `~text` (fuzzy, only when similarityMatch is on). An entry scores by its first
  * trigger that matches. `memo` keeps the fuzzy triggers' scores in the window for the next scan.
  */
-export function triggerScan(userInput: string, recentMsgs: ChatMessage[], entries: LoreEntry[], config: ScanConfig = {}, memo?: ScanMemo): TriggerHit[] {
+export function triggerScan(
+  userInput: string,
+  recentMsgs: ChatMessage[],
+  entries: LoreEntry[],
+  config: ScanConfig = {},
+  memo?: ScanMemo,
+): TriggerHit[] {
   const input = userInput.toLowerCase();
   const window = scanWindow(recentMsgs, config).toLowerCase();
   const pool = `${input} ${window}`;
@@ -238,10 +263,17 @@ export function triggerScan(userInput: string, recentMsgs: ChatMessage[], entrie
 /** Best embedding similarity per entry ID, from stored embeddings that still match their entry. */
 /** Whether a stored vector was made from the entry as it is now. */
 function isCurrent(row: EmbeddingRow, entry: LoreEntry): boolean {
-  return (!row.packName || row.packName === entry.packName) && (row.sourceHash || row.hash) === embeddingSourceHash(entry, row.field);
+  return (
+    (!row.packName || row.packName === entry.packName) &&
+    (row.sourceHash || row.hash) === embeddingSourceHash(entry, row.field)
+  );
 }
 
-function embeddingScores(queryVector: number[], entries: LoreEntry[], rows: EmbeddingRow[]): Map<number, number> {
+function embeddingScores(
+  queryVector: number[],
+  entries: LoreEntry[],
+  rows: EmbeddingRow[],
+): Map<number, number> {
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const scores = new Map<number, number>();
   for (const row of rows) {
@@ -286,15 +318,26 @@ export async function hybridSearch(
   const decayEnabled = config.decayEnabled !== false;
   const temporalEnabled = config.temporalGraphEnabled !== false;
   const activeEntityWeight = setting(config.activeEntityWeight, CORE_DEFAULTS.activeEntityWeight);
-  const relationshipGraphWeight = setting(config.relationshipGraphWeight, CORE_DEFAULTS.relationshipGraphWeight);
+  const relationshipGraphWeight = setting(
+    config.relationshipGraphWeight,
+    CORE_DEFAULTS.relationshipGraphWeight,
+  );
   const temporalWeight = setting(config.temporalWeight, CORE_DEFAULTS.temporalWeight);
   const unresolvedWeight = setting(config.unresolvedWeight, CORE_DEFAULTS.unresolvedWeight);
   const periodicRecallEnabled = config.periodicRecallEnabled !== false;
-  const maintenanceWeight = periodicRecallEnabled ? setting(config.maintenanceWeight, CORE_DEFAULTS.maintenanceWeight) : 0;
+  const maintenanceWeight = periodicRecallEnabled
+    ? setting(config.maintenanceWeight, CORE_DEFAULTS.maintenanceWeight)
+    : 0;
   const timelineRetrievalEnabled = config.timelineRetrievalEnabled !== false;
-  const timelineRecallWeight = setting(config.timelineRecallWeight, CORE_DEFAULTS.timelineRecallWeight);
-  const timelineNoCuePenalty = periodicRecallEnabled ? setting(config.timelineNoCuePenalty, CORE_DEFAULTS.timelineNoCuePenalty) : 0;
-  const timelineRecallLimit = config.timelineRecallPoolLimit || Math.max(8, (config.maxEntries || 4) * 3);
+  const timelineRecallWeight = setting(
+    config.timelineRecallWeight,
+    CORE_DEFAULTS.timelineRecallWeight,
+  );
+  const timelineNoCuePenalty = periodicRecallEnabled
+    ? setting(config.timelineNoCuePenalty, CORE_DEFAULTS.timelineNoCuePenalty)
+    : 0;
+  const timelineRecallLimit =
+    config.timelineRecallPoolLimit || Math.max(8, (config.maxEntries || 4) * 3);
   const lastMention = decayEnabled ? sources.lastMention || null : null;
   const warn = sources.warn || (() => {});
 
@@ -320,7 +363,12 @@ export async function hybridSearch(
     }
   }
 
-  const triggerHits = new Map(triggerScan(userInput, recentMsgs, enabled, config, sources.scanMemo).map((hit) => [hit.entry.id, hit]));
+  const triggerHits = new Map(
+    triggerScan(userInput, recentMsgs, enabled, config, sources.scanMemo).map((hit) => [
+      hit.entry.id,
+      hit,
+    ]),
+  );
 
   if (queryVector) {
     try {
@@ -334,7 +382,8 @@ export async function hybridSearch(
     }
   }
 
-  const activeNames = config.activeCharDetection !== false ? detectActiveCharacters(recentMsgs, enabled) : [];
+  const activeNames =
+    config.activeCharDetection !== false ? detectActiveCharacters(recentMsgs, enabled) : [];
 
   const recalled = new Map<number, TemporalRecallCandidate>();
   let temporalRecallHasCue = false;
@@ -368,9 +417,11 @@ export async function hybridSearch(
 
     let lastMentioned: number | null = entry.lastMentionedTurn ?? lastMention?.[entry.id] ?? null;
     // A mention after the current turn means the counter was reset; treat the entry as unmentioned.
-    if (lastMentioned != null && turnCounter != null && lastMentioned > turnCounter) lastMentioned = null;
+    if (lastMentioned != null && turnCounter != null && lastMentioned > turnCounter)
+      lastMentioned = null;
     if (decayEnabled && turnCounter != null && lastMentioned != null) {
-      score *= 1 + calcReinjectionScore(turnCounter - lastMentioned, entry.type, config, entry) * 0.5;
+      score *=
+        1 + calcReinjectionScore(turnCounter - lastMentioned, entry.type, config, entry) * 0.5;
     }
     // A matched entry that was never injected gets a small head start.
     if (decayEnabled && lastMentioned == null && (tScore > 0 || eScore > 0)) score *= 1.15;
@@ -388,22 +439,34 @@ export async function hybridSearch(
       const relationshipGraph = relationshipGraphScore(entry, activeNames);
       const temporal = temporalRecencyScore(entry, turnCounter || 0);
       const unresolved = unresolvedPriorityScore(entry);
-      const maintenance = periodicRecallEnabled ? maintenanceRecallScore(entry, turnCounter || 0, config) : 0;
+      const maintenance = periodicRecallEnabled
+        ? maintenanceRecallScore(entry, turnCounter || 0, config)
+        : 0;
       // Added one at a time: the order of the additions decides the last digit, which the parity check compares.
       score += activeEntity * activeEntityWeight;
       score += relationshipGraph * relationshipGraphWeight;
       score += temporal * temporalWeight;
       score += unresolved * unresolvedWeight;
       score += maintenance * maintenanceWeight;
-      const recall = timelineRetrievalEnabled && isTimelineEvent(entry) ? recalled.get(entry.id) : undefined;
+      const recall =
+        timelineRetrievalEnabled && isTimelineEvent(entry) ? recalled.get(entry.id) : undefined;
       const timelineRecall = recall ? recall.score : 0;
       if (recall) {
-        if (!matchedTrigger && recall.matchedTriggers.length) matchedTrigger = recall.matchedTriggers.join(',');
-        let boost = timelineRecall * timelineRecallWeight * (temporalRecallHasCue ? 1 : timelineNoCuePenalty);
+        if (!matchedTrigger && recall.matchedTriggers.length)
+          matchedTrigger = recall.matchedTriggers.join(',');
+        let boost =
+          timelineRecall * timelineRecallWeight * (temporalRecallHasCue ? 1 : timelineNoCuePenalty);
         if (!temporalRecallHasCue && tScore <= 0 && eScore <= 0 && timelineRecall < 0.45) boost = 0;
         score += boost;
       }
-      Object.assign(components, { activeEntity, relationshipGraph, temporal, unresolved, maintenance, timelineRecall });
+      Object.assign(components, {
+        activeEntity,
+        relationshipGraph,
+        temporal,
+        unresolved,
+        maintenance,
+        timelineRecall,
+      });
     }
 
     // An anchor can be injected without any match, but only while periodic recall is on.
@@ -417,7 +480,14 @@ export async function hybridSearch(
   return {
     scored: scored.filter((row) => row.score > 0),
     activeNames,
-    searchStats: { trigOnly, embOnly, both, embeddingOk, temporalRecallCount, temporalRecallHasCue },
+    searchStats: {
+      trigOnly,
+      embOnly,
+      both,
+      embeddingOk,
+      temporalRecallCount,
+      temporalRecallHasCue,
+    },
   };
 }
 
@@ -474,7 +544,12 @@ export async function smartRerank(
   const minLlmScore = setting(config.rerankMinLlmScore, 2);
   const anchorBoost = setting(config.rerankAnchorBoost, 1.0);
   const top = candidates.slice(0, maxCandidates);
-  const list = top.map((row, i) => `${i + 1}. [${row.entry.type}] ${row.entry.name}: ${summaryOf(row.entry).slice(0, 100)}`).join('\n');
+  const list = top
+    .map(
+      (row, i) =>
+        `${i + 1}. [${row.entry.type}] ${row.entry.name}: ${summaryOf(row.entry).slice(0, 100)}`,
+    )
+    .join('\n');
   const template = config.rerankPrompt || CORE_DEFAULTS.rerankPrompt;
   const prompt =
     fill(template, { context: recentText, query, candidates: list }) +
@@ -492,7 +567,8 @@ export async function smartRerank(
     const reranked = top.map((row, i) => {
       const value = llmScores[i];
       const llmScore = typeof value === 'number' && value >= 1 && value <= 5 ? value : 3;
-      let score = (1 - blendWeight) * ((row.score - min) / range) + blendWeight * ((llmScore - 1) / 4);
+      let score =
+        (1 - blendWeight) * ((row.score - min) / range) + blendWeight * ((llmScore - 1) / 4);
       if (row.entry.anchor) score += anchorBoost;
       return { ...row, origScore: row.score, llmScore, score };
     });
@@ -500,7 +576,9 @@ export async function smartRerank(
     if (kept.length === 0) return candidates;
     kept.sort((a, b) => b.score - a.score);
     const lowest = kept[kept.length - 1].score;
-    const rest: Scored[] = candidates.slice(maxCandidates).map((row) => ({ ...row, origScore: row.score, score: Math.min(row.score, lowest * 0.99) }));
+    const rest: Scored[] = candidates
+      .slice(maxCandidates)
+      .map((row) => ({ ...row, origScore: row.score, score: Math.min(row.score, lowest * 0.99) }));
     return [...kept, ...rest];
   } catch (error) {
     opts.warn?.(`Rerank failed, keeping search order: ${errorMessage(error)}`);

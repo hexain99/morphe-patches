@@ -39,7 +39,15 @@
 //    a plugin that does not load in the app. -g0 leaves out debug info, which cuts the bytecode
 //    by about a quarter: stack traces give no source line or column.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,12 +60,19 @@ import { rolldown as tempura } from 'tempura/plugins';
 const root = dirname(fileURLToPath(import.meta.url));
 
 /** Where the package hermes-compiler, which package.json pins, keeps its compiler for each platform. */
-const HERMESC_BINARIES = { linux: 'linux64-bin/hermesc', darwin: 'osx-bin/hermesc', win32: 'win64-bin/hermesc.exe' };
+const HERMESC_BINARIES = {
+  linux: 'linux64-bin/hermesc',
+  darwin: 'osx-bin/hermesc',
+  win32: 'win64-bin/hermesc.exe',
+};
 
 /** The compiler of the hermes-compiler package for this machine, or undefined when it has none. */
 function packagedHermesc() {
   // The package's Linux compiler is built for x64 only.
-  const binary = process.platform === 'linux' && process.arch !== 'x64' ? undefined : HERMESC_BINARIES[process.platform];
+  const binary =
+    process.platform === 'linux' && process.arch !== 'x64'
+      ? undefined
+      : HERMESC_BINARIES[process.platform];
   const file = binary && join(root, 'node_modules/hermes-compiler/hermesc', binary);
   return file && existsSync(file) ? file : undefined;
 }
@@ -97,7 +112,9 @@ function extensionLicenseText(library) {
     const file = join(root, 'licenses', key);
     if (existsSync(file)) return readFileSync(file, 'utf8').trim();
   }
-  throw new Error(`${library.name} ${library.version} has no license text in notices or licenses/ (checked ${library.name} and ${library.license})`);
+  throw new Error(
+    `${library.name} ${library.version} has no license text in notices or licenses/ (checked ${library.name} and ${library.license})`,
+  );
 }
 
 /**
@@ -112,13 +129,19 @@ function packageDir(id) {
   if (id === '\0rolldown/runtime.js') return join(root, 'node_modules', 'rolldown');
   if (id.startsWith('\0')) {
     if (id.startsWith('\0palace:') || id.startsWith(TEXTS_PREFIX)) return undefined;
-    throw new Error(`Rolldown bundles the virtual module ${id.slice(1)}, whose license the about page cannot name`);
+    throw new Error(
+      `Rolldown bundles the virtual module ${id.slice(1)}, whose license the about page cannot name`,
+    );
   }
   const path = id.split(sep).join('/');
   const index = path.lastIndexOf('/node_modules/');
   if (index < 0) return undefined;
   const parts = path.slice(index + '/node_modules/'.length).split('/');
-  return join(path.slice(0, index), 'node_modules', ...parts.slice(0, parts[0].startsWith('@') ? 2 : 1));
+  return join(
+    path.slice(0, index),
+    'node_modules',
+    ...parts.slice(0, parts[0].startsWith('@') ? 2 : 1),
+  );
 }
 
 /**
@@ -138,9 +161,19 @@ function bundledPackages(output) {
     .map((dir) => {
       const meta = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
       const url = typeof meta.repository === 'string' ? meta.repository : meta.repository?.url;
-      return { name: meta.name, version: meta.version, license: meta.license, url: url ? url.replace(/^git\+/, '').replace(/\.git$/, '') : '', text: licenseText(dir, meta.name) };
+      return {
+        name: meta.name,
+        version: meta.version,
+        license: meta.license,
+        url: url ? url.replace(/^git\+/, '').replace(/\.git$/, '') : '',
+        text: licenseText(dir, meta.name),
+      };
     })
-    .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version, undefined, { numeric: true }));
+    .sort(
+      (a, b) =>
+        a.name.localeCompare(b.name) ||
+        a.version.localeCompare(b.version, undefined, { numeric: true }),
+    );
 }
 
 /**
@@ -154,12 +187,20 @@ function bundledPackages(output) {
  */
 function notices(output) {
   const packages = bundledPackages(output);
-  const palace = { name: 'Palace', version: '', license: 'GPL-3.0', url: '', text: readFileSync(PALACE_LICENSE, 'utf8').trim() };
+  const palace = {
+    name: 'Palace',
+    version: '',
+    license: 'GPL-3.0',
+    url: '',
+    text: readFileSync(PALACE_LICENSE, 'utf8').trim(),
+  };
   const files = (process.env.PALACE_LIBRARY_NOTICES || '').split(delimiter).filter(Boolean);
-  const extension = files.flatMap((file) => JSON.parse(readFileSync(file, 'utf8'))).map((library) => ({
-    ...library,
-    text: library.text ? library.text.trim() : extensionLicenseText(library),
-  }));
+  const extension = files
+    .flatMap((file) => JSON.parse(readFileSync(file, 'utf8')))
+    .map((library) => ({
+      ...library,
+      text: library.text ? library.text.trim() : extensionLicenseText(library),
+    }));
   return [palace, ...packages, ...extension];
 }
 
@@ -170,10 +211,12 @@ const INLINE_TEXT_BYTES = 256;
 const textsAsset = (id) => `crack-inject/texts/${id}.json.gz`;
 
 /** Where the build writes the texts of the bytecode `outFile`, next to it. */
-export const textsFile = (outFile) => join(dirname(outFile), `${basename(outFile, extname(outFile))}.texts.json.gz`);
+export const textsFile = (outFile) =>
+  join(dirname(outFile), `${basename(outFile, extname(outFile))}.texts.json.gz`);
 
 /** Where the build writes the chunks the bytecode `outFile` requires, one file name a line. */
-export const chunksFile = (outFile) => join(dirname(outFile), `${basename(outFile, extname(outFile))}.chunks`);
+export const chunksFile = (outFile) =>
+  join(dirname(outFile), `${basename(outFile, extname(outFile))}.chunks`);
 
 /** The plugin whose asset holds the open-source notices. */
 const NOTICES_PLUGIN = 'about';
@@ -186,7 +229,14 @@ function bigIntCalls(node) {
       const { span, raw } = child;
       const digits = raw.slice(0, -1).replaceAll('_', '');
       const argument = { type: 'StringLiteral', span, value: digits, raw: JSON.stringify(digits) };
-      node[key] = { type: 'CallExpression', span, ctxt: 0, callee: { type: 'Identifier', span, ctxt: 0, value: 'BigInt', optional: false }, arguments: [{ spread: null, expression: argument }], typeArguments: null };
+      node[key] = {
+        type: 'CallExpression',
+        span,
+        ctxt: 0,
+        callee: { type: 'Identifier', span, ctxt: 0, value: 'BigInt', optional: false },
+        arguments: [{ spread: null, expression: argument }],
+        typeArguments: null,
+      };
     } else bigIntCalls(child);
   }
 }
@@ -210,7 +260,8 @@ function hermesPackages() {
   return {
     name: 'palace-hermes-packages',
     transform(code, id) {
-      if (!id.includes('/node_modules/') || !/\.[cm]?js$/.test(id) || !/\bclass\b|\dn\b/.test(code)) return null;
+      if (!id.includes('/node_modules/') || !/\.[cm]?js$/.test(id) || !/\bclass\b|\dn\b/.test(code))
+        return null;
       const program = parseSync(code, { syntax: 'ecmascript', isModule: 'unknown' });
       bigIntCalls(program);
       return transformSync(program, {
@@ -219,7 +270,17 @@ function hermesPackages() {
         // Node 24 runs all of a package's other syntax, so only the class transforms run. Without the
         // ones for class members, lowering a class drops its fields. A lowered class is a function
         // in strict mode, which may not have default parameters, so those are lowered too.
-        env: { targets: 'node 24', include: ['transform-parameters', 'transform-class-properties', 'transform-private-methods', 'transform-private-property-in-object', 'transform-class-static-block', 'transform-classes'] },
+        env: {
+          targets: 'node 24',
+          include: [
+            'transform-parameters',
+            'transform-class-properties',
+            'transform-private-methods',
+            'transform-private-property-in-object',
+            'transform-class-static-block',
+            'transform-classes',
+          ],
+        },
         jsc: { parser: { syntax: 'ecmascript' }, externalHelpers: true },
       }).code;
     },
@@ -237,14 +298,28 @@ function hermesPackages() {
 const BUNDLER = {
   tsconfig: join(root, 'tsconfig.json'),
   logLevel: 'warn',
-  resolve: { alias: { 'node:crypto': join(root, 'lib/node/crypto.ts'), 'node:buffer': join(root, 'lib/node/buffer.ts') } },
-  transform: { define: { 'process.platform': '"darwin"', 'process.arch': '"arm64"', 'process.env': '{}' } },
+  resolve: {
+    alias: {
+      'node:crypto': join(root, 'lib/node/crypto.ts'),
+      'node:buffer': join(root, 'lib/node/buffer.ts'),
+    },
+  },
+  transform: {
+    define: { 'process.platform': '"darwin"', 'process.arch': '"arm64"', 'process.env': '{}' },
+  },
 };
 
 /** The exports of the module `file`, run in Node.js. */
 async function evaluate(file) {
-  const bundled = await build({ ...BUNDLER, input: file, write: false, output: { format: 'esm', codeSplitting: false } });
-  return import(`data:text/javascript;base64,${Buffer.from(bundled.output[0].code).toString('base64')}`);
+  const bundled = await build({
+    ...BUNDLER,
+    input: file,
+    write: false,
+    output: { format: 'esm', codeSplitting: false },
+  });
+  return import(
+    `data:text/javascript;base64,${Buffer.from(bundled.output[0].code).toString('base64')}`
+  );
 }
 
 /** The ID a text module has in the bundle, and the path it came from. */
@@ -270,7 +345,8 @@ function textsModules(texts) {
     const lazy = [];
     for (const [name, value] of Object.entries(exports)) {
       const json = JSON.stringify(value);
-      if (json === undefined || !isDeepStrictEqual(JSON.parse(json), value)) throw new Error(`${key}: export ${name} is not JSON data`);
+      if (json === undefined || !isDeepStrictEqual(JSON.parse(json), value))
+        throw new Error(`${key}: export ${name} is not JSON data`);
       if (json.length < INLINE_TEXT_BYTES) {
         inline[name] = value;
       } else {
@@ -295,7 +371,13 @@ module.exports = function (asset, key) {
     resolveId(source, importer) {
       if (source === 'palace:notices' || source === 'palace:texts') return `\0${source}`;
       // The path is relative to this directory: it names the module in the texts file.
-      if (source.endsWith('.texts.ts') && importer) return TEXTS_PREFIX + relative(root, resolve(dirname(importer), source)).split(sep).join('/');
+      if (source.endsWith('.texts.ts') && importer)
+        return (
+          TEXTS_PREFIX +
+          relative(root, resolve(dirname(importer), source))
+            .split(sep)
+            .join('/')
+        );
       return null;
     },
     async load(id) {
@@ -303,7 +385,11 @@ module.exports = function (asset, key) {
       // The packages are known only once Rolldown has rendered the bundle, so bundle() fills them in
       // then. Palace's license alone is far over INLINE_TEXT_BYTES, so NOTICES is a lazy text.
       if (id === '\0palace:notices') return stub('palace:notices', { NOTICES: notices([]) });
-      if (id.startsWith(TEXTS_PREFIX)) return stub(id.slice(TEXTS_PREFIX.length), await evaluate(join(root, id.slice(TEXTS_PREFIX.length))));
+      if (id.startsWith(TEXTS_PREFIX))
+        return stub(
+          id.slice(TEXTS_PREFIX.length),
+          await evaluate(join(root, id.slice(TEXTS_PREFIX.length))),
+        );
       return null;
     },
   };
@@ -337,7 +423,10 @@ async function bundle(input, texts, split) {
       // plugin gets palace.chunks.require as its `require`. These go around the minified code, which
       // would otherwise rewrite the chunk's name, which Palace registers it under, in other quotes.
       ...(split && {
-        postBanner: (chunk) => (chunk.isEntry ? '(function (require) {' : `palace.chunks.define(${JSON.stringify(chunk.fileName)}, function (require, module, exports) {`),
+        postBanner: (chunk) =>
+          chunk.isEntry
+            ? '(function (require) {'
+            : `palace.chunks.define(${JSON.stringify(chunk.fileName)}, function (require, module, exports) {`,
         postFooter: (chunk) => (chunk.isEntry ? '})(palace.chunks.require);' : '});'),
       }),
     },
@@ -368,11 +457,15 @@ const HELPERS = '@oxc-project/runtime';
  * license the about page shows: Rolldown carries its own copy of them.
  */
 function checkHelpers(output) {
-  const { version } = JSON.parse(readFileSync(join(root, 'node_modules', HELPERS, 'package.json'), 'utf8'));
+  const { version } = JSON.parse(
+    readFileSync(join(root, 'node_modules', HELPERS, 'package.json'), 'utf8'),
+  );
   const prefix = `\0${HELPERS.replace('/', '+')}@`;
   for (const module of output.flatMap((chunk) => chunk.moduleIds)) {
     if (module.startsWith(prefix) && !module.startsWith(`${prefix}${version}/`)) {
-      throw new Error(`Rolldown bundles ${module.slice(1).split('/')[0]}, but package.json has ${HELPERS} ${version}. Pin the version Rolldown bundles.`);
+      throw new Error(
+        `Rolldown bundles ${module.slice(1).split('/')[0]}, but package.json has ${HELPERS} ${version}. Pin the version Rolldown bundles.`,
+      );
     }
   }
 }
@@ -394,7 +487,11 @@ function checkHelpers(output) {
  */
 export async function buildPlugins(ids = pluginIds()) {
   const texts = {};
-  const output = await bundle(Object.fromEntries(ids.map((id) => [id, pluginEntry(id)])), texts, true);
+  const output = await bundle(
+    Object.fromEntries(ids.map((id) => [id, pluginEntry(id)])),
+    texts,
+    true,
+  );
   checkHelpers(output);
   const byName = new Map(output.map((chunk) => [chunk.fileName, chunk]));
   const plugins = {};
@@ -409,8 +506,17 @@ export async function buildPlugins(ids = pluginIds()) {
     const required = requiredChunks(chunk, byName);
     // A plugin's texts are an asset the patch that embeds it adds, so only it can read them.
     for (const file of [chunk.fileName, ...required]) {
-      const foreign = byName.get(file).moduleIds.find((module) => module.startsWith(TEXTS_PREFIX) && textsOwner(module.slice(TEXTS_PREFIX.length)) !== chunk.name);
-      if (foreign) throw new Error(`Plugin ${chunk.name} imports the text module ${foreign.slice(TEXTS_PREFIX.length)} of another plugin`);
+      const foreign = byName
+        .get(file)
+        .moduleIds.find(
+          (module) =>
+            module.startsWith(TEXTS_PREFIX) &&
+            textsOwner(module.slice(TEXTS_PREFIX.length)) !== chunk.name,
+        );
+      if (foreign)
+        throw new Error(
+          `Plugin ${chunk.name} imports the text module ${foreign.slice(TEXTS_PREFIX.length)} of another plugin`,
+        );
     }
     plugins[chunk.name] = { source: chunk.code, chunks: required };
   }
@@ -423,12 +529,20 @@ function compile(source, outFile) {
   const name = `${basename(outFile, extname(outFile))}.js`;
   try {
     writeFileSync(join(directory, name), source);
-    execFileSync(HERMESC, ['-O', '-g0', '-block-scoping', '-emit-binary', '-out', resolve(outFile), name], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] });
+    execFileSync(
+      HERMESC,
+      ['-O', '-g0', '-block-scoping', '-emit-binary', '-out', resolve(outFile), name],
+      { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
   } catch (error) {
     if (error.code === 'ENOENT') {
-      throw new Error(`${HERMESC} not found. Run npm ci for the hermes-compiler package, install hermesc for bytecode version 96, or set HERMESC.`);
+      throw new Error(
+        `${HERMESC} not found. Run npm ci for the hermes-compiler package, install hermesc for bytecode version 96, or set HERMESC.`,
+      );
     }
-    throw new Error(`hermesc rejected ${name}:\n${`${error.stdout || ''}${error.stderr || ''}`.trim()}`);
+    throw new Error(
+      `hermesc rejected ${name}:\n${`${error.stdout || ''}${error.stderr || ''}`.trim()}`,
+    );
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -436,7 +550,8 @@ function compile(source, outFile) {
 
 /** Writes the texts of a script next to its bytecode `outFile`, or removes the file when it has none. */
 function writeTexts(outFile, texts) {
-  if (texts && Object.keys(texts).length) writeFileSync(textsFile(outFile), gzipSync(JSON.stringify(texts), { level: 9 }));
+  if (texts && Object.keys(texts).length)
+    writeFileSync(textsFile(outFile), gzipSync(JSON.stringify(texts), { level: 9 }));
   else rmSync(textsFile(outFile), { force: true });
 }
 
@@ -478,7 +593,8 @@ export function writePlugins({ plugins, chunks, texts }, outDir, sources) {
     compile(plugin.source, out);
     if (sources) writeFileSync(join(outDir, `${id}.js`), plugin.source);
     writeTexts(out, texts[id]);
-    if (plugin.chunks.length) writeFileSync(chunksFile(out), plugin.chunks.map((name) => `${bytecode(name)}\n`).join(''));
+    if (plugin.chunks.length)
+      writeFileSync(chunksFile(out), plugin.chunks.map((name) => `${bytecode(name)}\n`).join(''));
     else rmSync(chunksFile(out), { force: true });
   }
 }
@@ -490,16 +606,37 @@ export function writePlugins({ plugins, chunks, texts }, outDir, sources) {
 function sizeReport({ plugins, chunks }, outDir) {
   const read = (file) => (existsSync(file) ? readFileSync(file) : Buffer.alloc(0));
   const rows = [
-    ...Object.keys(plugins).map((id) => [id, [join(outDir, `${id}.hbc`), textsFile(join(outDir, `${id}.hbc`))]]),
-    ...Object.keys(chunks).map((name) => [`chunks/${basename(name, '.js')}`, [join(outDir, 'chunks', `${basename(name, '.js')}.hbc`)]]),
+    ...Object.keys(plugins).map((id) => [
+      id,
+      [join(outDir, `${id}.hbc`), textsFile(join(outDir, `${id}.hbc`))],
+    ]),
+    ...Object.keys(chunks).map((name) => [
+      `chunks/${basename(name, '.js')}`,
+      [join(outDir, 'chunks', `${basename(name, '.js')}.hbc`)],
+    ]),
   ].map(([name, files]) => {
     const data = files.map(read);
-    return { name, bytes: data.reduce((sum, d) => sum + d.length, 0), deflated: data.reduce((sum, d) => sum + (d.length && deflateRawSync(d, { level: 9 }).length), 0) };
+    return {
+      name,
+      bytes: data.reduce((sum, d) => sum + d.length, 0),
+      deflated: data.reduce(
+        (sum, d) => sum + (d.length && deflateRawSync(d, { level: 9 }).length),
+        0,
+      ),
+    };
   });
   rows.sort((a, b) => b.bytes - a.bytes);
-  rows.push({ name: '**Total**', bytes: rows.reduce((sum, row) => sum + row.bytes, 0), deflated: rows.reduce((sum, row) => sum + row.deflated, 0) });
+  rows.push({
+    name: '**Total**',
+    bytes: rows.reduce((sum, row) => sum + row.bytes, 0),
+    deflated: rows.reduce((sum, row) => sum + row.deflated, 0),
+  });
   const kib = (bytes) => `${(bytes / 1024).toFixed(1)} KiB`;
-  return ['| Script | Size | Deflated |', '| --- | ---: | ---: |', ...rows.map((row) => `| ${row.name} | ${kib(row.bytes)} | ${kib(row.deflated)} |`)].join('\n');
+  return [
+    '| Script | Size | Deflated |',
+    '| --- | ---: | ---: |',
+    ...rows.map((row) => `| ${row.name} | ${kib(row.bytes)} | ${kib(row.deflated)} |`),
+  ].join('\n');
 }
 
 /**
@@ -508,14 +645,19 @@ function sizeReport({ plugins, chunks }, outDir) {
  * keeps its names in a function of its own, so joined they run as they would one after another.
  */
 export function compilePalace(dir, outFile) {
-  const names = readdirSync(dir).filter((name) => name.endsWith('.js')).sort();
+  const names = readdirSync(dir)
+    .filter((name) => name.endsWith('.js'))
+    .sort();
   mkdirSync(dirname(outFile), { recursive: true });
   compile(names.map((name) => readFileSync(join(dir, name), 'utf8')).join('\n'), outFile);
   return names;
 }
 
 /** The entry point of the plugin in the directory `id`, src/index.ts before src/index.tsx, or undefined. */
-const findPluginEntry = (id) => ['index.ts', 'index.tsx'].map((name) => join(root, id, 'src', name)).find((file) => existsSync(file));
+const findPluginEntry = (id) =>
+  ['index.ts', 'index.tsx']
+    .map((name) => join(root, id, 'src', name))
+    .find((file) => existsSync(file));
 
 /** The entry point of the plugin `id`. */
 export function pluginEntry(id) {
@@ -539,7 +681,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const outIndex = args.indexOf('--out-dir');
   const palaceIndex = args.indexOf('--palace');
   const outDir = resolve(outIndex >= 0 ? args[outIndex + 1] : join(root, 'dist'));
-  const named = args.filter((arg, index) => !arg.startsWith('--') && !['--out-dir', '--palace'].includes(args[index - 1]));
+  const named = args.filter(
+    (arg, index) => !arg.startsWith('--') && !['--out-dir', '--palace'].includes(args[index - 1]),
+  );
 
   if (palaceIndex >= 0) {
     const out = join(outDir, 'palace.hbc');
@@ -551,7 +695,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     writePlugins(built, outDir, outIndex < 0);
     const report = sizeReport(built, outDir);
     console.log(`built ${pluginIds().length} plugins in ${outDir}\n\n${report}`);
-    if (process.env.PALACE_SIZE_REPORT) writeFileSync(process.env.PALACE_SIZE_REPORT, `### Palace plugin sizes\n\n${report}\n`);
+    if (process.env.PALACE_SIZE_REPORT)
+      writeFileSync(process.env.PALACE_SIZE_REPORT, `### Palace plugin sizes\n\n${report}\n`);
   }
   const targets = named.map((id) => [id, pluginEntry(id)]);
   if (args.includes('--probe')) targets.push(['hermes-probe', PROBE_ENTRY]);

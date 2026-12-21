@@ -20,11 +20,16 @@ export function pack(vector: ArrayLike<number>): string {
   let most = 0;
   for (let i = 0; i < vector.length; i++) most = Math.max(most, Math.abs(vector[i]));
   const bytes: number[] = [];
-  for (let i = 0; i < vector.length; i++) bytes.push(Math.round((vector[i] / (most || 1)) * 127) & 255);
+  for (let i = 0; i < vector.length; i++)
+    bytes.push(Math.round((vector[i] / (most || 1)) * 127) & 255);
   let text = '';
   for (let i = 0; i < bytes.length; i += 3) {
     const group = (bytes[i] << 16) | ((bytes[i + 1] || 0) << 8) | (bytes[i + 2] || 0);
-    text += ALPHABET[group >> 18] + ALPHABET[(group >> 12) & 63] + (i + 1 < bytes.length ? ALPHABET[(group >> 6) & 63] : '=') + (i + 2 < bytes.length ? ALPHABET[group & 63] : '=');
+    text +=
+      ALPHABET[group >> 18] +
+      ALPHABET[(group >> 12) & 63] +
+      (i + 1 < bytes.length ? ALPHABET[(group >> 6) & 63] : '=') +
+      (i + 2 < bytes.length ? ALPHABET[group & 63] : '=');
   }
   return text;
 }
@@ -34,7 +39,9 @@ export function unpack(text: string): Float32Array | null {
   const clean = text.replace(/=+$/, '');
   const values: number[] = [];
   for (let i = 0; i < clean.length; i += 4) {
-    const digits = [0, 1, 2, 3].map((at) => (i + at < clean.length ? ALPHABET.indexOf(clean[i + at]) : 0));
+    const digits = [0, 1, 2, 3].map((at) =>
+      i + at < clean.length ? ALPHABET.indexOf(clean[i + at]) : 0,
+    );
     if (digits.some((digit) => digit < 0)) return null;
     const group = (digits[0] << 18) | (digits[1] << 12) | (digits[2] << 6) | digits[3];
     const count = Math.min(3, Math.floor(((clean.length - i) * 3) / 4));

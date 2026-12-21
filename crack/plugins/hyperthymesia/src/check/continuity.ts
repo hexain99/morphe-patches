@@ -1,6 +1,6 @@
 // The continuity check: when the story has finished a reply, whether one of its sentences
 // contradicts what the room remembers. The sentences worth asking about are found on the device
-// (candidates.ts), by their words and, in a room with an encoder on the device, by their meaning,
+// (candidates.ts), by their words and, in a room with an encoder on the device, by semantic search,
 // and a reply with none asks nothing. The others go to a decision model in one
 // request, one yes-or-no question per pair, and only the surest contradiction is kept, as a flag on
 // that reply for the player to read. Nothing here changes a message, and nothing waits for it: the
@@ -56,17 +56,25 @@ export interface ContinuityDeps {
   /** The texts of the chat's messages nothing was learned from yet. */
   tail(chatId: string): readonly string[];
   /**
-   * For each text, the revisions of the entries close to it in meaning, nearest first, worked out
-   * on the device. Null when the room cannot compare by meaning. Without it sentences are paired by words only.
+   * For each text, the revisions of the entries semantically close to it, nearest first, worked out
+   * on the device. Null when the room cannot compare by semantic search. Without it sentences are paired by words only.
    */
-  near?(chatId: string, entries: readonly Entry[], texts: readonly string[]): Promise<readonly (readonly { revision: number }[])[] | null>;
+  near?(
+    chatId: string,
+    entries: readonly Entry[],
+    texts: readonly string[],
+  ): Promise<readonly (readonly { revision: number }[])[] | null>;
   warn(message: string): void;
   log(message: string): void;
 }
 
 function question(pair: Pair): NoulQuestion {
   return {
-    instructions: renderQuestion({ memory: statement(pair.entry), passage: pair.passage, around: pair.around }),
+    instructions: renderQuestion({
+      memory: statement(pair.entry),
+      passage: pair.passage,
+      around: pair.around,
+    }),
     criteria: {
       true: 'The sentence states as fact, in the present of the story, something that cannot be true while the memory holds, and nothing in the reply or player_message explains the change.',
       false:
@@ -107,16 +115,32 @@ export function createContinuity(deps: ContinuityDeps): Continuity {
     notify();
   }
 
-  /** The entries close in meaning to the reply's sentences that no entry's words answered, by the sentence's place. */
-  async function nearOf(chatId: string, view: RoomView, reply: string): Promise<Map<number, readonly { revision: number }[]>> {
+  /** The entries semantically close to the reply's sentences that no entry's words answered, by the sentence's place. */
+  async function nearOf(
+    chatId: string,
+    view: RoomView,
+    reply: string,
+  ): Promise<Map<number, readonly { revision: number }[]>> {
     const asked = deps.near ? unmatched(view, reply) : [];
     if (!deps.near || !asked.length) return new Map();
     const all = sentences(reply);
-    const found = await deps.near(chatId, view.entries, asked.map((index) => all[index]));
+    const found = await deps.near(
+      chatId,
+      view.entries,
+      asked.map((index) => all[index]),
+    );
     return new Map(found ? asked.map((index, at) => [index, found[at] ?? []]) : []);
   }
 
-  async function check(chatId: string, held: Room, messageId: string, reply: string, credential: string, view: RoomView, signal: AbortSignalLike): Promise<void> {
+  async function check(
+    chatId: string,
+    held: Room,
+    messageId: string,
+    reply: string,
+    credential: string,
+    view: RoomView,
+    signal: AbortSignalLike,
+  ): Promise<void> {
     // Read through a function, since the chat can move on during each wait.
     const stopped = () => signal.aborted;
     const tail = deps.tail(chatId).filter((text) => text !== reply);
@@ -127,15 +151,31 @@ export function createContinuity(deps: ContinuityDeps): Continuity {
       held.cancel = undefined;
       return;
     }
-    const questions = Object.fromEntries(pairs.map((pair, index) => [`pair_${index}`, question(pair)]));
-    const answer = await deps.ai.decide({ player_message: held.asked }, questions, { credential, timeoutMs: TIMEOUT_MS, signal });
+    const questions = Object.fromEntries(
+      pairs.map((pair, index) => [`pair_${index}`, question(pair)]),
+    );
+    const answer = await deps.ai.decide({ player_message: held.asked }, questions, {
+      credential,
+      timeoutMs: TIMEOUT_MS,
+      signal,
+    });
     if (stopped()) return;
     held.cancel = undefined;
-    if (!answer.ok) return deps.warn(`Cannot check the reply ${messageId} of chat ${chatId} against its memories, so it is left alone: ${answer.error.message}`);
-    for (const usage of answer.usage) deps.log(`Continuity check for chat ${chatId}: ${pairs.length} pairs, ${usage.inTok} in, ${usage.outTok} out`);
-    const scored = pairs.map((pair, index) => ({ pair, probability: answer.value.probabilities[`pair_${index}`] })).filter((each) => each.probability >= CONTRADICTS);
+    if (!answer.ok)
+      return deps.warn(
+        `Cannot check the reply ${messageId} of chat ${chatId} against its memories, so it is left alone: ${answer.error.message}`,
+      );
+    for (const usage of answer.usage)
+      deps.log(
+        `Continuity check for chat ${chatId}: ${pairs.length} pairs, ${usage.inTok} in, ${usage.outTok} out`,
+      );
+    const scored = pairs
+      .map((pair, index) => ({ pair, probability: answer.value.probabilities[`pair_${index}`] }))
+      .filter((each) => each.probability >= CONTRADICTS);
     if (!scored.length) return;
-    const { pair, probability } = scored.reduce((surest, each) => (each.probability > surest.probability ? each : surest));
+    const { pair, probability } = scored.reduce((surest, each) =>
+      each.probability > surest.probability ? each : surest,
+    );
     held.flag = { messageId, reply, passage: pair.passage, entry: pair.entry, probability };
     notify();
   }

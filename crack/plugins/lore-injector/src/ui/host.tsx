@@ -48,8 +48,15 @@ function SettingsScreen(props: ScreenProps<Params>) {
       app.store.settings.save();
       refresh();
     },
-    alert: (message) => void showDialog({ title: UI_TITLE, description: message, primaryLabel: '확인' }),
-    confirm: async (message, okLabel = '확인') => (await showDialog({ title: UI_TITLE, description: message, primaryLabel: okLabel, secondaryLabel: '취소' })) === 'primary',
+    alert: (message) =>
+      void showDialog({ title: UI_TITLE, description: message, primaryLabel: '확인' }),
+    confirm: async (message, okLabel = '확인') =>
+      (await showDialog({
+        title: UI_TITLE,
+        description: message,
+        primaryLabel: okLabel,
+        secondaryLabel: '취소',
+      })) === 'primary',
   };
 
   const Body = screen.body;

@@ -59,7 +59,8 @@ function withAnswer(rest: unknown[], answered: (accepted: boolean) => void): unk
   return wrapped;
 }
 
-const chatIdOf = (value: unknown): string | null => (isRecord(value) && typeof value.chatId === 'string' && value.chatId ? value.chatId : null);
+const chatIdOf = (value: unknown): string | null =>
+  isRecord(value) && typeof value.chatId === 'string' && value.chatId ? value.chatId : null;
 
 /** Watches Crack's Socket.IO client, now when its module has loaded or else when it loads. Returns the undo. */
 export function watchSocket(watcher: SocketWatcher): () => void {
@@ -73,59 +74,93 @@ export function watchSocket(watcher: SocketWatcher): () => void {
     }
   };
   let unhook: (() => void) | null = null;
-  const stopWaiting = palace.modules.getModules(palace.modules.withProps('io', 'Manager', 'Socket'), (exports) => {
-    if (unhook || !isSocketModule(exports)) return;
-    const prototype = exports.Socket.prototype;
-    const unhookEmit = palace.patcher.instead(prototype, 'emit', function (this: unknown, args: unknown[], emit: Emit) {
-      const [event, payload, ...rest] = args;
-      const chatId = chatIdOf(payload);
-      if (!chatId || !isRecord(payload)) return emit(...args);
-      if (event === 'enter' && isRecord(this)) entered.set(this, chatId);
-      if (event === 'reroll') {
-        let holding: Promise<void> | null = null;
-        try {
-          holding = watcher.onReroll(chatId);
-        } catch (error) {
-          watcher.warn(`Watching a reroll failed: ${errorMessage(error)}`);
-        }
-        const answered = withAnswer(rest, (accepted) => guarded('a reroll\'s answer', () => watcher.onRerolled(chatId, accepted)));
-        if (!holding) return emit(event, payload, ...answered);
-        void holding.catch((error: unknown) => watcher.warn(`Holding a reroll failed: ${errorMessage(error)}`)).then(() => emit(event, payload, ...answered));
-        return this;
+  const stopWaiting = palace.modules.getModules(
+    palace.modules.withProps('io', 'Manager', 'Socket'),
+    (exports) => {
+      if (unhook || !isSocketModule(exports)) return;
+      const prototype = exports.Socket.prototype;
+      const unhookEmit = palace.patcher.instead(
+        prototype,
+        'emit',
+        function (this: unknown, args: unknown[], emit: Emit) {
+          const [event, payload, ...rest] = args;
+          const chatId = chatIdOf(payload);
+          if (!chatId || !isRecord(payload)) return emit(...args);
+          if (event === 'enter' && isRecord(this)) entered.set(this, chatId);
+          if (event === 'reroll') {
+            let holding: Promise<void> | null = null;
+            try {
+              holding = watcher.onReroll(chatId);
+            } catch (error) {
+              watcher.warn(`Watching a reroll failed: ${errorMessage(error)}`);
+            }
+            const answered = withAnswer(rest, (accepted) =>
+              guarded("a reroll's answer", () => watcher.onRerolled(chatId, accepted)),
+            );
+            if (!holding) return emit(event, payload, ...answered);
+            void holding
+              .catch((error: unknown) =>
+                watcher.warn(`Holding a reroll failed: ${errorMessage(error)}`),
+              )
+              .then(() => emit(event, payload, ...answered));
+            return this;
+          }
+          const { message } = payload;
+          if (event !== 'send' || typeof message !== 'string') return emit(...args);
+          let sending = message;
+          guarded('a send', () => void (sending = watcher.onSend(chatId, message)));
+          const answered = withAnswer(
+            rest,
+            (accepted) => accepted || guarded('a refused send', () => watcher.onRefused(chatId)),
+          );
+          return emit(
+            event,
+            sending === message ? payload : { ...payload, message: sending },
+            ...answered,
+          );
+        },
+      );
+      let unhookReceived = () => {};
+      if (typeof prototype.emitEvent === 'function') {
+        unhookReceived = palace.patcher.before(prototype, 'emitEvent', function (args) {
+          // emitEvent takes one list: the event's name and what came with it.
+          const [event, payload] = Array.isArray(args[0]) ? (args[0] as unknown[]) : [];
+          if (
+            (event !== MESSAGE_STORED && event !== REPLY_PIECE && event !== REPLY_FINISHED) ||
+            !isRecord(payload) ||
+            !isRecord(payload.data)
+          )
+            return;
+          const { data } = payload;
+          const chatId = chatIdOf(data) || (isRecord(this) ? entered.get(this) : undefined);
+          if (!chatId) return;
+          if (event === MESSAGE_STORED) {
+            const { _id: id, content } = data;
+            if (typeof id === 'string' && typeof content === 'string')
+              guarded('a stored message', () => watcher.onStored(chatId, id, content));
+          } else if (event === REPLY_PIECE) {
+            if (typeof data.chunk === 'string' && data.chunk.trim())
+              guarded('a piece of a reply', () => watcher.onChunk(chatId));
+          } else {
+            const { _id: id, content } = data;
+            const reply =
+              payload.result !== undefined && payload.result !== 'success'
+                ? null
+                : typeof id === 'string' && typeof content === 'string' && content.trim()
+                  ? { id, content }
+                  : null;
+            guarded('a reply', () =>
+              watcher.onReply(chatId, data.isSummaryCreated === true, reply),
+            );
+          }
+        });
       }
-      const { message } = payload;
-      if (event !== 'send' || typeof message !== 'string') return emit(...args);
-      let sending = message;
-      guarded('a send', () => void (sending = watcher.onSend(chatId, message)));
-      const answered = withAnswer(rest, (accepted) => accepted || guarded('a refused send', () => watcher.onRefused(chatId)));
-      return emit(event, sending === message ? payload : { ...payload, message: sending }, ...answered);
-    });
-    let unhookReceived = () => {};
-    if (typeof prototype.emitEvent === 'function') {
-      unhookReceived = palace.patcher.before(prototype, 'emitEvent', function (args) {
-        // emitEvent takes one list: the event's name and what came with it.
-        const [event, payload] = Array.isArray(args[0]) ? (args[0] as unknown[]) : [];
-        if ((event !== MESSAGE_STORED && event !== REPLY_PIECE && event !== REPLY_FINISHED) || !isRecord(payload) || !isRecord(payload.data)) return;
-        const { data } = payload;
-        const chatId = chatIdOf(data) || (isRecord(this) ? entered.get(this) : undefined);
-        if (!chatId) return;
-        if (event === MESSAGE_STORED) {
-          const { _id: id, content } = data;
-          if (typeof id === 'string' && typeof content === 'string') guarded('a stored message', () => watcher.onStored(chatId, id, content));
-        } else if (event === REPLY_PIECE) {
-          if (typeof data.chunk === 'string' && data.chunk.trim()) guarded('a piece of a reply', () => watcher.onChunk(chatId));
-        } else {
-          const { _id: id, content } = data;
-          const reply = payload.result !== undefined && payload.result !== 'success' ? null : typeof id === 'string' && typeof content === 'string' && content.trim() ? { id, content } : null;
-          guarded('a reply', () => watcher.onReply(chatId, data.isSummaryCreated === true, reply));
-        }
-      });
-    }
-    unhook = () => {
-      unhookEmit();
-      unhookReceived();
-    };
-  });
+      unhook = () => {
+        unhookEmit();
+        unhookReceived();
+      };
+    },
+  );
   return () => {
     stopWaiting();
     if (unhook) unhook();

@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "singleQuote": true,
+  "ignorePatterns": [
+    "*.md",
+    "*.hbs",
+    "*.texts.ts",
+    "*/drizzle/**",
+    "**/fixtures/**",
+    "hyperthymesia/scripts/eval/*.json"
+  ]
+}

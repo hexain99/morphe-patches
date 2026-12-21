@@ -9,10 +9,16 @@ import { customType, sqliteTable, text } from 'drizzle-orm/sqlite-core';
  * order of their numbers, as from the userscript's IndexedDB; text in the others, read back in the
  * order they were added.
  */
-const key = (type: 'integer' | 'text') => customType<{ data: string | number; notNull: true }>({ dataType: () => type })('key').primaryKey();
+const key = (type: 'integer' | 'text') =>
+  customType<{ data: string | number; notNull: true }>({ dataType: () => type })(
+    'key',
+  ).primaryKey();
 
 function keyValueTable(name: string, keyType: 'integer' | 'text') {
-  return sqliteTable(name, { key: key(keyType), value: text('value', { mode: 'json' }).$type<unknown>().notNull() });
+  return sqliteTable(name, {
+    key: key(keyType),
+    value: text('value', { mode: 'json' }).$type<unknown>().notNull(),
+  });
 }
 
 export type KeyValueTable = ReturnType<typeof keyValueTable>;

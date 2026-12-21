@@ -7,7 +7,19 @@
 import { getTableColumns } from 'drizzle-orm';
 import { inArray, sql } from 'drizzle-orm/sql';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
-import { checkpoint, collection, cue, evidence, extractionWork, node, pin, revision, role, room, span } from '../schema.ts';
+import {
+  checkpoint,
+  collection,
+  cue,
+  evidence,
+  extractionWork,
+  node,
+  pin,
+  revision,
+  role,
+  room,
+  span,
+} from '../schema.ts';
 import { decrypt, encrypt, isAgeArmor } from './age.ts';
 import { newId } from './graph.ts';
 import type { Orm } from '../../../lib/database.ts';
@@ -29,14 +41,26 @@ export interface MemoryFile {
 }
 
 /** What packing a file takes of the device's binary methods. */
-export type FileBinary = Pick<Binary, 'utf8Encode' | 'utf8Decode' | 'gzip' | 'gunzip' | 'randomBytes'>;
+export type FileBinary = Pick<
+  Binary,
+  'utf8Encode' | 'utf8Decode' | 'gzip' | 'gunzip' | 'randomBytes'
+>;
 
 /** SQLite takes at most 999 parameters a statement on older Android. */
 const PARAMETERS = 900;
 
 export async function exportMemories(orm: Orm): Promise<MemoryFile> {
-  const entries = await Promise.all(Object.entries(TABLES).map(async ([name, table]) => [name, await orm.select().from(table as SQLiteTable)] as const));
-  return { format: MEMORY_FORMAT, version: MEMORY_VERSION, exportedAt: Date.now(), tables: Object.fromEntries(entries) as MemoryFile['tables'] };
+  const entries = await Promise.all(
+    Object.entries(TABLES).map(
+      async ([name, table]) => [name, await orm.select().from(table as SQLiteTable)] as const,
+    ),
+  );
+  return {
+    format: MEMORY_FORMAT,
+    version: MEMORY_VERSION,
+    exportedAt: Date.now(),
+    tables: Object.fromEntries(entries) as MemoryFile['tables'],
+  };
 }
 
 function rowsOf(name: string, table: SQLiteTable, raw: unknown): Record<string, unknown>[] {
@@ -47,7 +71,14 @@ function rowsOf(name: string, table: SQLiteTable, raw: unknown): Record<string, 
     return Object.fromEntries(
       columns.map(([key, column]) => {
         const value = row[key] ?? null;
-        const fits = value === null ? !column.notNull : column.dataType === 'number' ? Number.isSafeInteger(value) : column.dataType === 'boolean' ? typeof value === 'boolean' : typeof value === 'string';
+        const fits =
+          value === null
+            ? !column.notNull
+            : column.dataType === 'number'
+              ? Number.isSafeInteger(value)
+              : column.dataType === 'boolean'
+                ? typeof value === 'boolean'
+                : typeof value === 'string';
         if (!fits) throw new Error(`기억 파일의 ${name}.${key} 값이 잘못됨`);
         return [key, value];
       }),
@@ -58,17 +89,30 @@ function rowsOf(name: string, table: SQLiteTable, raw: unknown): Record<string, 
 /** Whether the file's text is encrypted, and needs its password to be read. */
 export const isEncrypted = isAgeArmor;
 
-const passwordBytes = async (binary: FileBinary, password: string) => toBytes(await binary.utf8Encode(password));
+const passwordBytes = async (binary: FileBinary, password: string) =>
+  toBytes(await binary.utf8Encode(password));
 
 /** The file's text, encrypted to the password unless it is ''. */
-export async function writeMemoryFile(binary: FileBinary, file: MemoryFile, password = ''): Promise<string> {
+export async function writeMemoryFile(
+  binary: FileBinary,
+  file: MemoryFile,
+  password = '',
+): Promise<string> {
   const packed = await binary.gzip(await binary.utf8Encode(JSON.stringify(file)));
   if (!password) return `${MEMORY_FORMAT}\n${packed}`;
-  return encrypt(async (count) => toBytes(await binary.randomBytes(count)), await passwordBytes(binary, password), toBytes(packed));
+  return encrypt(
+    async (count) => toBytes(await binary.randomBytes(count)),
+    await passwordBytes(binary, password),
+    toBytes(packed),
+  );
 }
 
 /** The memory file in a file's text, with the password it was encrypted to. Throws, with why for the player, for anything else. */
-export async function readMemoryFile(binary: FileBinary, text: string, password = ''): Promise<MemoryFile> {
+export async function readMemoryFile(
+  binary: FileBinary,
+  text: string,
+  password = '',
+): Promise<MemoryFile> {
   let packed: string;
   if (isAgeArmor(text)) {
     if (!password) throw new Error('암호화된 파일임. 비밀번호를 입력하고 다시 가져와 주세요');
@@ -84,11 +128,23 @@ export async function readMemoryFile(binary: FileBinary, text: string, password 
   } catch {
     throw new Error('기억 파일이 손상됨');
   }
-  if (!isRecord(raw) || raw.format !== MEMORY_FORMAT || !isRecord(raw.tables)) throw new Error('Hyperthymesia 기억 파일이 아님');
-  if (raw.version !== MEMORY_VERSION) throw new Error(`이 버전에서 읽을 수 없는 기억 파일 (버전 ${String(raw.version)})`);
+  if (!isRecord(raw) || raw.format !== MEMORY_FORMAT || !isRecord(raw.tables))
+    throw new Error('Hyperthymesia 기억 파일이 아님');
+  if (raw.version !== MEMORY_VERSION)
+    throw new Error(`이 버전에서 읽을 수 없는 기억 파일 (버전 ${String(raw.version)})`);
   const tables = raw.tables;
-  const read = Object.fromEntries(Object.entries(TABLES).map(([name, table]) => [name, rowsOf(name, table as SQLiteTable, tables[name])]));
-  return { format: MEMORY_FORMAT, version: MEMORY_VERSION, exportedAt: typeof raw.exportedAt === 'number' ? raw.exportedAt : 0, tables: read as MemoryFile['tables'] };
+  const read = Object.fromEntries(
+    Object.entries(TABLES).map(([name, table]) => [
+      name,
+      rowsOf(name, table as SQLiteTable, tables[name]),
+    ]),
+  );
+  return {
+    format: MEMORY_FORMAT,
+    version: MEMORY_VERSION,
+    exportedAt: typeof raw.exportedAt === 'number' ? raw.exportedAt : 0,
+    tables: read as MemoryFile['tables'],
+  };
 }
 
 function chunks<T>(rows: readonly T[], columns: number): T[][] {
@@ -98,7 +154,8 @@ function chunks<T>(rows: readonly T[], columns: number): T[][] {
   return out;
 }
 
-const byId = <T extends { id: number }>(rows: readonly T[]) => rows.slice().sort((a, b) => a.id - b.id);
+const byId = <T extends { id: number }>(rows: readonly T[]) =>
+  rows.slice().sort((a, b) => a.id - b.id);
 
 /**
  * Adds the file's rows in one transaction, with checkpoint, revision, and excerpt IDs past every one
@@ -110,15 +167,30 @@ const byId = <T extends { id: number }>(rows: readonly T[]) => rows.slice().sort
 export function importMemories(orm: Orm, file: MemoryFile): Promise<string[]> {
   const t = file.tables;
   return orm.transaction(async (tx) => {
-    const top = async (table: typeof checkpoint | typeof revision | typeof span) => (await tx.select({ id: sql<number>`coalesce(max(${table.id}), 0)` }).from(table))[0].id;
+    const top = async (table: typeof checkpoint | typeof revision | typeof span) =>
+      (await tx.select({ id: sql<number>`coalesce(max(${table.id}), 0)` }).from(table))[0].id;
     const [c, r, s] = [await top(checkpoint), await top(revision), await top(span)];
     const C = (id: number | null) => (id === null ? null : id + c);
     const R = (id: number | null) => (id === null ? null : id + r);
-    const insert = async <T extends Record<string, unknown>>(table: SQLiteTable, rows: readonly T[], write: (chunk: T[]) => Promise<unknown>) => {
-      for (const chunk of chunks(rows, Object.keys(getTableColumns(table)).length)) await write(chunk);
+    const insert = async <T extends Record<string, unknown>>(
+      table: SQLiteTable,
+      rows: readonly T[],
+      write: (chunk: T[]) => Promise<unknown>,
+    ) => {
+      for (const chunk of chunks(rows, Object.keys(getTableColumns(table)).length))
+        await write(chunk);
     };
 
-    await insert(checkpoint, byId(t.checkpoint).map((row) => ({ ...row, id: row.id + c, parentId: C(row.parentId), rewoundFrom: C(row.rewoundFrom) })), (rows) => tx.insert(checkpoint).values(rows));
+    await insert(
+      checkpoint,
+      byId(t.checkpoint).map((row) => ({
+        ...row,
+        id: row.id + c,
+        parentId: C(row.parentId),
+        rewoundFrom: C(row.rewoundFrom),
+      })),
+      (rows) => tx.insert(checkpoint).values(rows),
+    );
     await insert(node, t.node, (rows) => tx.insert(node).values(rows).onConflictDoNothing());
     await insert(
       collection,
@@ -127,14 +199,45 @@ export function importMemories(orm: Orm, file: MemoryFile): Promise<string[]> {
         tx
           .insert(collection)
           .values(rows)
-          .onConflictDoUpdate({ target: collection.id, set: { title: sql`excluded.title`, head: sql`excluded.head` } }),
+          .onConflictDoUpdate({
+            target: collection.id,
+            set: { title: sql`excluded.title`, head: sql`excluded.head` },
+          }),
     );
-    await insert(revision, byId(t.revision).map((row) => ({ ...row, id: row.id + r, checkpointId: row.checkpointId + c })), (rows) => tx.insert(revision).values(rows));
-    await insert(role, t.role.map((row) => ({ ...row, rev: row.rev + r, exactRev: R(row.exactRev) })), (rows) => tx.insert(role).values(rows));
-    await insert(span, t.span.map((row) => ({ ...row, id: row.id + s, checkpointId: row.checkpointId + c })), (rows) => tx.insert(span).values(rows));
-    await insert(evidence, t.evidence.map((row) => ({ rev: row.rev + r, spanId: row.spanId + s })), (rows) => tx.insert(evidence).values(rows));
-    await insert(cue, t.cue.map((row) => ({ ...row, rev: row.rev + r })), (rows) => tx.insert(cue).values(rows));
-    await insert(pin, t.pin.map((row) => ({ ...row, checkpointId: row.checkpointId + c, release: C(row.release) })), (rows) => tx.insert(pin).values(rows));
+    await insert(
+      revision,
+      byId(t.revision).map((row) => ({
+        ...row,
+        id: row.id + r,
+        checkpointId: row.checkpointId + c,
+      })),
+      (rows) => tx.insert(revision).values(rows),
+    );
+    await insert(
+      role,
+      t.role.map((row) => ({ ...row, rev: row.rev + r, exactRev: R(row.exactRev) })),
+      (rows) => tx.insert(role).values(rows),
+    );
+    await insert(
+      span,
+      t.span.map((row) => ({ ...row, id: row.id + s, checkpointId: row.checkpointId + c })),
+      (rows) => tx.insert(span).values(rows),
+    );
+    await insert(
+      evidence,
+      t.evidence.map((row) => ({ rev: row.rev + r, spanId: row.spanId + s })),
+      (rows) => tx.insert(evidence).values(rows),
+    );
+    await insert(
+      cue,
+      t.cue.map((row) => ({ ...row, rev: row.rev + r })),
+      (rows) => tx.insert(cue).values(rows),
+    );
+    await insert(
+      pin,
+      t.pin.map((row) => ({ ...row, checkpointId: row.checkpointId + c, release: C(row.release) })),
+      (rows) => tx.insert(pin).values(rows),
+    );
     await insert(
       room,
       t.room.map((row) => ({ chatId: row.chatId, head: row.head + c, historyRev: newId() })),
@@ -142,7 +245,10 @@ export function importMemories(orm: Orm, file: MemoryFile): Promise<string[]> {
         tx
           .insert(room)
           .values(rows)
-          .onConflictDoUpdate({ target: room.chatId, set: { head: sql`excluded.head`, historyRev: sql`excluded.history_rev` } }),
+          .onConflictDoUpdate({
+            target: room.chatId,
+            set: { head: sql`excluded.head`, historyRev: sql`excluded.history_rev` },
+          }),
     );
     // An imported revision that says what one on the device says shares its vectors, so nothing is
     // encoded again once the chain the file replaced is deleted (sweep.ts). The text that is encoded
@@ -151,7 +257,11 @@ export function importMemories(orm: Orm, file: MemoryFile): Promise<string[]> {
       sql`INSERT INTO vector_ref (space, rev, digest) SELECT DISTINCT f.space, n.id, f.digest FROM revision n JOIN revision o ON o.title = n.title AND o.body = n.body AND o.id <= ${r} JOIN vector_ref f ON f.rev = o.id WHERE n.id > ${r} ON CONFLICT DO NOTHING`,
     );
     const rooms = t.room.map((row) => row.chatId);
-    for (const chunk of chunks(rooms, 1)) await tx.update(extractionWork).set({ ticket: null, batchKey: null }).where(inArray(extractionWork.chatId, chunk));
+    for (const chunk of chunks(rooms, 1))
+      await tx
+        .update(extractionWork)
+        .set({ ticket: null, batchKey: null })
+        .where(inArray(extractionWork.chatId, chunk));
     return rooms;
   });
 }

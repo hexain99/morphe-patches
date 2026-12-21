@@ -312,7 +312,16 @@ export interface ExtractTemplate {
  * The features with reasoning settings of their own, by the prefix of those settings:
  * "<prefix>Reasoning", "<prefix>Budget", "<prefix>OpenAIReasoning", "<prefix>DeepSeekReasoning".
  */
-export const THINKING_FEATURES = ['autoExt', 'batchExt', 'temporalExtract', 'import', 'merge', 'rerank', 'temporalRecallJudge', 'refiner'] as const;
+export const THINKING_FEATURES = [
+  'autoExt',
+  'batchExt',
+  'temporalExtract',
+  'import',
+  'merge',
+  'rerank',
+  'temporalRecallJudge',
+  'refiner',
+] as const;
 export type ThinkingFeature = (typeof THINKING_FEATURES)[number];
 
 type FeatureText = `${ThinkingFeature}${'Reasoning' | 'OpenAIReasoning' | 'DeepSeekReasoning'}`;
@@ -345,13 +354,21 @@ interface Kinds {
   boolean: boolean;
 }
 
-type OptionalSettings = { -readonly [K in keyof typeof OPTIONAL_SETTINGS]?: Kinds[(typeof OPTIONAL_SETTINGS)[K]] } & { [K in FeatureText]?: string } & { [K in FeatureNumber]?: number };
+type OptionalSettings = {
+  -readonly [K in keyof typeof OPTIONAL_SETTINGS]?: Kinds[(typeof OPTIONAL_SETTINGS)[K]];
+} & { [K in FeatureText]?: string } & { [K in FeatureNumber]?: number };
 
 export type Config = ReturnType<typeof defaultSettings> & OptionalSettings;
 
 type Defaults = ReturnType<typeof defaultSettings>;
 /** The settings of one type that always have a value, for code that reads or writes a setting it is given the name of. */
-type SettingsOf<T> = { [K in keyof Defaults]: [Defaults[K]] extends [T] ? ([T] extends [Defaults[K]] ? K : never) : never }[keyof Defaults];
+type SettingsOf<T> = {
+  [K in keyof Defaults]: [Defaults[K]] extends [T]
+    ? [T] extends [Defaults[K]]
+      ? K
+      : never
+    : never;
+}[keyof Defaults];
 export type ToggleSetting = SettingsOf<boolean>;
 export type NumberSetting = SettingsOf<number>;
 export type TextSetting = SettingsOf<string>;
@@ -366,7 +383,9 @@ function optionalKind(key: string): string | undefined {
   if (!feature) return undefined;
   const rest = key.slice(feature.length);
   if (rest === 'Budget') return 'number';
-  return rest === 'Reasoning' || rest === 'OpenAIReasoning' || rest === 'DeepSeekReasoning' ? 'string' : undefined;
+  return rest === 'Reasoning' || rest === 'OpenAIReasoning' || rest === 'DeepSeekReasoning'
+    ? 'string'
+    : undefined;
 }
 
 /**

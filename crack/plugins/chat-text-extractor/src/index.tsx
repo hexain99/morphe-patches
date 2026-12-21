@@ -53,14 +53,36 @@ interface MessagePage {
   nextCursor?: string | null;
 }
 
-type GetChatMessageList = (params: { chatId: string; cursor: string | undefined; limit: number; sortOrder: 'desc' }) => Promise<MessagePage | null | undefined>;
+type GetChatMessageList = (params: {
+  chatId: string;
+  cursor: string | undefined;
+  limit: number;
+  sortOrder: 'desc';
+}) => Promise<MessagePage | null | undefined>;
 
 type Color = 'background' | 'secondary' | 'primary' | 'lineGray2' | 'mutedForeground';
 
 /** Crack's design system, as far as the extractor's screen uses it. */
 interface DesignSystem {
-  View: Component<{ row?: boolean; flex?: boolean; gap?: number; p?: number; ph?: number; pt?: number; bg?: Color; rounded?: number; style?: Style; children?: Node }>;
-  Typo: Component<{ size: 'xs' | 'sm'; weight?: 'medium'; leading: 'paragraph' | 'none'; fontColor: Color; children?: Node }>;
+  View: Component<{
+    row?: boolean;
+    flex?: boolean;
+    gap?: number;
+    p?: number;
+    ph?: number;
+    pt?: number;
+    bg?: Color;
+    rounded?: number;
+    style?: Style;
+    children?: Node;
+  }>;
+  Typo: Component<{
+    size: 'xs' | 'sm';
+    weight?: 'medium';
+    leading: 'paragraph' | 'none';
+    fontColor: Color;
+    children?: Node;
+  }>;
   Button: Component<{
     label: string;
     variant?: 'primary' | 'outline';
@@ -73,13 +95,34 @@ interface DesignSystem {
     onPress(): void;
   }>;
   /** A single-line box. `label` shows at the end of the box, which suits a unit. */
-  Input: Component<{ value: string; onChangeText(text: string): void; keyboardType: 'number-pad'; clearable: boolean; label: string; state: 'enabled' | 'disabled' }>;
-  Switch: Component<{ label: string; value: boolean; disabled: boolean; onValueChange(value: boolean): void }>;
+  Input: Component<{
+    value: string;
+    onChangeText(text: string): void;
+    keyboardType: 'number-pad';
+    clearable: boolean;
+    label: string;
+    state: 'enabled' | 'disabled';
+  }>;
+  Switch: Component<{
+    label: string;
+    value: boolean;
+    disabled: boolean;
+    onValueChange(value: boolean): void;
+  }>;
   Divider: Component<object>;
 }
 
 /** The theme export tells the design system's full index from a smaller one that lacks it. */
-const DESIGN_SYSTEM = ['useColors', 'View', 'Typo', 'Button', 'Input', 'Switch', 'Divider', 'NavigationHeader'] as const;
+const DESIGN_SYSTEM = [
+  'useColors',
+  'View',
+  'Typo',
+  'Button',
+  'Input',
+  'Switch',
+  'Divider',
+  'NavigationHeader',
+] as const;
 
 /** What the row and the extractor's screen are made of, all Crack's own. */
 interface Crack extends DesignSystem {
@@ -90,7 +133,12 @@ interface Crack extends DesignSystem {
   getChatMessageList: GetChatMessageList;
 }
 
-const OTHER_EXPORTS = ['ChatRoomSettingTitle', 'ChatRoomSettingItemMenu', 'useGetEpisodeChat', 'getChatMessageList'] as const;
+const OTHER_EXPORTS = [
+  'ChatRoomSettingTitle',
+  'ChatRoomSettingItemMenu',
+  'useGetEpisodeChat',
+  'getChatMessageList',
+] as const;
 
 let crack: Crack | undefined;
 
@@ -131,7 +179,13 @@ interface Settings {
   splitSize: string;
 }
 
-type NumberSetting = 'turns' | 'turnStart' | 'turnEnd' | 'messageStart' | 'messageEnd' | 'splitSize';
+type NumberSetting =
+  | 'turns'
+  | 'turnStart'
+  | 'turnEnd'
+  | 'messageStart'
+  | 'messageEnd'
+  | 'splitSize';
 
 /** One run of the extractor. Closing the screen cancels it. */
 interface Job {
@@ -187,7 +241,12 @@ function endOfNewestTurns(messages: Message[], turns: number): number {
 }
 
 /** Fetches the chat's messages, newest first, page by page until there are no more or `isEnough` says so. */
-async function fetchMessages(fetchPage: GetChatMessageList, chatId: string, job: Job, isEnough?: (messages: Message[]) => boolean): Promise<Message[]> {
+async function fetchMessages(
+  fetchPage: GetChatMessageList,
+  chatId: string,
+  job: Job,
+  isEnough?: (messages: Message[]) => boolean,
+): Promise<Message[]> {
   const messages: Message[] = [];
   const follow = cursorTrail();
   let cursor: string | undefined;
@@ -215,14 +274,28 @@ function number(text: string): number {
 }
 
 /** The messages of the range the settings ask for. */
-async function collect(fetchPage: GetChatMessageList, chatId: string, settings: Settings, job: Job): Promise<Collected> {
+async function collect(
+  fetchPage: GetChatMessageList,
+  chatId: string,
+  settings: Settings,
+  job: Job,
+): Promise<Collected> {
   if (settings.mode === 'recent') {
     const turns = number(settings.turns);
     if (!(turns >= 1)) throw userError('턴 수를 올바르게 입력해주세요.');
     job.log(`최근 ${turns}턴 수집 중...`);
-    const fetched = await fetchMessages(fetchPage, chatId, job, (messages) => endOfNewestTurns(messages, turns) !== -1);
+    const fetched = await fetchMessages(
+      fetchPage,
+      chatId,
+      job,
+      (messages) => endOfNewestTurns(messages, turns) !== -1,
+    );
     const end = endOfNewestTurns(fetched, turns);
-    return { messages: (end === -1 ? fetched : fetched.slice(0, end)).reverse(), rangeLabel: `최근 ${turns}턴`, fileSuffix: `최근${turns}턴` };
+    return {
+      messages: (end === -1 ? fetched : fetched.slice(0, end)).reverse(),
+      rangeLabel: `최근 ${turns}턴`,
+      fileSuffix: `최근${turns}턴`,
+    };
   }
 
   if (settings.mode === 'all') {
@@ -251,12 +324,19 @@ async function collect(fetchPage: GetChatMessageList, chatId: string, settings: 
   job.log('전체 대화를 불러오는 중... (메시지 구간 모드)');
   const all = (await fetchMessages(fetchPage, chatId, job)).reverse();
   job.log(`전체 ${all.length}개 중 ${start}~${end}번 추출`);
-  return { messages: all.slice(start - 1, end), rangeLabel: `메시지 ${start}~${end}번`, fileSuffix: `msg${start}-${end}` };
+  return {
+    messages: all.slice(start - 1, end),
+    rangeLabel: `메시지 ${start}~${end}번`,
+    fileSuffix: `msg${start}-${end}`,
+  };
 }
 
 function fileText(title: string, range: string, messages: Message[]): string {
   const header = `제목: ${title}\n추출 범위: ${range} (메시지 ${messages.length}개)\n추출 시각: ${new Date().toLocaleString('ko-KR')}\n\n${'='.repeat(50)}\n\n`;
-  const body = messages.map((message, index) => `[${index + 1}] ${message.role === 'assistant' ? 'AI' : 'USER'}:\n${message.content || ''}`);
+  const body = messages.map(
+    (message, index) =>
+      `[${index + 1}] ${message.role === 'assistant' ? 'AI' : 'USER'}:\n${message.content || ''}`,
+  );
   return header + body.join('\n\n---\n\n');
 }
 
@@ -266,7 +346,14 @@ async function save(name: string, text: string): Promise<string> {
 }
 
 /** Extracts what the settings ask for from the chat and saves it. Reports to job.log as it goes. */
-async function extract(fetchPage: GetChatMessageList, chatId: string, title: string, settings: Settings, job: Job, logger: PalaceLogger): Promise<void> {
+async function extract(
+  fetchPage: GetChatMessageList,
+  chatId: string,
+  title: string,
+  settings: Settings,
+  job: Job,
+  logger: PalaceLogger,
+): Promise<void> {
   try {
     job.log(`제목: ${title}`);
     const { messages, rangeLabel, fileSuffix } = await collect(fetchPage, chatId, settings, job);
@@ -293,7 +380,9 @@ async function extract(fetchPage: GetChatMessageList, chatId: string, title: str
     if (error === CANCELLED) return;
     if (error instanceof Error && 'forUser' in error) return job.log(`❌ ${error.message}`);
     job.log(`❌ 오류: ${error instanceof Error ? error.message : String(error)}`);
-    logger.error(`Cannot extract chat ${chatId}: ${error instanceof Error && error.stack ? error.stack : String(error)}`);
+    logger.error(
+      `Cannot extract chat ${chatId}: ${error instanceof Error && error.stack ? error.stack : String(error)}`,
+    );
   }
 }
 
@@ -312,12 +401,22 @@ const MODES: { mode: Mode; label: string }[][] = [
 
 const HINTS: Record<Mode, string> = {
   recent: '가장 최근 대화부터 N턴. 필요한 만큼만 받아서 빠릅니다.',
-  turnrange: '1턴 = 내 메시지와 그에 대한 답변. 1턴이 가장 오래된 대화이고, 도입부는 1턴에 포함됩니다.\n전체를 불러온 뒤 잘라내므로 시간이 걸립니다.',
+  turnrange:
+    '1턴 = 내 메시지와 그에 대한 답변. 1턴이 가장 오래된 대화이고, 도입부는 1턴에 포함됩니다.\n전체를 불러온 뒤 잘라내므로 시간이 걸립니다.',
   msgrange: '메시지 1개 단위(USER/AI 각각 1개). 1번이 가장 오래된 메시지입니다.',
   all: '전체 대화를 모두 추출합니다. 대화가 길면 수 분이 걸릴 수 있습니다.',
 };
 
-const DEFAULTS: Settings = { mode: 'recent', turns: '30', turnStart: '1', turnEnd: '50', messageStart: '1', messageEnd: '100', split: false, splitSize: '100' };
+const DEFAULTS: Settings = {
+  mode: 'recent',
+  turns: '30',
+  turnStart: '1',
+  turnEnd: '50',
+  messageStart: '1',
+  messageEnd: '100',
+  split: false,
+  splitSize: '100',
+};
 
 /** The chat the extractor was opened for: its settings screen's route params, passed on by the row. */
 interface ChatParams {
@@ -366,13 +465,18 @@ function ExtractorScreen(props: ScreenProps<ChatParams> & { crack: Crack; logger
 
   function run() {
     Keyboard.dismiss();
-    const started: Job = { cancelled: false, log: (line) => setLines((current) => current.concat(line)) };
+    const started: Job = {
+      cancelled: false,
+      log: (line) => setLines((current) => current.concat(line)),
+    };
     job.current = started;
     setLines([]);
     setRunning(true);
-    void extract(crack.getChatMessageList, chatId, title, settings, started, props.logger).then(() => {
-      if (!started.cancelled) setRunning(false);
-    });
+    void extract(crack.getChatMessageList, chatId, title, settings, started, props.logger).then(
+      () => {
+        if (!started.cancelled) setRunning(false);
+      },
+    );
   }
 
   /** A box for a number, with its unit at the end of the box. */
@@ -418,7 +522,15 @@ function ExtractorScreen(props: ScreenProps<ChatParams> & { crack: Crack; logger
           {MODES.map((row, index) => (
             <View key={index} row gap={8}>
               {row.map(({ mode, label }) => (
-                <Button key={mode} label={label} flex={1} size="default" variant={settings.mode === mode ? 'primary' : 'outline'} disabled={running} onPress={() => set({ mode })} />
+                <Button
+                  key={mode}
+                  label={label}
+                  flex={1}
+                  size="default"
+                  variant={settings.mode === mode ? 'primary' : 'outline'}
+                  disabled={running}
+                  onPress={() => set({ mode })}
+                />
               ))}
             </View>
           ))}
@@ -428,7 +540,12 @@ function ExtractorScreen(props: ScreenProps<ChatParams> & { crack: Crack; logger
           {HINTS[settings.mode]}
         </Typo>
         <Divider />
-        <Switch label="여러 파일로 나눠 저장" value={settings.split} disabled={running} onValueChange={(split) => set({ split })} />
+        <Switch
+          label="여러 파일로 나눠 저장"
+          value={settings.split}
+          disabled={running}
+          onValueChange={(split) => set({ split })}
+        />
         {settings.split ? numberField('파일당 메시지 수', 'splitSize', '개') : null}
         <Button label="추출 시작" fullWidth loading={running} disabled={running} onPress={run} />
         <Typo size="xs" leading="paragraph" fontColor="mutedForeground">
@@ -457,10 +574,12 @@ function ExtractorScreen(props: ScreenProps<ChatParams> & { crack: Crack; logger
 function withAddedRows(node: Node, Row: unknown, added: Node[]): Element | undefined {
   if (!isElement(node)) return undefined;
   const children = childrenOf(node);
-  if (children.some((child) => isElement(child) && child.type === Row)) return withChildren(node, ...children, ...added);
+  if (children.some((child) => isElement(child) && child.type === Row))
+    return withChildren(node, ...children, ...added);
   for (let at = 0; at < children.length; at++) {
     const changed = withAddedRows(children[at], Row, added);
-    if (changed) return withChildren(node, ...children.slice(0, at), changed, ...children.slice(at + 1));
+    if (changed)
+      return withChildren(node, ...children.slice(0, at), changed, ...children.slice(at + 1));
   }
   return undefined;
 }
@@ -488,7 +607,15 @@ palace.plugin({
           if (!crack || typeof params.chatId !== 'string' || !params.chatId) return screen;
           const chat: ChatParams = { chatId: params.chatId, characterInfo: params.characterInfo };
           const { ChatRoomSettingTitle: Title, ChatRoomSettingItemMenu: Row } = crack;
-          const rows = [<Title key="chat-text-extractor-title" title="내보내기" />, <Row key="chat-text-extractor" title="대화 텍스트 추출" type="arrow" onPress={() => extractor.open(chat)} />];
+          const rows = [
+            <Title key="chat-text-extractor-title" title="내보내기" />,
+            <Row
+              key="chat-text-extractor"
+              title="대화 텍스트 추출"
+              type="arrow"
+              onPress={() => extractor.open(chat)}
+            />,
+          ];
           return withAddedRows(screen, Row, rows) ?? screen;
         };
       }),

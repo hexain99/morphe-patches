@@ -8,20 +8,39 @@ function orderedPair(char1: string, char2: string): [string, string] {
   return [first, second];
 }
 
-export function findEncounter(db: Database, char1: string, char2: string, chatKey = ''): EncounterRow | null {
+export function findEncounter(
+  db: Database,
+  char1: string,
+  char2: string,
+  chatKey = '',
+): EncounterRow | null {
   const [first, second] = orderedPair(char1, char2);
   if (!first || !second) return null;
-  const match = (scope: string, a: string, b: string) => db.encounters.all().find((row) => (row.chatKey || '') === scope && row.char1 === a && row.char2 === b);
+  const match = (scope: string, a: string, b: string) =>
+    db.encounters
+      .all()
+      .find((row) => (row.chatKey || '') === scope && row.char1 === a && row.char2 === b);
   // Rows from before encounters were per chat have no chat key and were stored in either order.
   return match(chatKey, first, second) || (chatKey ? null : match('', second, first)) || null;
 }
 
-export function recordEncounter(db: Database, char1: string, char2: string, chatKey: string, turn: number, now: number = Date.now()): void {
+export function recordEncounter(
+  db: Database,
+  char1: string,
+  char2: string,
+  chatKey: string,
+  turn: number,
+  now: number = Date.now(),
+): void {
   const [first, second] = orderedPair(char1, char2);
   if (!first || !second) return;
   const existing = findEncounter(db, first, second, chatKey);
   if (existing) {
-    db.encounters.update(existing.id, { lastSeenTurn: turn, totalEncounters: (existing.totalEncounters || 1) + 1, lastSeenAt: now });
+    db.encounters.update(existing.id, {
+      lastSeenTurn: turn,
+      totalEncounters: (existing.totalEncounters || 1) + 1,
+      lastSeenAt: now,
+    });
     return;
   }
   db.encounters.put({

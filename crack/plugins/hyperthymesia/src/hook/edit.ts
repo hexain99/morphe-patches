@@ -14,10 +14,15 @@ export interface EditWatcher {
   warn(message: string): void;
 }
 
-const isThenable = (value: unknown): value is PromiseLike<unknown> => isRecord(value) && typeof value.then === 'function';
+const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+  isRecord(value) && typeof value.then === 'function';
 
 /** Calls `stored` with the parameters of a call of `name` once the promise it returned resolves. Returns the undo. */
-function watchCall(name: string, watcher: EditWatcher, stored: (params: Record<string, unknown>) => void): () => void {
+function watchCall(
+  name: string,
+  watcher: EditWatcher,
+  stored: (params: Record<string, unknown>) => void,
+): () => void {
   let unhook: (() => void) | null = null;
   const stopWaiting = palace.modules.getModules(palace.modules.withProps(name), (exports) => {
     if (unhook || !isRecord(exports) || typeof exports[name] !== 'function') return;
@@ -47,10 +52,16 @@ function watchCall(name: string, watcher: EditWatcher, stored: (params: Record<s
 export function watchEdits(watcher: EditWatcher): () => void {
   const undo = [
     watchCall('patchChatMessage', watcher, ({ chatId, messageId, message }) => {
-      if (typeof chatId === 'string' && typeof messageId === 'string' && typeof message === 'string') watcher.onEdited(chatId, messageId, message);
+      if (
+        typeof chatId === 'string' &&
+        typeof messageId === 'string' &&
+        typeof message === 'string'
+      )
+        watcher.onEdited(chatId, messageId, message);
     }),
     watchCall('deleteChatMessage', watcher, ({ chatId, messageId }) => {
-      if (typeof chatId === 'string' && typeof messageId === 'string') watcher.onDeleted(chatId, messageId);
+      if (typeof chatId === 'string' && typeof messageId === 'string')
+        watcher.onDeleted(chatId, messageId);
     }),
   ];
   return () => undo.forEach((each) => each());

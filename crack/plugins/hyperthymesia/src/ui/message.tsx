@@ -23,7 +23,18 @@ import type { Reminder } from '../store/delivery.ts';
 import { inspectSent } from './composer.tsx';
 import { useChatIdOfScreen } from '../../../lib/chat-screen.ts';
 import { crack, findDesignSystem, showToast } from '../../../lib/crack.ts';
-import { type Component, type Context, createContext, Fragment, h, isFunctionComponent, type Node, useContext, useEffect, useSyncExternalStore } from '../../../lib/react.ts';
+import {
+  type Component,
+  type Context,
+  createContext,
+  Fragment,
+  h,
+  isFunctionComponent,
+  type Node,
+  useContext,
+  useEffect,
+  useSyncExternalStore,
+} from '../../../lib/react.ts';
 import { errorMessage, isRecord } from '../../../lib/util.ts';
 
 /** The props of EpisodeChatMessage the wrapper reads. Crack passes more, which the wrapper passes on. */
@@ -34,8 +45,12 @@ interface MessageRowProps {
 /** The player's message in a row, or null for a row of the story's. */
 function userMessage(messageGroup: unknown): { _id: string; content: string } | null {
   if (!Array.isArray(messageGroup)) return null;
-  const message: unknown = messageGroup.find((each: unknown) => isRecord(each) && each.role === 'user');
-  return isRecord(message) && typeof message._id === 'string' && typeof message.content === 'string' ? { _id: message._id, content: message.content } : null;
+  const message: unknown = messageGroup.find(
+    (each: unknown) => isRecord(each) && each.role === 'user',
+  );
+  return isRecord(message) && typeof message._id === 'string' && typeof message.content === 'string'
+    ? { _id: message._id, content: message.content }
+    : null;
 }
 
 /** The row's reply that the continuity check flagged, as long as it still reads as it was checked. */
@@ -50,7 +65,8 @@ function flagged(app: App, chatId: string | null, messageGroup: unknown): Flag |
 }
 
 const FLAG_LABEL = '연속성 확인 · 1';
-const FLAG_NOTE = '판단 모델이 이 문장이 기억과 어긋난다고 보았습니다. 이야기가 실제로 바뀐 것일 수도 있으니 직접 확인해 주세요.';
+const FLAG_NOTE =
+  '판단 모델이 이 문장이 기억과 어긋난다고 보았습니다. 이야기가 실제로 바뀐 것일 수도 있으니 직접 확인해 주세요.';
 
 /** Opens a flag: the sentence, the memory it contradicts, and a way to dismiss it. */
 function inspectFlag(app: App, chatId: string, flag: Flag): void {
@@ -70,7 +86,15 @@ function inspectFlag(app: App, chatId: string, flag: Flag): void {
       {part('출처', flag.entry.source)}
     </View>
   );
-  showDialog({ title: '연속성 확인', size: 'medium', children, description: FLAG_NOTE, descriptionAlign: 'left', primaryLabel: '닫기', secondaryLabel: '무시' }).then(
+  showDialog({
+    title: '연속성 확인',
+    size: 'medium',
+    children,
+    description: FLAG_NOTE,
+    descriptionAlign: 'left',
+    primaryLabel: '닫기',
+    secondaryLabel: '무시',
+  }).then(
     (answer) => {
       if (answer === 'secondary') app.continuity?.dismiss(chatId);
     },
@@ -119,10 +143,18 @@ export function installMessageUi(app: App): () => void {
         (onChange) => app.delivery.onChange(onChange),
         () => (message ? app.delivery.shown(message._id, message.content) : undefined),
       );
-      const messageGroup = typed !== undefined && Array.isArray(props.messageGroup) ? props.messageGroup.map((each: unknown) => (isRecord(each) && each._id === messageId ? { ...each, content: typed } : each)) : props.messageGroup;
+      const messageGroup =
+        typed !== undefined && Array.isArray(props.messageGroup)
+          ? props.messageGroup.map((each: unknown) =>
+              isRecord(each) && each._id === messageId ? { ...each, content: typed } : each,
+            )
+          : props.messageGroup;
       const reminders = useSyncExternalStore(
         (onChange) => app.deliveries.onChange(onChange),
-        () => (chatId !== null && messageId !== null ? app.deliveries.reminders(chatId, messageId) : undefined),
+        () =>
+          chatId !== null && messageId !== null
+            ? app.deliveries.reminders(chatId, messageId)
+            : undefined,
       );
       const flag = useSyncExternalStore(
         (onChange) => (app.continuity ? app.continuity.onChange(onChange) : () => {}),
@@ -132,7 +164,9 @@ export function installMessageUi(app: App): () => void {
         if (chatId !== null && messageId !== null) app.deliveries.open(chatId);
       }, [chatId, messageId]);
       return (
-        <Sent.Provider value={reminders || flag ? { chatId, reminders: reminders || NO_REMINDERS, flag } : NONE}>
+        <Sent.Provider
+          value={reminders || flag ? { chatId, reminders: reminders || NO_REMINDERS, flag } : NONE}
+        >
           <EpisodeChatMessage {...props} messageGroup={messageGroup} />
         </Sent.Provider>
       );
@@ -151,10 +185,15 @@ export function installMessageUi(app: App): () => void {
           </MessageWrapper>
         );
       }
-      if (props.role !== 'user' || chatId === null || !reminders.length || !findDesignSystem()) return <MessageWrapper {...props} />;
+      if (props.role !== 'user' || chatId === null || !reminders.length || !findDesignSystem())
+        return <MessageWrapper {...props} />;
       return (
         <MessageWrapper {...props}>
-          <Pills key="hyperthymesia-pills" reminders={reminders} onPress={(reminder) => inspectSent(app, chatId, reminder)} />
+          <Pills
+            key="hyperthymesia-pills"
+            reminders={reminders}
+            onPress={(reminder) => inspectSent(app, chatId, reminder)}
+          />
           {props.children}
         </MessageWrapper>
       );
@@ -165,10 +204,17 @@ export function installMessageUi(app: App): () => void {
     const ChatBubble: Component<ChatBubbleProps> = Original;
     return function HyperthymesiaChatBubble(props: ChatBubbleProps) {
       const { chatId, reminders, flag } = useContext(Sent);
-      if (chatId === null || (!reminders.length && !flag) || !findDesignSystem()) return <ChatBubble {...props} />;
+      if (chatId === null || (!reminders.length && !flag) || !findDesignSystem())
+        return <ChatBubble {...props} />;
       return (
         <Fragment>
-          {reminders.length ? <Pills bubble reminders={reminders} onPress={(reminder) => inspectSent(app, chatId, reminder)} /> : null}
+          {reminders.length ? (
+            <Pills
+              bubble
+              reminders={reminders}
+              onPress={(reminder) => inspectSent(app, chatId, reminder)}
+            />
+          ) : null}
           <ChatBubble {...props} />
           {flag ? <FlagPill bubble onPress={() => inspectFlag(app, chatId, flag)} /> : null}
         </Fragment>
@@ -187,7 +233,16 @@ function FlagPill(props: { bubble?: boolean; onPress(): void }) {
   const { Pressable, Typo, View } = crack();
   return (
     <View row ph={props.bubble ? 0 : 16} pt={props.bubble ? 6 : 12}>
-      <Pressable accessibilityRole="button" accessibilityLabel={FLAG_LABEL} pressedEffect border rounded={12} bg="card" style={{ paddingHorizontal: 10, paddingVertical: 4 }} onPress={() => props.onPress()}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={FLAG_LABEL}
+        pressedEffect
+        border
+        rounded={12}
+        bg="card"
+        style={{ paddingHorizontal: 10, paddingVertical: 4 }}
+        onPress={() => props.onPress()}
+      >
         <Typo size="xs" leading="none" fontColor="primary" numberOfLines={1}>
           {FLAG_LABEL}
         </Typo>
@@ -196,12 +251,32 @@ function FlagPill(props: { bubble?: boolean; onPress(): void }) {
   );
 }
 
-function Pills(props: { bubble?: boolean; reminders: readonly Reminder[]; onPress(reminder: Reminder): void }) {
+function Pills(props: {
+  bubble?: boolean;
+  reminders: readonly Reminder[];
+  onPress(reminder: Reminder): void;
+}) {
   const { Pressable, Typo, View } = crack();
   return (
-    <View row gap={6} ph={props.bubble ? 0 : 16} pb={props.bubble ? 6 : 12} style={{ flexWrap: 'wrap', justifyContent: props.bubble ? 'flex-end' : 'flex-start' }}>
+    <View
+      row
+      gap={6}
+      ph={props.bubble ? 0 : 16}
+      pb={props.bubble ? 6 : 12}
+      style={{ flexWrap: 'wrap', justifyContent: props.bubble ? 'flex-end' : 'flex-start' }}
+    >
       {props.reminders.map((reminder, index) => (
-        <Pressable key={index} accessibilityRole="button" accessibilityLabel={`보낸 기억 ${reminder.title}`} pressedEffect border rounded={12} bg="card" style={{ paddingHorizontal: 10, paddingVertical: 4 }} onPress={() => props.onPress(reminder)}>
+        <Pressable
+          key={index}
+          accessibilityRole="button"
+          accessibilityLabel={`보낸 기억 ${reminder.title}`}
+          pressedEffect
+          border
+          rounded={12}
+          bg="card"
+          style={{ paddingHorizontal: 10, paddingVertical: 4 }}
+          onPress={() => props.onPress(reminder)}
+        >
           <Typo size="xs" leading="none" fontColor="primary" numberOfLines={1}>
             {`${reminder.origin === 'auto' ? '자동 · ' : '@ '}${reminder.title}`}
           </Typo>

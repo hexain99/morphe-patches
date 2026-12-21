@@ -1,8 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": [
-    "typescript"
-  ],
+  "plugins": ["typescript"],
   "options": {
     "typeAware": true
   },
@@ -28,10 +26,7 @@
   },
   "overrides": [
     {
-      "files": [
-        "test/**",
-        "*/test/**"
-      ],
+      "files": ["test/**", "*/test/**"],
       "rules": {
         "typescript/no-explicit-any": "off",
         "typescript/no-unsafe-argument": "off",

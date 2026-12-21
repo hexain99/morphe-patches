@@ -2,7 +2,17 @@
 // the rest of the app and follows its light and dark theme. The types say what each component takes
 // as far as the plugins use it; they were read from Crack 2.2.12's bundle (module 2523), which has
 // no types of its own. Components fall back to the light theme without Crack's theme provider.
-import { type Component, type Context, createContext, h, native, type Node, type Ref, type Style, useContext } from './react.ts';
+import {
+  type Component,
+  type Context,
+  createContext,
+  h,
+  native,
+  type Node,
+  type Ref,
+  type Style,
+  useContext,
+} from './react.ts';
 import { isRecord } from './util.ts';
 
 /** A color of Crack's theme, by token name. */
@@ -211,7 +221,12 @@ export interface SelectOption {
 
 /** A dropdown. The list opens in a window of its own, so it also works inside a modal. */
 interface Select {
-  Root: Component<{ currentOption: SelectOption | null; onChange(option: SelectOption): void; placeholder?: string; children?: Node }>;
+  Root: Component<{
+    currentOption: SelectOption | null;
+    onChange(option: SelectOption): void;
+    placeholder?: string;
+    children?: Node;
+  }>;
   /** The box that shows the current option and opens the list. */
   Trigger: Component<object>;
   Content: Component<{ children?: Node }>;
@@ -251,7 +266,12 @@ interface DesignSystem {
    * button and centers the title. The "back" variant needs a navigator; a title that is not text,
    * such as a search box, fills the row after its back button.
    */
-  NavigationHeader: Component<{ variant: 'modal' | 'back'; title: Node; onBackPress(): void; divider?: boolean }>;
+  NavigationHeader: Component<{
+    variant: 'modal' | 'back';
+    title: Node;
+    onBackPress(): void;
+    divider?: boolean;
+  }>;
   /** Shows what showDialog is asked to show. The host mounted last gets the dialogs. */
   DialogHost: Component<object>;
   /** Resolves to the button pressed, or "dismissed" when the user backs out. */
@@ -267,13 +287,30 @@ interface DesignSystem {
 }
 
 const SELECT_PARTS = ['Root', 'Trigger', 'Content', 'Item', 'ItemText', 'ItemIndicator'] as const;
-const EXPORTS = ['Typo', 'View', 'Pressable', 'Button', 'Switch', 'TextField', 'Input', 'Select', 'Divider', 'NavigationHeader', 'DialogHost', 'showDialog'] as const;
+const EXPORTS = [
+  'Typo',
+  'View',
+  'Pressable',
+  'Button',
+  'Switch',
+  'TextField',
+  'Input',
+  'Select',
+  'Divider',
+  'NavigationHeader',
+  'DialogHost',
+  'showDialog',
+] as const;
 
 /** Whether a module exports everything the UI uses. What each export takes cannot be checked. */
 function isDesignSystem(exports: unknown): exports is DesignSystem {
   if (!isRecord(exports) || !EXPORTS.every((name) => exports[name] != null)) return false;
   const select = exports.Select;
-  return isRecord(select) && SELECT_PARTS.every((part) => select[part] != null) && typeof exports.showDialog === 'function';
+  return (
+    isRecord(select) &&
+    SELECT_PARTS.every((part) => select[part] != null) &&
+    typeof exports.showDialog === 'function'
+  );
 }
 
 let designSystem: DesignSystem | undefined;
@@ -311,10 +348,16 @@ function hasToasts(exports: unknown): exports is { showToast(options: ToastOptio
  * shows nothing.
  */
 export function showToast(message: string, tone: 'info' | 'ok' | 'error'): void {
-  const [exports] = palace.modules.lookupModule(palace.modules.withProps('showToast', 'ToastHost', 'useColors'));
+  const [exports] = palace.modules.lookupModule(
+    palace.modules.withProps('showToast', 'ToastHost', 'useColors'),
+  );
   if (!hasToasts(exports)) return;
   const [title, ...rest] = message.split(' — ');
-  exports.showToast({ title, description: rest.join(' — ') || undefined, variant: tone === 'error' ? 'error' : 'default' });
+  exports.showToast({
+    title,
+    description: rest.join(' — ') || undefined,
+    variant: tone === 'error' ? 'error' : 'default',
+  });
 }
 
 /** A Reanimated shared value, read and written from React's thread. */
@@ -349,7 +392,12 @@ interface SheetModalProps {
  * `BottomSheetModalProvider`.
  */
 export interface BottomSheet {
-  ThemedBottomSheetModal: Component<{ ref: Ref<SheetHandle | null>; modalProps: SheetModalProps; onBackdropPress(): void; children?: Node }>;
+  ThemedBottomSheetModal: Component<{
+    ref: Ref<SheetHandle | null>;
+    modalProps: SheetModalProps;
+    onBackdropPress(): void;
+    children?: Node;
+  }>;
   BottomSheetModalProvider: Component<{ children?: Node }>;
   BottomSheetView: Component<{ style?: Style; children?: Node }>;
   /** A hook for the sheet's content. A text box sets `target` to itself while it has focus, so the sheet makes room for the keyboard. */
@@ -360,7 +408,12 @@ function isThemedSheet(exports: unknown): exports is Pick<BottomSheet, 'ThemedBo
   return isRecord(exports) && exports.ThemedBottomSheetModal != null;
 }
 
-const GORHOM_EXPORTS = ['BottomSheetModal', 'BottomSheetModalProvider', 'BottomSheetView', 'useBottomSheetInternal'] as const;
+const GORHOM_EXPORTS = [
+  'BottomSheetModal',
+  'BottomSheetModalProvider',
+  'BottomSheetView',
+  'useBottomSheetInternal',
+] as const;
 
 function isGorhom(exports: unknown): exports is Omit<BottomSheet, 'ThemedBottomSheetModal'> {
   return isRecord(exports) && GORHOM_EXPORTS.every((name) => exports[name] != null);
@@ -371,11 +424,18 @@ let bottomSheet: BottomSheet | undefined;
 /** Crack's bottom sheet, or undefined when this version of Crack has none the plugin can use. */
 export function findBottomSheet(): BottomSheet | undefined {
   if (!bottomSheet) {
-    const [themed] = palace.modules.lookupModule(palace.modules.withProps('ThemedBottomSheetModal'));
+    const [themed] = palace.modules.lookupModule(
+      palace.modules.withProps('ThemedBottomSheetModal'),
+    );
     // The bundle has a second copy of the library, for the updater, that has no provider.
     const [gorhom] = palace.modules.lookupModule(palace.modules.withProps(...GORHOM_EXPORTS));
     if (isThemedSheet(themed) && isGorhom(gorhom)) {
-      bottomSheet = { ThemedBottomSheetModal: themed.ThemedBottomSheetModal, BottomSheetModalProvider: gorhom.BottomSheetModalProvider, BottomSheetView: gorhom.BottomSheetView, useBottomSheetInternal: gorhom.useBottomSheetInternal };
+      bottomSheet = {
+        ThemedBottomSheetModal: themed.ThemedBottomSheetModal,
+        BottomSheetModalProvider: gorhom.BottomSheetModalProvider,
+        BottomSheetView: gorhom.BottomSheetView,
+        useBottomSheetInternal: gorhom.useBottomSheetInternal,
+      };
     }
   }
   return bottomSheet;
@@ -383,7 +443,9 @@ export function findBottomSheet(): BottomSheet | undefined {
 
 type ScreenLayout = Component<{ children?: Node }>;
 
-function hasKeyboardScreenLayout(exports: unknown): exports is { KeyboardScreenLayout: ScreenLayout } {
+function hasKeyboardScreenLayout(
+  exports: unknown,
+): exports is { KeyboardScreenLayout: ScreenLayout } {
   return isRecord(exports) && exports.KeyboardScreenLayout != null;
 }
 
@@ -399,7 +461,11 @@ export function keyboardScreenLayout(): ScreenLayout {
 
 function PlainScreenLayout(props: { children?: Node }) {
   const insets = useInsets();
-  return h(crack().View, { flex: true, bg: 'background', pt: insets.top, pb: insets.bottom }, props.children);
+  return h(
+    crack().View,
+    { flex: true, bg: 'background', pt: insets.top, pb: insets.bottom },
+    props.children,
+  );
 }
 
 interface Insets {
@@ -407,7 +473,9 @@ interface Insets {
   bottom: number;
 }
 
-function hasInsetsContext(exports: unknown): exports is { SafeAreaInsetsContext: Context<Insets | null> } {
+function hasInsetsContext(
+  exports: unknown,
+): exports is { SafeAreaInsetsContext: Context<Insets | null> } {
   return isRecord(exports) && exports.SafeAreaInsetsContext != null;
 }
 
@@ -420,8 +488,12 @@ let insetsContext: Context<Insets | null> | undefined;
  */
 export function useInsets(): Insets {
   if (!insetsContext) {
-    const [exports] = palace.modules.lookupModule(palace.modules.withProps('SafeAreaInsetsContext'));
-    insetsContext = hasInsetsContext(exports) ? exports.SafeAreaInsetsContext : createContext<Insets | null>(null);
+    const [exports] = palace.modules.lookupModule(
+      palace.modules.withProps('SafeAreaInsetsContext'),
+    );
+    insetsContext = hasInsetsContext(exports)
+      ? exports.SafeAreaInsetsContext
+      : createContext<Insets | null>(null);
   }
   return useContext(insetsContext) ?? { top: native().StatusBar.currentHeight || 0, bottom: 0 };
 }

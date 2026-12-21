@@ -26,7 +26,10 @@ export interface ChatSettingItemProps {
   onPress(): void;
 }
 
-function hasExport<Name extends string, Value>(exports: unknown, name: Name): exports is Record<Name, Value> {
+function hasExport<Name extends string, Value>(
+  exports: unknown,
+  name: Name,
+): exports is Record<Name, Value> {
   return isRecord(exports) && exports[name] != null;
 }
 
@@ -63,7 +66,9 @@ export function useScreenRoute(): unknown {
 export function useChatIdOfScreen(): string | null {
   const route = useScreenRoute();
   const params = isRecord(route) ? route.params : null;
-  return isRecord(params) && typeof params.chatId === 'string' && params.chatId ? params.chatId : null;
+  return isRecord(params) && typeof params.chatId === 'string' && params.chatId
+    ? params.chatId
+    : null;
 }
 
 /** A hook: the chat whose settings screen, or own screen, is showing, with its kind, or null on any other screen. */
@@ -72,5 +77,8 @@ export function useChatOfSettingsScreen(): ScreenChat | null {
   const params = isRecord(route) ? route.params : null;
   if (!isRecord(params) || typeof params.chatId !== 'string' || !params.chatId) return null;
   // An episode chat's screen gets the story's character with the chat; a character chat's only an ID.
-  return { chatId: params.chatId, kind: params.characterInfo || params.baseSetId ? 'episode' : 'character' };
+  return {
+    chatId: params.chatId,
+    kind: params.characterInfo || params.baseSetId ? 'episode' : 'character',
+  };
 }

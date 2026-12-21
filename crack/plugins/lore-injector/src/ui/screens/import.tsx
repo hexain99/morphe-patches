@@ -8,7 +8,8 @@ import { ButtonRow, Note, Section, TextRow } from '../../../../lib/kit.tsx';
 import { Fragment, h, useState } from '../../../../lib/react.ts';
 import type { Screen, Ui } from '../ui.ts';
 
-const EXAMPLE = '[{"name":"이름","triggers":["키워드"],"type":"character","summary":{"full":"설명"}}]';
+const EXAMPLE =
+  '[{"name":"이름","triggers":["키워드"],"type":"character","summary":{"full":"설명"}}]';
 
 /** The screen, with the pack name filled in when it is opened from that pack. */
 export function importScreen(packName = ''): Screen {
@@ -25,7 +26,9 @@ export function importScreen(packName = ''): Screen {
       try {
         const report = importPack(app.store, JSON.parse(text), name.trim() || fallback);
         app.state.setPackEnabled(chatKeyOf(ui.chat.chatId), report.packName, true);
-        ui.alert(`로어팩 가져오기 완료: ${report.total}개 처리 / 새로 추가 ${report.added}개 / 갱신 ${report.updated}개`);
+        ui.alert(
+          `로어팩 가져오기 완료: ${report.total}개 처리 / 새로 추가 ${report.added}개 / 갱신 ${report.updated}개`,
+        );
         return true;
       } catch (error) {
         ui.alert(`로어팩 가져오기 실패: ${errorMessage(error)}`);
@@ -49,10 +52,21 @@ export function importScreen(packName = ''): Screen {
       <Fragment>
         <Section>
           <Note text="입력한 이름의 로어팩이 없으면 새로 만듭니다. 이미 있으면 같은 이름의 로어는 가져온 내용으로 갱신하고, 새로운 로어는 기존 팩에 추가한 뒤 현재 채팅에서 켭니다." />
-          <TextRow label="저장할 로어팩 이름" placeholder="비워 두면 파일 이름 또는 '수동 추가' 사용" value={name} onChange={setName} />
+          <TextRow
+            label="저장할 로어팩 이름"
+            placeholder="비워 두면 파일 이름 또는 '수동 추가' 사용"
+            value={name}
+            onChange={setName}
+          />
           {app.userFiles ? (
             <ButtonRow>
-              <Button variant="primary" size="default" label={busy ? '가져오는 중...' : '로어 JSON 파일 선택'} disabled={busy} onPress={() => void fromFile()} />
+              <Button
+                variant="primary"
+                size="default"
+                label={busy ? '가져오는 중...' : '로어 JSON 파일 선택'}
+                disabled={busy}
+                onPress={() => void fromFile()}
+              />
             </ButtonRow>
           ) : null}
         </Section>

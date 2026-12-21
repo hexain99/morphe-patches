@@ -1,4 +1,4 @@
-// Finding memories by meaning, with an encoder that runs on the device. The player downloads an
+// Finding memories by semantic search, with an encoder that runs on the device. The player downloads an
 // encoder pack, which every room can then use, and each room chooses its own pack or none. A room's
 // entries are encoded in the background with its pack, as its view is prepared, and their vectors
 // kept in the database by pack and the text encoded, so entries that say the same share one and an
@@ -42,7 +42,7 @@ export interface EncoderHost {
   embed(pack: string, text: string): Promise<number[]>;
 }
 
-/** An entry a draft is close to in meaning, with their cosine. */
+/** An entry a draft is semantically close to, with their cosine. */
 export interface SemanticMatch {
   revision: number;
   score: number;
@@ -89,7 +89,7 @@ export interface Semantic {
   cancel(packId: string): void;
   /** Deletes the pack's files. Every room that chose it goes back to none. */
   remove(packId: string): Promise<void>;
-  /** Stores the pack as the room's, in place of any other, or with null turns its search by meaning off. Rejects when it cannot be stored. */
+  /** Stores the pack as the room's, in place of any other, or with null turns its semantic search off. Rejects when it cannot be stored. */
   choose(chatId: string, packId: string | null): Promise<void>;
   /** The room's entries, as its view now holds them: those without a vector of the room's pack get one in the background. */
   index(chatId: string, entries: readonly Entry[]): void;
@@ -100,18 +100,28 @@ export interface Semantic {
   /** Forgets the room's entries. Its choice stays. */
   close(chatId: string): void;
   /**
-   * The entries nearest the text in meaning by the room's pack and close enough to be recalled for
+   * Whether the room finds memories by semantic search alone now: its pack is here, a cloud pack
+   * with its AI connection, it has not failed to encode, and every one of the entries has its vector.
+   */
+  ready(chatId: string, entries: readonly Entry[]): boolean;
+  /**
+   * The entries semantically nearest the text by the room's pack and close enough to be recalled for
    * it alone, nearest first, at most eight. Null when the room chose none, or when a newer text was
-   * asked about meanwhile.
+   * asked about meanwhile. Rejects when the text cannot be encoded.
    */
   query(chatId: string, entries: readonly Entry[], text: string): Promise<SemanticMatch[] | null>;
   /**
-   * For each text, the room's entries close enough to it in meaning, nearest first, by the room's
-   * pack on the device. Unlike `query` it takes the place of no draft that is being asked about.
-   * Null when the room chose no pack or a cloud pack, which is sent drafts only, or when the pack
-   * cannot encode.
+   * For each text, the room's entries semantically close enough to it, nearest first, by the room's
+   * pack. Unlike `query` it takes the place of no draft that is being asked about. A cloud pack is
+   * sent the texts only with `cloud`, for the player's own message; it is never sent a reply. Null
+   * when the room chose no pack, or a cloud pack without `cloud`, or when the pack cannot encode.
    */
-  passages(chatId: string, entries: readonly Entry[], texts: readonly string[]): Promise<SemanticMatch[][] | null>;
+  passages(
+    chatId: string,
+    entries: readonly Entry[],
+    texts: readonly string[],
+    cloud?: boolean,
+  ): Promise<SemanticMatch[][] | null>;
   /** Sends the draft a cloud pack holds while it rests now. */
   hurry(): void;
   /** Calls back with the room whose entries got vectors, or whose pack changed. */
@@ -145,7 +155,13 @@ export function createSemantic(deps: SemanticDeps): Semantic {
   const listeners = new Set<() => void>();
   const indexed = new Set<(chatId: string) => void>();
   const offered = PACKS.filter((pack) => !pack.cloud || deps.cloud);
-  let state: SemanticState = { available: null, source: !!deps.packsUrl, packs: offered.map((pack) => ({ pack, installed: false, downloading: null })), chosen: new Map(), indexing: new Map() };
+  let state: SemanticState = {
+    available: null,
+    source: !!deps.packsUrl,
+    packs: offered.map((pack) => ({ pack, installed: false, downloading: null })),
+    chosen: new Map(),
+    indexing: new Map(),
+  };
   /** The pack the runtime holds. */
   let held: string | null = null;
   /** The packs whose download the player stopped, which is not a failure to report. */
@@ -171,22 +187,37 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     state = { ...state, ...next };
     listeners.forEach((listener) => listener());
   };
-  const patch = (packId: string, next: Partial<PackState>) => publish({ packs: state.packs.map((each) => (each.pack.id === packId ? { ...each, ...next } : each)) });
+  const patch = (packId: string, next: Partial<PackState>) =>
+    publish({
+      packs: state.packs.map((each) => (each.pack.id === packId ? { ...each, ...next } : each)),
+    });
   const find = (packId: string | null | undefined) => offered.find((pack) => pack.id === packId);
   /** The pack the room finds by, when its files are here. */
-  const packOf = (chatId: string) => state.packs.find((each) => each.installed && each.pack.id === state.chosen.get(chatId))?.pack;
+  const packOf = (chatId: string) =>
+    state.packs.find((each) => each.installed && each.pack.id === state.chosen.get(chatId))?.pack;
   const progress = (chatId: string, next: IndexProgress | null) => {
     const indexing = new Map(state.indexing);
     if (next) indexing.set(chatId, next);
     else if (!indexing.delete(chatId)) return;
     publish({ indexing });
   };
-  const spaceVectors = (space: string) => vectors.get(space) || vectors.set(space, new Map()).get(space)!;
+  const spaceVectors = (space: string) =>
+    vectors.get(space) || vectors.set(space, new Map()).get(space)!;
 
   /** Why a cloud pack cannot encode now, or ''. */
-  const missing = (pack: Pack) => (pack.cloud && deps.cloud ? deps.cloud.encoder.missing(pack.cloud, connections.get(pack.id)) : '');
+  const missing = (pack: Pack) =>
+    pack.cloud && deps.cloud
+      ? deps.cloud.encoder.missing(pack.cloud, connections.get(pack.id))
+      : '';
   /** What a cloud pack's state says of its connection. */
-  const reach = (pack: Pack): Partial<PackState> => (pack.cloud && deps.cloud ? { installed: !missing(pack), missing: missing(pack), credential: connections.get(pack.id) || '' } : {});
+  const reach = (pack: Pack): Partial<PackState> =>
+    pack.cloud && deps.cloud
+      ? {
+          installed: !missing(pack),
+          missing: missing(pack),
+          credential: connections.get(pack.id) || '',
+        }
+      : {};
 
   async function installed(pack: Pack): Promise<boolean> {
     if (pack.cloud) return !missing(pack);
@@ -198,13 +229,28 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     const available = await host.available().catch(() => false);
     await deps.cloud?.ready.catch(() => {});
     await deps.ready;
-    const stored = await orm.select().from(setting).where(like(setting.name, `${CONNECTION}%`));
+    const stored = await orm
+      .select()
+      .from(setting)
+      .where(like(setting.name, `${CONNECTION}%`));
     connections = new Map(stored.map((row) => [row.name.slice(CONNECTION.length), row.value]));
-    const present = await Promise.all(offered.map((pack) => (available || pack.cloud ? installed(pack).catch(() => false) : Promise.resolve(false))));
+    const present = await Promise.all(
+      offered.map((pack) =>
+        available || pack.cloud ? installed(pack).catch(() => false) : Promise.resolve(false),
+      ),
+    );
     const rows = await orm.select().from(encoderChoice);
-    publish({ available, packs: state.packs.map((each, at) => ({ ...each, installed: present[at], ...reach(each.pack) })), chosen: new Map(rows.map((row) => [row.chatId, row.pack])) });
+    publish({
+      available,
+      packs: state.packs.map((each, at) => ({
+        ...each,
+        installed: present[at],
+        ...reach(each.pack),
+      })),
+      chosen: new Map(rows.map((row) => [row.chatId, row.pack])),
+    });
   })().catch((error: unknown) => {
-    deps.warn(`Cannot start search by meaning: ${errorMessage(error)}`);
+    deps.warn(`Cannot start semantic search: ${errorMessage(error)}`);
     publish({ available: false });
   });
 
@@ -241,7 +287,9 @@ export function createSemantic(deps: SemanticDeps): Semantic {
   function release(): void {
     const used = new Set([...rooms.keys()].flatMap((chatId) => packOf(chatId) || []));
     const spaces = new Set([...used].map(spaceOf));
-    [...vectors.keys()].filter((space) => !spaces.has(space)).forEach((space) => vectors.delete(space));
+    [...vectors.keys()]
+      .filter((space) => !spaces.has(space))
+      .forEach((space) => vectors.delete(space));
     void queue(async () => {
       if (!held || [...used].some((pack) => pack.id === held)) return;
       held = null;
@@ -262,7 +310,9 @@ export function createSemantic(deps: SemanticDeps): Semantic {
             if (!pack || failed.has(pack.id)) return [];
             const known = spaceVectors(spaceOf(pack));
             const wanted = entries.filter((entry) => !known.has(entry.revision));
-            return wanted.length ? [{ chatId, pack, entries, known, wanted, total: entries.length }] : [];
+            return wanted.length
+              ? [{ chatId, pack, entries, known, wanted, total: entries.length }]
+              : [];
           })
           .shift();
         if (!next) return;
@@ -273,7 +323,13 @@ export function createSemantic(deps: SemanticDeps): Semantic {
           const linked = await orm
             .select({ rev: vectorRef.rev, data: sharedVector.data })
             .from(vectorRef)
-            .innerJoin(sharedVector, and(eq(sharedVector.space, vectorRef.space), eq(sharedVector.digest, vectorRef.digest)))
+            .innerJoin(
+              sharedVector,
+              and(
+                eq(sharedVector.space, vectorRef.space),
+                eq(sharedVector.digest, vectorRef.digest),
+              ),
+            )
             .where(and(eq(vectorRef.space, space), inArray(vectorRef.rev, revisions)));
           linked.forEach((row) => {
             const vector = unpack(row.data);
@@ -282,7 +338,8 @@ export function createSemantic(deps: SemanticDeps): Semantic {
           const left = wanted.filter((entry) => !known.has(entry.revision));
           let done = total - left.length;
           /** Whether the room still finds by this pack and has not shown other entries since, closed or not: otherwise the rest is worked out for nothing. */
-          const current = () => (rooms.get(chatId) ?? entries) === entries && packOf(chatId) === pack;
+          const current = () =>
+            (rooms.get(chatId) ?? entries) === entries && packOf(chatId) === pack;
           // The revisions that say the same text, by its digest: they share one vector.
           const texts = new Map<string, { text: string; revs: number[] }>();
           for (const entry of left) {
@@ -293,14 +350,28 @@ export function createSemantic(deps: SemanticDeps): Semantic {
             else texts.set(key, { text, revs: [entry.revision] });
           }
           /** Gives the texts' vectors to the revisions that say them, those that still exist, in one transaction. */
-          const share = async (found: readonly (readonly [key: string, data: string, vector: Float32Array])[]) => {
+          const share = async (
+            found: readonly (readonly [key: string, data: string, vector: Float32Array])[],
+          ) => {
             if (!found.length) return;
             const writes = found.flatMap(([key, data]): BatchItem<'sqlite'>[] => [
               orm.insert(sharedVector).values({ space, digest: key, data }).onConflictDoNothing(),
               orm
                 .insert(vectorRef)
-                .select(orm.select({ space: sql<string>`${space}`.as('space'), rev: revision.id, digest: sql<string>`${key}`.as('digest') }).from(revision).where(inArray(revision.id, texts.get(key)!.revs)))
-                .onConflictDoUpdate({ target: [vectorRef.space, vectorRef.rev], set: { digest: key } }),
+                .select(
+                  orm
+                    .select({
+                      space: sql<string>`${space}`.as('space'),
+                      rev: revision.id,
+                      digest: sql<string>`${key}`.as('digest'),
+                    })
+                    .from(revision)
+                    .where(inArray(revision.id, texts.get(key)!.revs)),
+                )
+                .onConflictDoUpdate({
+                  target: [vectorRef.space, vectorRef.rev],
+                  set: { digest: key },
+                }),
             ]);
             await orm.batch(writes as [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]]);
             for (const [key, , vector] of found) {
@@ -314,30 +385,40 @@ export function createSemantic(deps: SemanticDeps): Semantic {
             const shared = await orm
               .select({ digest: sharedVector.digest, data: sharedVector.data })
               .from(sharedVector)
-              .where(and(eq(sharedVector.space, space), inArray(sharedVector.digest, [...texts.keys()])));
-            await share(shared.flatMap((row) => {
-              const vector = unpack(row.data);
-              return vector ? [[row.digest, row.data, vector] as const] : [];
-            }));
+              .where(
+                and(eq(sharedVector.space, space), inArray(sharedVector.digest, [...texts.keys()])),
+              );
+            await share(
+              shared.flatMap((row) => {
+                const vector = unpack(row.data);
+                return vector ? [[row.digest, row.data, vector] as const] : [];
+              }),
+            );
           }
           const missed = [...texts];
           if (missed.length && current()) progress(chatId, { pack: pack.id, done, total });
           let encodedAny = false;
           for (let at = 0; at < missed.length && current(); at += pack.cloud ? CLOUD_BATCH : 1) {
             const batch = missed.slice(at, at + (pack.cloud ? CLOUD_BATCH : 1));
-            const encoded = await encode(pack, batch.map(([, { text }]) => text), 'passage');
+            const encoded = await encode(
+              pack,
+              batch.map(([, { text }]) => text),
+              'passage',
+            );
             await share(
               batch.map(([key, { revs }], i) => {
                 const data = packVector(encoded[i]);
                 const vector = unpack(data);
-                if (!vector) throw new Error(`The encoder gave no usable vector for revision ${revs[0]}`);
+                if (!vector)
+                  throw new Error(`The encoder gave no usable vector for revision ${revs[0]}`);
                 return [key, data, vector] as const;
               }),
             );
             encodedAny = true;
             progress(chatId, { pack: pack.id, done, total });
           }
-          if (encodedAny && state.packs.find((each) => each.pack.id === pack.id)?.error) patch(pack.id, { error: undefined });
+          if (encodedAny && state.packs.find((each) => each.pack.id === pack.id)?.error)
+            patch(pack.id, { error: undefined });
           if (packOf(chatId) === pack) indexed.forEach((listener) => listener(chatId));
         } catch (error) {
           // What has no vector is still found by its words.
@@ -354,7 +435,12 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     }
   }
 
-  async function nearest(chatId: string, pack: Pack, entries: readonly Entry[], text: string): Promise<SemanticMatch[] | null> {
+  async function nearest(
+    chatId: string,
+    pack: Pack,
+    entries: readonly Entry[],
+    text: string,
+  ): Promise<SemanticMatch[] | null> {
     const asked = unit((await encode(pack, [pack.queryPrefix + text], 'query'))[0]);
     if (!asked || packOf(chatId) !== pack) return null;
     return closest(pack, entries, asked);
@@ -366,7 +452,9 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     return entries
       .flatMap((entry): SemanticMatch[] => {
         const vector = known.get(entry.revision);
-        return vector && vector.length === asked.length ? [{ revision: entry.revision, score: dot(asked, vector) }] : [];
+        return vector && vector.length === asked.length
+          ? [{ revision: entry.revision, score: dot(asked, vector) }]
+          : [];
       })
       .filter((match) => match.score > pack.cutoff)
       .sort((a, b) => b.score - a.score)
@@ -388,7 +476,12 @@ export function createSemantic(deps: SemanticDeps): Semantic {
       if (state.available === null) return state;
       const packs = state.packs.map((each) => {
         const next = reach(each.pack);
-        return each.pack.cloud && (each.installed !== next.installed || each.missing !== next.missing || each.credential !== next.credential) ? { ...each, ...next } : each;
+        return each.pack.cloud &&
+          (each.installed !== next.installed ||
+            each.missing !== next.missing ||
+            each.credential !== next.credential)
+          ? { ...each, ...next }
+          : each;
       });
       if (packs.some((each, at) => each !== state.packs[at])) state = { ...state, packs };
       return state;
@@ -422,7 +515,13 @@ export function createSemantic(deps: SemanticDeps): Semantic {
       try {
         const have = await host.files(packId);
         for (file of pack.files) {
-          if (have[file.name] !== file.bytes) await host.download(`${deps.packsUrl}/${packId}/${file.name}`, packId, file.name, file.sha256);
+          if (have[file.name] !== file.bytes)
+            await host.download(
+              `${deps.packsUrl}/${packId}/${file.name}`,
+              packId,
+              file.name,
+              file.sha256,
+            );
           before += file.bytes;
         }
         patch(packId, { installed: await installed(pack), downloading: null });
@@ -446,7 +545,9 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     async remove(packId) {
       await started;
       if (find(packId)?.cloud) return;
-      const users = [...state.chosen].filter(([, pack]) => pack === packId).map(([chatId]) => chatId);
+      const users = [...state.chosen]
+        .filter(([, pack]) => pack === packId)
+        .map(([chatId]) => chatId);
       await orm.delete(encoderChoice).where(eq(encoderChoice.pack, packId));
       chose(new Map([...state.chosen].filter(([, pack]) => pack !== packId)), users);
       await queue(async () => {
@@ -463,8 +564,16 @@ export function createSemantic(deps: SemanticDeps): Semantic {
       await started;
       const pack = find(packId);
       if (pack?.cloud) patch(pack.id, reach(pack));
-      if ((packId ?? undefined) === state.chosen.get(chatId) || (packId && !(pack && state.packs.find((each) => each.pack.id === packId)?.installed))) return;
-      if (pack) await orm.insert(encoderChoice).values({ chatId, pack: pack.id }).onConflictDoUpdate({ target: encoderChoice.chatId, set: { pack: pack.id } });
+      if (
+        (packId ?? undefined) === state.chosen.get(chatId) ||
+        (packId && !(pack && state.packs.find((each) => each.pack.id === packId)?.installed))
+      )
+        return;
+      if (pack)
+        await orm
+          .insert(encoderChoice)
+          .values({ chatId, pack: pack.id })
+          .onConflictDoUpdate({ target: encoderChoice.chatId, set: { pack: pack.id } });
       else await orm.delete(encoderChoice).where(eq(encoderChoice.chatId, chatId));
       const chosen = new Map(state.chosen);
       if (pack) chosen.set(chatId, pack.id);
@@ -483,7 +592,10 @@ export function createSemantic(deps: SemanticDeps): Semantic {
       const pack = find(packId);
       if (!pack?.cloud) return;
       const name = CONNECTION + pack.id;
-      await orm.insert(setting).values({ name, value: credential }).onConflictDoUpdate({ target: setting.name, set: { value: credential } });
+      await orm
+        .insert(setting)
+        .values({ name, value: credential })
+        .onConflictDoUpdate({ target: setting.name, set: { value: credential } });
       connections.set(pack.id, credential);
       failed.delete(pack.id);
       patch(pack.id, { ...reach(pack), error: undefined });
@@ -507,11 +619,11 @@ export function createSemantic(deps: SemanticDeps): Semantic {
       resting = null;
       if (!pack || !text.trim()) return Promise.resolve(null);
       if (pack.cloud) {
-        return new Promise((resolve) => {
+        return new Promise((resolve, reject) => {
           const send = () => {
             clearTimeout(id);
             resting = null;
-            void ask(chatId, pack, entries, text).then(resolve);
+            void ask(chatId, pack, entries, text).then(resolve, reject);
           };
           const id = setTimeout(send, CLOUD_REST_MS);
           resting = {
@@ -526,20 +638,30 @@ export function createSemantic(deps: SemanticDeps): Semantic {
       return ask(chatId, pack, entries, text);
     },
 
-    async passages(chatId, entries, texts) {
+    ready(chatId, entries) {
+      const pack = packOf(chatId);
+      if (!pack || failed.has(pack.id) || missing(pack)) return false;
+      const known = spaceVectors(spaceOf(pack));
+      return entries.every((entry) => known.has(entry.revision));
+    },
+
+    async passages(chatId, entries, texts, cloud = false) {
       await started;
       const pack = packOf(chatId);
-      if (!pack || pack.cloud || failed.has(pack.id)) return null;
+      if (!pack || (pack.cloud && !cloud) || failed.has(pack.id)) return null;
       try {
-        const found: SemanticMatch[][] = [];
-        for (const text of texts) {
-          const asked = unit(await encodeOne(pack, pack.queryPrefix + text));
-          if (packOf(chatId) !== pack) return null;
-          found.push(asked ? closest(pack, entries, asked) : []);
-        }
-        return found;
+        const encoded = await encode(
+          pack,
+          texts.map((text) => pack.queryPrefix + text),
+          'query',
+        );
+        if (packOf(chatId) !== pack) return null;
+        return encoded.map((vector) => {
+          const asked = unit(vector);
+          return asked ? closest(pack, entries, asked) : [];
+        });
       } catch (error) {
-        deps.warn(`Cannot compare a reply by meaning: ${errorMessage(error)}`);
+        deps.warn(`Cannot compare a text by semantic search: ${errorMessage(error)}`);
         return null;
       }
     },
@@ -552,19 +674,23 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     },
   };
 
-  /** Compares the text with the room's entries once the runtime is free, or null when a newer text was asked about meanwhile. */
-  function ask(chatId: string, pack: Pack, entries: readonly Entry[], text: string): Promise<SemanticMatch[] | null> {
-    return new Promise((resolve) => {
+  /** Compares the text with the room's entries once the runtime is free, or null when a newer text was asked about meanwhile. Rejects when the text cannot be encoded. */
+  function ask(
+    chatId: string,
+    pack: Pack,
+    entries: readonly Entry[],
+    text: string,
+  ): Promise<SemanticMatch[] | null> {
+    return new Promise((resolve, reject) => {
       const run = () => {
         asking = true;
         void nearest(chatId, pack, entries, text)
-          .catch((error: unknown) => {
-            deps.warn(`Cannot compare a draft by meaning: ${errorMessage(error)}`);
-            return null;
+          .then(resolve, (error: unknown) => {
+            deps.warn(`Cannot compare a draft by semantic search: ${errorMessage(error)}`);
+            reject(error);
           })
-          .then((matches) => {
+          .then(() => {
             asking = false;
-            resolve(matches);
             const next = waiting;
             waiting = null;
             next?.run();

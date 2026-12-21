@@ -2,19 +2,51 @@
 // assembly runs on the device (index.ts) and on fakes in tests.
 import { uid } from 'uid/single';
 import { AbortError, type AbortSignalLike } from '@azure/abort-controller';
-import { type Authorization, authorize, completeLogin, type Crypto, fetchAntigravityQuota, type QuotaReading, refreshAntigravityTokens } from './antigravity.ts';
+import {
+  type Authorization,
+  authorize,
+  completeLogin,
+  type Crypto,
+  fetchAntigravityQuota,
+  type QuotaReading,
+  refreshAntigravityTokens,
+} from './antigravity.ts';
 import type { Ai, AiHelpers, AiPicker } from './api.ts';
-import { type AiConnection, connectionOf, modelOf, modelsOf, offeredModel, resolveConnection } from './connections.ts';
+import {
+  type AiConnection,
+  connectionOf,
+  modelOf,
+  modelsOf,
+  offeredModel,
+  resolveConnection,
+} from './connections.ts';
 import { createDecide } from './decide.ts';
 import { createEmbed } from './embed.ts';
 import { type AiFeatureRef, createFeatures, type RegisteredFeature } from './features.ts';
 import { completeDeviceLogin, type DeviceCode, requestDeviceCode } from './codex.ts';
-import { type Credential, credentialLabel, credentialOf, CREDENTIALS_DOCUMENT, type Provider, providerLabel, readCredentials } from './credentials.ts';
+import {
+  type Credential,
+  credentialLabel,
+  credentialOf,
+  CREDENTIALS_DOCUMENT,
+  type Provider,
+  providerLabel,
+  readCredentials,
+} from './credentials.ts';
 import { createGenerate, RENEW_MARGIN_MS } from './generate.ts';
-import { type CustomModel, customModelOf, CUSTOM_MODELS_DOCUMENT, readCustomModels } from './models.ts';
+import {
+  type CustomModel,
+  customModelOf,
+  CUSTOM_MODELS_DOCUMENT,
+  readCustomModels,
+} from './models.ts';
 import type { AiResult } from './result.ts';
 import { createUsageSummary, type UsageRow } from './usage.ts';
-import { exchangeOpenRouterCode, type OpenRouterAuthorization, openRouterAuthorize } from './openrouter.ts';
+import {
+  exchangeOpenRouterCode,
+  type OpenRouterAuthorization,
+  openRouterAuthorize,
+} from './openrouter.ts';
 import type { Documents } from '../../lib/documents.ts';
 import { errorMessage, sleep } from '../../lib/util.ts';
 
@@ -55,14 +87,23 @@ export interface AiStore extends Omit<Ai, keyof AiHelpers | keyof AiPicker> {
    * Signs a ChatGPT credential in: shows the one-time code with `onCode`, waits for the user to
    * enter it, and stores the tokens. Rejects with a message for the user, or "aborted".
    */
-  codexLogin(id: string, onCode: (code: DeviceCode) => void, signal: AbortSignalLike): Promise<void>;
+  codexLogin(
+    id: string,
+    onCode: (code: DeviceCode) => void,
+    signal: AbortSignalLike,
+  ): Promise<void>;
   /** Starts an Antigravity sign-in: the Google page to open, and what finishing it checks against. */
   antigravityAuthorize(): Promise<Authorization>;
   /**
    * Finishes an Antigravity sign-in with the address the browser was sent to, as pasted, and stores
    * the tokens and the account's project. Rejects with a message for the user, or "aborted".
    */
-  antigravityLogin(id: string, authorization: Authorization, pasted: string, signal: AbortSignalLike): Promise<void>;
+  antigravityLogin(
+    id: string,
+    authorization: Authorization,
+    pasted: string,
+    signal: AbortSignalLike,
+  ): Promise<void>;
   /**
    * What remains of a signed-in Antigravity credential's quota, renewing its access token when it
    * needs to. Rejects with a message for the user, or "aborted".
@@ -74,7 +115,12 @@ export interface AiStore extends Omit<Ai, keyof AiHelpers | keyof AiPicker> {
    * Finishes an OpenRouter sign-in with the code the page showed, as pasted, and stores the API key it
    * gives as the credential's key. Rejects with a message for the user, or "aborted".
    */
-  openRouterLogin(id: string, authorization: OpenRouterAuthorization, pasted: string, signal: AbortSignalLike): Promise<void>;
+  openRouterLogin(
+    id: string,
+    authorization: OpenRouterAuthorization,
+    pasted: string,
+    signal: AbortSignalLike,
+  ): Promise<void>;
 }
 
 export function createAi(platform: AiPlatform): AiStore {
@@ -90,7 +136,9 @@ export function createAi(platform: AiPlatform): AiStore {
   let connections: readonly AiConnection[] | undefined;
 
   function currentConnections(): readonly AiConnection[] {
-    connections ??= Object.freeze(credentials.map((credential) => connectionOf(credential, customModels)));
+    connections ??= Object.freeze(
+      credentials.map((credential) => connectionOf(credential, customModels)),
+    );
     return connections;
   }
 
@@ -132,7 +180,9 @@ export function createAi(platform: AiPlatform): AiStore {
     saved = true;
     credentials = next;
     const text = JSON.stringify({ credentials });
-    writing = writing.then(() => documents.write(CREDENTIALS_DOCUMENT, text)).catch((error: unknown) => warn(`Cannot save the credentials: ${errorMessage(error)}`));
+    writing = writing
+      .then(() => documents.write(CREDENTIALS_DOCUMENT, text))
+      .catch((error: unknown) => warn(`Cannot save the credentials: ${errorMessage(error)}`));
     changed();
   }
 
@@ -140,13 +190,19 @@ export function createAi(platform: AiPlatform): AiStore {
     savedModels = true;
     customModels = next;
     const text = JSON.stringify({ models: customModels });
-    writing = writing.then(() => documents.write(CUSTOM_MODELS_DOCUMENT, text)).catch((error: unknown) => warn(`Cannot save the custom models: ${errorMessage(error)}`));
+    writing = writing
+      .then(() => documents.write(CUSTOM_MODELS_DOCUMENT, text))
+      .catch((error: unknown) => warn(`Cannot save the custom models: ${errorMessage(error)}`));
     changed();
   }
 
   /** Stores a sign-in's tokens in its credential, leaving the rest as it is now: the user may have renamed it meanwhile. */
   function signedIn(id: string, tokens: Partial<Credential>): void {
-    save(credentials.map((credential) => (credential.id === id ? { ...credential, ...tokens } : credential)));
+    save(
+      credentials.map((credential) =>
+        credential.id === id ? { ...credential, ...tokens } : credential,
+      ),
+    );
   }
 
   /** An ID not used by any item in `existing`. */
@@ -182,12 +238,23 @@ export function createAi(platform: AiPlatform): AiStore {
    * A call as plugins make it: the answers the provider billed are counted, under the connection as
    * it is when the call starts and the feature the call names.
    */
-  function counted<Args extends unknown[], Options extends { credential: string; feature?: AiFeatureRef }, Value>(call: (...args: [...Args, Options]) => Promise<AiResult<Value>>): (...args: [...Args, Options]) => Promise<AiResult<Value>> {
+  function counted<
+    Args extends unknown[],
+    Options extends { credential: string; feature?: AiFeatureRef },
+    Value,
+  >(
+    call: (...args: [...Args, Options]) => Promise<AiResult<Value>>,
+  ): (...args: [...Args, Options]) => Promise<AiResult<Value>> {
     return async (...args) => {
       const options = args[args.length - 1] as Options;
       const credential = stored(options.credential);
       const result = await call(...args);
-      if (credential) usage.record({ id: credential.id, name: credentialLabel(credential) }, options.feature, result.usage);
+      if (credential)
+        usage.record(
+          { id: credential.id, name: credentialLabel(credential) },
+          options.feature,
+          result.usage,
+        );
       return result;
     };
   }
@@ -195,11 +262,16 @@ export function createAi(platform: AiPlatform): AiStore {
   return {
     ready: Promise.all([load(), loadCustomModels()]).then(() => {}),
     credentials: () => credentials,
-    connections: (operation) => (operation ? currentConnections().filter((connection) => connection.supports.includes(operation)) : currentConnections()),
+    connections: (operation) =>
+      operation
+        ? currentConnections().filter((connection) => connection.supports.includes(operation))
+        : currentConnections(),
     resolve: (operation, choice) => resolveConnection(currentConnections(), operation, choice),
     models: (operation, of) => modelsOf(currentConnections(), customModels, operation, of),
-    describeModel: (operation, of, id) => modelOf(currentConnections(), customModels, operation, of, id),
-    offeredModel: (operation, connection, model, from) => offeredModel(currentConnections(), customModels, operation, connection, model, from),
+    describeModel: (operation, of, id) =>
+      modelOf(currentConnections(), customModels, operation, of, id),
+    offeredModel: (operation, connection, model, from) =>
+      offeredModel(currentConnections(), customModels, operation, connection, model, from),
     add(provider) {
       const credential = credentialOf(uniqueId(credentials), provider, { name: newName(provider) });
       save(credentials.concat(credential));
@@ -218,7 +290,11 @@ export function createAi(platform: AiPlatform): AiStore {
       return entry;
     },
     changeModel(next) {
-      const normalized = customModelOf(next.id, next.provider, { model: next.model, label: next.label, reasoning: next.reasoning });
+      const normalized = customModelOf(next.id, next.provider, {
+        model: next.model,
+        label: next.label,
+        reasoning: next.reasoning,
+      });
       saveModels(customModels.map((entry) => (entry.id === next.id ? normalized : entry)));
     },
     removeModel(id) {
@@ -231,7 +307,10 @@ export function createAi(platform: AiPlatform): AiStore {
     },
     antigravityAuthorize: () => authorize(crypto),
     async antigravityLogin(id, authorization, pasted, signal) {
-      signedIn(id, await unlessAborted(completeLogin(fetch, authorization, pasted, { signal, wait }), signal));
+      signedIn(
+        id,
+        await unlessAborted(completeLogin(fetch, authorization, pasted, { signal, wait }), signal),
+      );
     },
     async antigravityQuota(id, signal) {
       let credential = credentials.find((stored) => stored.id === id);
@@ -243,15 +322,26 @@ export function createAi(platform: AiPlatform): AiStore {
         signedIn(id, tokens);
         return { ...from, ...tokens };
       };
-      if (!credential.accessToken || (credential.expiresAt && credential.expiresAt - Date.now() < RENEW_MARGIN_MS)) credential = await renew(credential);
+      if (
+        !credential.accessToken ||
+        (credential.expiresAt && credential.expiresAt - Date.now() < RENEW_MARGIN_MS)
+      )
+        credential = await renew(credential);
       // An access token Antigravity no longer takes: renewed once, and asked again.
-      const readings = (await fetchAntigravityQuota(fetch, credential, signal)) || (await fetchAntigravityQuota(fetch, await renew(credential), signal));
+      const readings =
+        (await fetchAntigravityQuota(fetch, credential, signal)) ||
+        (await fetchAntigravityQuota(fetch, await renew(credential), signal));
       if (!readings) throw new Error('Google이 로그인을 받지 않음. 다시 로그인할 것');
       return readings;
     },
     openRouterAuthorize: () => openRouterAuthorize(crypto),
     async openRouterLogin(id, authorization, pasted, signal) {
-      signedIn(id, { key: await unlessAborted(exchangeOpenRouterCode(fetch, authorization, pasted, signal), signal) });
+      signedIn(id, {
+        key: await unlessAborted(
+          exchangeOpenRouterCode(fetch, authorization, pasted, signal),
+          signal,
+        ),
+      });
     },
     onChange(listener) {
       listeners.add(listener);
@@ -260,7 +350,14 @@ export function createAi(platform: AiPlatform): AiStore {
     registerFeatures: features.register,
     features: features.all,
     usage: usage.rows,
-    generate: counted(createGenerate(fetch, stored, { renewed: signedIn, backoffMs: platform.backoffMs, customModels: () => customModels, warn })),
+    generate: counted(
+      createGenerate(fetch, stored, {
+        renewed: signedIn,
+        backoffMs: platform.backoffMs,
+        customModels: () => customModels,
+        warn,
+      }),
+    ),
     decide: counted(createDecide(fetch, stored, { warn })),
     embed: counted(createEmbed(fetch, stored, { backoffMs: platform.backoffMs, warn })),
   };

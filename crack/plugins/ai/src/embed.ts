@@ -1,4 +1,4 @@
-// Embeddings: the vectors of texts, for search by meaning. Two APIs serve them: Gemini's, with a
+// Embeddings: the vectors of texts, for semantic search. Two APIs serve them: Gemini's, with a
 // Gemini API key, and the embeddings endpoint of an OpenAI-compatible server, which may need no key.
 // A call names its connection by ID and resolves to the result every call to a model is to have
 // (result.ts). The vectors come back as the provider gave them: a caller that wants them at unit
@@ -39,10 +39,14 @@ export interface EmbedOptions {
  * the texts, in one request. Never rejects. A caller with more texts than a request should hold
  * splits them, and queues its calls when they should wait for each other.
  */
-export type Embed = (texts: readonly string[], options: EmbedOptions) => Promise<AiResult<AiEmbedding>>;
+export type Embed = (
+  texts: readonly string[],
+  options: EmbedOptions,
+) => Promise<AiResult<AiEmbedding>>;
 
 /** Whether a provider has an embedding API this plugin calls. */
-export const embeds = (provider: Provider): provider is 'gemini' | 'openai' => provider === 'gemini' || provider === 'openai';
+export const embeds = (provider: Provider): provider is 'gemini' | 'openai' =>
+  provider === 'gemini' || provider === 'openai';
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const MAX_RETRIES = 5;
@@ -65,13 +69,19 @@ interface Wire {
   tokens(body: Record<string, unknown>): number | undefined;
 }
 
-const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
-const fieldOf = (value: unknown, name: string): unknown => (isRecord(value) ? value[name] : undefined);
+const num = (value: unknown) =>
+  typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+const fieldOf = (value: unknown, name: string): unknown =>
+  isRecord(value) ? value[name] : undefined;
 
 const UNUSABLE = '임베딩 결과에 사용할 수 없는 벡터가 포함되어 있습니다.';
 const MISCOUNTED = '임베딩 결과 수가 요청 수와 다릅니다.';
 
-function geminiWire(key: string, texts: readonly string[], { model, dimensions, task }: EmbedOptions): Wire {
+function geminiWire(
+  key: string,
+  texts: readonly string[],
+  { model, dimensions, task }: EmbedOptions,
+): Wire {
   const prefix = task && model === 'gemini-embedding-2' ? TASK_PREFIX[task] : undefined;
   const sent = prefix ? texts.map(prefix) : texts;
   const taskType = task && model.includes('embedding-001') ? { taskType: task } : {};
@@ -80,22 +90,46 @@ function geminiWire(key: string, texts: readonly string[], { model, dimensions, 
     url: `${GEMINI}${model}:${single ? 'embedContent' : 'batchEmbedContents'}`,
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: single
-      ? { content: { parts: [{ text: sent[0] }] }, ...(dimensions ? { output_dimensionality: dimensions } : {}), ...taskType }
-      : { requests: sent.map((text) => ({ model: `models/${model}`, content: { parts: [{ text }] }, ...(dimensions ? { outputDimensionality: dimensions } : {}), ...taskType })) },
+      ? {
+          content: { parts: [{ text: sent[0] }] },
+          ...(dimensions ? { output_dimensionality: dimensions } : {}),
+          ...taskType,
+        }
+      : {
+          requests: sent.map((text) => ({
+            model: `models/${model}`,
+            content: { parts: [{ text }] },
+            ...(dimensions ? { outputDimensionality: dimensions } : {}),
+            ...taskType,
+          })),
+        },
     sized: true,
     read(body) {
-      const embeddings = Array.isArray(body.embeddings) ? (body.embeddings as unknown[]) : body.embedding === undefined ? [] : [body.embedding];
+      const embeddings = Array.isArray(body.embeddings)
+        ? (body.embeddings as unknown[])
+        : body.embedding === undefined
+          ? []
+          : [body.embedding];
       return embeddings.map((each) => fieldOf(each, 'values'));
     },
     tokens: (body) => num(fieldOf(body.usageMetadata, 'promptTokenCount')),
   };
 }
 
-function openAIWire(credential: Credential, texts: readonly string[], { model, dimensions }: EmbedOptions): Wire {
-  const base = credential.baseUrl.replace(/\/+$/, '').replace(/\/(chat\/completions|responses|embeddings)$/, '');
+function openAIWire(
+  credential: Credential,
+  texts: readonly string[],
+  { model, dimensions }: EmbedOptions,
+): Wire {
+  const base = credential.baseUrl
+    .replace(/\/+$/, '')
+    .replace(/\/(chat\/completions|responses|embeddings)$/, '');
   return {
     url: `${base}/embeddings`,
-    headers: { 'Content-Type': 'application/json', ...(credential.key ? { Authorization: `Bearer ${credential.key}` } : {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(credential.key ? { Authorization: `Bearer ${credential.key}` } : {}),
+    },
     body: { model, input: texts, ...(dimensions ? { dimensions } : {}) },
     sized: false,
     read(body) {
@@ -115,13 +149,23 @@ function openAIWire(credential: Credential, texts: readonly string[], { model, d
 }
 
 /** The vectors of an answer, or why they cannot be used. */
-function vectorsOf(placed: unknown[], count: number, dimensions: number | undefined): number[][] | string {
+function vectorsOf(
+  placed: unknown[],
+  count: number,
+  dimensions: number | undefined,
+): number[][] | string {
   if (placed.length !== count) return MISCOUNTED;
   const vectors: number[][] = [];
   for (let at = 0; at < count; at++) {
     const vector: unknown = placed[at];
-    if (!Array.isArray(vector) || !vector.length || vector.some((value: unknown) => typeof value !== 'number' || !Number.isFinite(value))) return UNUSABLE;
-    if (vector.length !== (dimensions || vectors[0]?.length || vector.length)) return '임베딩 벡터의 크기가 요청과 다릅니다.';
+    if (
+      !Array.isArray(vector) ||
+      !vector.length ||
+      vector.some((value: unknown) => typeof value !== 'number' || !Number.isFinite(value))
+    )
+      return UNUSABLE;
+    if (vector.length !== (dimensions || vectors[0]?.length || vector.length))
+      return '임베딩 벡터의 크기가 요청과 다릅니다.';
     vectors.push(vector as number[]);
   }
   return vectors;
@@ -132,25 +176,53 @@ function vectorsOf(placed: unknown[], count: number, dimensions: number | undefi
  * before the first retry, which doubles with each one after it. `warn` is told what a provider
  * said when it refused a request, which the result leaves out.
  */
-export function createEmbed(fetch: typeof globalThis.fetch, stored: (id: string) => Credential | undefined, options: { backoffMs?: number; warn?: (message: string) => void } = {}): Embed {
+export function createEmbed(
+  fetch: typeof globalThis.fetch,
+  stored: (id: string) => Credential | undefined,
+  options: { backoffMs?: number; warn?: (message: string) => void } = {},
+): Embed {
   const { backoffMs = 1500, warn = () => {} } = options;
 
   return async (texts, opts) => {
     const usage: Usage[] = [];
-    const failed = (error: AiError): AiResult<AiEmbedding> => ({ ok: false, error, usage, retries: 0 });
+    const failed = (error: AiError): AiResult<AiEmbedding> => ({
+      ok: false,
+      error,
+      usage,
+      retries: 0,
+    });
 
     const credential = stored(opts.credential);
     if (!credential) return failed(missingConnection());
-    if (!embeds(credential.provider)) return failed({ code: 'unsupported-operation', message: '임베딩 API가 없는 연결', retryable: false });
-    if (credential.provider === 'gemini' && !credential.key) return failed({ code: 'authentication', message: 'API 키 없음', retryable: false });
-    if (credential.provider === 'openai' && !credential.baseUrl) return failed({ code: 'unsupported-operation', message: '연결에 URL 없음', retryable: false });
+    if (!embeds(credential.provider))
+      return failed({
+        code: 'unsupported-operation',
+        message: '임베딩 API가 없는 연결',
+        retryable: false,
+      });
+    if (credential.provider === 'gemini' && !credential.key)
+      return failed({ code: 'authentication', message: 'API 키 없음', retryable: false });
+    if (credential.provider === 'openai' && !credential.baseUrl)
+      return failed({
+        code: 'unsupported-operation',
+        message: '연결에 URL 없음',
+        retryable: false,
+      });
     if (!texts.length) return { ok: true, value: { vectors: [] }, usage, retries: 0 };
 
-    const wire = credential.provider === 'gemini' ? geminiWire(credential.key, texts, opts) : openAIWire(credential, texts, opts);
+    const wire =
+      credential.provider === 'gemini'
+        ? geminiWire(credential.key, texts, opts)
+        : openAIWire(credential, texts, opts);
     const body = JSON.stringify(wire.body);
     /** Sends the request once. */
     const attempt = async (): Promise<{ value: AiEmbedding } | AiError> => {
-      const response = await post(fetch, { url: wire.url, headers: wire.headers, body }, opts.timeoutMs ?? 20000, opts.signal);
+      const response = await post(
+        fetch,
+        { url: wire.url, headers: wire.headers, body },
+        opts.timeoutMs ?? 20000,
+        opts.signal,
+      );
       if (isError(response)) return response;
       if (!response.ok) {
         warn(`The embedding request was refused: HTTP ${response.status} ${logged(response.text)}`);
@@ -164,12 +236,30 @@ export function createEmbed(fetch: typeof globalThis.fetch, stored: (id: string)
       }
       const fields = isRecord(answer) ? answer : {};
       const reported = wire.tokens(fields);
-      usage.push({ model: opts.model, inTok: reported ?? 0, outTok: 0, tokens: reported === undefined ? 'unknown' : 'reported', cacheHitTok: 0, cacheMissTok: 0 });
+      usage.push({
+        model: opts.model,
+        inTok: reported ?? 0,
+        outTok: 0,
+        tokens: reported === undefined ? 'unknown' : 'reported',
+        cacheHitTok: 0,
+        cacheMissTok: 0,
+      });
       const placed = wire.read(fields);
-      const vectors = typeof placed === 'string' ? placed : vectorsOf(placed, texts.length, wire.sized ? opts.dimensions : undefined);
-      return typeof vectors === 'string' ? { code: 'invalid-response', message: vectors, retryable: false } : { value: { vectors } };
+      const vectors =
+        typeof placed === 'string'
+          ? placed
+          : vectorsOf(placed, texts.length, wire.sized ? opts.dimensions : undefined);
+      return typeof vectors === 'string'
+        ? { code: 'invalid-response', message: vectors, retryable: false }
+        : { value: { vectors } };
     };
 
-    return retrying(attempt, { limit: Math.max(0, Math.min(MAX_RETRIES, Math.floor(opts.retries ?? 0))), backoffMs, maxBackoffMs: 20 * backoffMs, signal: opts.signal, usage });
+    return retrying(attempt, {
+      limit: Math.max(0, Math.min(MAX_RETRIES, Math.floor(opts.retries ?? 0))),
+      backoffMs,
+      maxBackoffMs: 20 * backoffMs,
+      signal: opts.signal,
+      usage,
+    });
   };
 }

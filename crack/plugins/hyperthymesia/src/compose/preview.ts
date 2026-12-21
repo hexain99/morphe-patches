@@ -55,7 +55,8 @@ export interface Preview {
 }
 
 /** The block the statements make after a draft: two line breaks, then one statement a line between the marks. */
-export const render = (statements: readonly string[]): string => (statements.length ? `\n\n${OPEN}\n${statements.join('\n')}\n${CLOSE}` : '');
+export const render = (statements: readonly string[]): string =>
+  statements.length ? `\n\n${OPEN}\n${statements.join('\n')}\n${CLOSE}` : '';
 
 const FRAME_SIZE = size(render(['']));
 
@@ -64,14 +65,22 @@ const FRAME_SIZE = size(render(['']));
  * revision picked, as the room's view holds it now. An automatic reminder that does not fit is left
  * out and the ones after it are still tried.
  */
-export function preview(view: RoomView, draft: string, picks: readonly Pick[], automatic: readonly Recalled[]): Preview {
+export function preview(
+  view: RoomView,
+  draft: string,
+  picks: readonly Pick[],
+  automatic: readonly Recalled[],
+): Preview {
   const budget = Math.max(0, Math.min(ADDITION_BUDGET, MESSAGE_LIMIT - size(draft) - FRAME_SIZE));
   const held = new Map(view.entries.map((entry) => [entry.revision, entry]));
   const included: Entry[] = [];
   const repeats = (entry: Entry) => included.some((other) => sameClaim(other, entry));
   const fits = (entry: Entry) => {
     const lines = [...included, entry].map(statement);
-    return size(lines.join('\n')) <= ADDITION_BUDGET && size(draft) + size(render(lines)) <= MESSAGE_LIMIT;
+    return (
+      size(lines.join('\n')) <= ADDITION_BUDGET &&
+      size(draft) + size(render(lines)) <= MESSAGE_LIMIT
+    );
   };
 
   const chips: Chip[] = [];
@@ -81,12 +90,25 @@ export function preview(view: RoomView, draft: string, picks: readonly Pick[], a
     if (entry && status === 'in') included.push(entry);
     chips.push({ ...pick, origin: 'manual', statement: entry ? statement(entry) : '', status });
   }
-  const problem = chips.some((chip) => chip.status === 'stale') ? 'stale' : chips.some((chip) => chip.status === 'over') ? 'over' : null;
+  const problem = chips.some((chip) => chip.status === 'stale')
+    ? 'stale'
+    : chips.some((chip) => chip.status === 'over')
+      ? 'over'
+      : null;
   if (!problem) {
     for (const { entry, why } of automatic) {
       const status = repeats(entry) ? 'repeat' : fits(entry) ? 'in' : 'over';
       if (status === 'in') included.push(entry);
-      if (status !== 'repeat') chips.push({ nodeId: entry.nodeId, revision: entry.revision, title: entry.title, origin: 'auto', why, statement: statement(entry), status });
+      if (status !== 'repeat')
+        chips.push({
+          nodeId: entry.nodeId,
+          revision: entry.revision,
+          title: entry.title,
+          origin: 'auto',
+          why,
+          statement: statement(entry),
+          status,
+        });
     }
   }
   const addition = problem ? '' : render(included.map(statement));

@@ -29,17 +29,29 @@ function topicFields(settingKey: 'autoExtractTopics' | 'manualExtractTopics'): F
     get: (config) => config[settingKey][key] !== false,
     set: (config, value) => void (config[settingKey] = { ...config[settingKey], [key]: value }),
   }));
-  return fields.concat(note('기억할 대사는 나중에 다시 인용될 가능성이 뚜렷한 대사만 저장하며, 해당되는 대사가 없으면 만들지 않음.'));
+  return fields.concat(
+    note(
+      '기억할 대사는 나중에 다시 인용될 가능성이 뚜렷한 대사만 저장하며, 해당되는 대사가 없으면 만들지 않음.',
+    ),
+  );
 }
 
-export function extractSections(): { auto: FieldSection; manual: FieldSection; rest: FieldSection[] } {
+export function extractSections(): {
+  auto: FieldSection;
+  manual: FieldSection;
+  rest: FieldSection[];
+} {
   return {
     auto: {
       title: '자동 추출',
       fields: [
         note('설정한 주기마다 최근 대화에서 선택한 항목을 로어로 저장함.'),
         toggle('자동 로어 추출', '정해진 턴마다 대화를 로어에 추가함.', 'autoExtEnabled'),
-        toggle('로어팩 있는 채팅만', '이 채팅에 켜진 로어팩이 있을 때만 자동 삽입과 자동 추출을 실행함. 새 채팅은 수동 추출로 로어팩을 만들면 시작됨.', 'autoOnlyWithPacks'),
+        toggle(
+          '로어팩 있는 채팅만',
+          '이 채팅에 켜진 로어팩이 있을 때만 자동 삽입과 자동 추출을 실행함. 새 채팅은 수동 추출로 로어팩을 만들면 시작됨.',
+          'autoOnlyWithPacks',
+        ),
         {
           kind: 'toggle',
           label: '자동 추출에서 중요 장면 정밀 분석',
@@ -57,7 +69,11 @@ export function extractSections(): { auto: FieldSection; manual: FieldSection; r
       title: '수동 추출',
       fields: [
         note('버튼을 누를 때만 별도의 범위와 항목으로 최근 대화를 추출함.'),
-        toggle('수동 추출에서 중요 장면 정밀 분석', '중요 장면을 선택한 경우 일반 추출 뒤 전용 분석을 한 번 더 실행함.', 'temporalExtractEnabled'),
+        toggle(
+          '수동 추출에서 중요 장면 정밀 분석',
+          '중요 장면을 선택한 경우 일반 추출 뒤 전용 분석을 한 번 더 실행함.',
+          'temporalExtractEnabled',
+        ),
         ...topicFields('manualExtractTopics'),
         number('읽을 대화(턴)', 'manualExtScanRange'),
         number('최근 제외(턴)', 'manualExtOffset'),
@@ -69,16 +85,32 @@ export function extractSections(): { auto: FieldSection; manual: FieldSection; r
         fields: [
           note('자동 추출과 수동 추출이 함께 사용하는 중복 방지와 저장 설정.'),
           toggle('기존 로어 참고', '저장된 로어를 같이 참고해 중복 저장 줄임.', 'autoExtIncludeDb'),
-          toggle('변경분만 저장', '바뀐 내용만 받아 저장해 비용과 시간을 줄임.', 'autoExtPatchMode'),
-          toggle('내 캐릭터 이름 함께 사용', '추출할 때 현재 페르소나 이름을 참고함.', 'autoExtIncludePersona'),
-          toggle('진행 상태 표시', '추출, 전체 대화 추출, 검색 준비 진행 상태를 채팅 입력창 위에 띄움. AI 응답 교정의 상태 배지 표시가 꺼져 있으면 나타나지 않음.', 'extractStatusBadgeEnabled'),
+          toggle(
+            '변경분만 저장',
+            '바뀐 내용만 받아 저장해 비용과 시간을 줄임.',
+            'autoExtPatchMode',
+          ),
+          toggle(
+            '내 캐릭터 이름 함께 사용',
+            '추출할 때 현재 페르소나 이름을 참고함.',
+            'autoExtIncludePersona',
+          ),
+          toggle(
+            '진행 상태 표시',
+            '추출, 전체 대화 추출, 검색 준비 진행 상태를 채팅 입력창 위에 띄움. AI 응답 교정의 상태 배지 표시가 꺼져 있으면 나타나지 않음.',
+            'extractStatusBadgeEnabled',
+          ),
         ],
       },
       {
         title: '과거 장면 불러오기 판단',
         fields: [
           note('저장된 장면 기억 중 지금 대화에 필요한 것만 고르는 방식.'),
-          toggle('AI가 참고 장면 고르기', '관련 장면을 한 번 더 추려 정확도를 높임. 시간이 조금 더 걸릴 수 있음.', 'temporalRecallJudgeEnabled'),
+          toggle(
+            'AI가 참고 장면 고르기',
+            '관련 장면을 한 번 더 추려 정확도를 높임. 시간이 조금 더 걸릴 수 있음.',
+            'temporalRecallJudgeEnabled',
+          ),
           number('판단 제한 시간(ms)', 'temporalRecallJudgeTimeoutMs', { min: 1000, max: 60000 }),
           number('검토할 장면 수', 'temporalRecallJudgeCandidateLimit', { min: 1, max: 30 }),
         ],
@@ -95,7 +127,10 @@ function extractProgressLine(progress: ExtractProgress, now: number): string {
 
 /** The run in progress, automatic or manual. Renders again at each step, and every second while a run goes. */
 function useExtractProgress(app: App): ExtractProgress | null {
-  const progress = useSyncExternalStore((onChange) => app.onStatus(onChange), () => app.extractor.progress());
+  const progress = useSyncExternalStore(
+    (onChange) => app.onStatus(onChange),
+    () => app.extractor.progress(),
+  );
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!progress) return undefined;
@@ -131,7 +166,10 @@ function BatchExtract(props: { ui: Ui; running: boolean; onDone(): void }) {
     setStatus(null);
     try {
       const report = await app.extractor.runBatch(ui.chat, options);
-      setStatus({ text: batchReportLine(report, Math.floor((Date.now() - started) / 1000)), ok: report.failed === 0 });
+      setStatus({
+        text: batchReportLine(report, Math.floor((Date.now() - started) / 1000)),
+        ok: report.failed === 0,
+      });
     } catch (error) {
       setStatus({ text: `실패 — ${errorMessage(error)}`, ok: false });
     }
@@ -142,18 +180,39 @@ function BatchExtract(props: { ui: Ui; running: boolean; onDone(): void }) {
   return (
     <Section title="전체 대화 추출">
       <Note text="긴 대화를 여러 구간으로 나눠 로어에 저장함. 모든 구간을 분석한 뒤 한 번에 저장하고, 실패한 구간만 나중에 다시 시도할 수 있음." />
-      <NumberRow label="한 번에 읽을 턴" value={config.batchExtTurnsPerBatch ?? 50} min={1} onChange={(value) => ui.change((target) => void (target.batchExtTurnsPerBatch = value))} />
-      <NumberRow label="겹쳐 읽을 턴" value={config.batchExtOverlap ?? 5} min={0} onChange={(value) => ui.change((target) => void (target.batchExtOverlap = value))} />
-      <NumberRow label="재시도" value={config.batchExtMaxAttempts ?? 3} min={1} onChange={(value) => ui.change((target) => void (target.batchExtMaxAttempts = value))} />
+      <NumberRow
+        label="한 번에 읽을 턴"
+        value={config.batchExtTurnsPerBatch ?? 50}
+        min={1}
+        onChange={(value) => ui.change((target) => void (target.batchExtTurnsPerBatch = value))}
+      />
+      <NumberRow
+        label="겹쳐 읽을 턴"
+        value={config.batchExtOverlap ?? 5}
+        min={0}
+        onChange={(value) => ui.change((target) => void (target.batchExtOverlap = value))}
+      />
+      <NumberRow
+        label="재시도"
+        value={config.batchExtMaxAttempts ?? 3}
+        min={1}
+        onChange={(value) => ui.change((target) => void (target.batchExtMaxAttempts = value))}
+      />
       <Switch
         accessibilityLabel="전체 추출에서 중요 장면 정밀 분석"
         label="전체 추출에서 중요 장면 정밀 분석"
         description="중요 장면 항목을 선택한 경우 각 대화 구간마다 전용 API 호출을 추가함."
         value={config.temporalExtractBatchEnabled}
-        onValueChange={(value) => ui.change((target) => void (target.temporalExtractBatchEnabled = value))}
+        onValueChange={(value) =>
+          ui.change((target) => void (target.temporalExtractBatchEnabled = value))
+        }
       />
       <Note
-        text={job ? `다시 시도할 구간 ${job.failedBatchIndexes.join(', ')} / 전체 ${job.totalBatches}개 구간 · 마지막 저장 ${job.lastEntriesAdded}건` : '다시 시도할 실패 구간 없음'}
+        text={
+          job
+            ? `다시 시도할 구간 ${job.failedBatchIndexes.join(', ')} / 전체 ${job.totalBatches}개 구간 · 마지막 저장 ${job.lastEntriesAdded}건`
+            : '다시 시도할 실패 구간 없음'
+        }
         tone={job ? 'error' : undefined}
       />
       {job ? (
@@ -163,7 +222,12 @@ function BatchExtract(props: { ui: Ui; running: boolean; onDone(): void }) {
           fullWidth
           label="실패 구간만 다시 시도"
           disabled={disabled}
-          onPress={() => void run(`실패한 ${job.failedBatchIndexes.length}개 구간만 다시 추출할까요?`, { ...job, onlyBatchIndexes: job.failedBatchIndexes })}
+          onPress={() =>
+            void run(`실패한 ${job.failedBatchIndexes.length}개 구간만 다시 추출할까요?`, {
+              ...job,
+              onlyBatchIndexes: job.failedBatchIndexes,
+            })
+          }
         />
       ) : null}
       <Button
@@ -173,11 +237,14 @@ function BatchExtract(props: { ui: Ui; running: boolean; onDone(): void }) {
         label={busy ? '실행 중...' : '전체 대화에서 로어 추출'}
         disabled={disabled}
         onPress={() =>
-          void run('전체 대화를 여러 구간으로 나누어 추출합니다. 오래 걸릴 수 있습니다. 계속할까요?', {
-            turnsPerBatch: config.batchExtTurnsPerBatch,
-            overlap: config.batchExtOverlap,
-            maxAttempts: config.batchExtMaxAttempts,
-          })
+          void run(
+            '전체 대화를 여러 구간으로 나누어 추출합니다. 오래 걸릴 수 있습니다. 계속할까요?',
+            {
+              turnsPerBatch: config.batchExtTurnsPerBatch,
+              overlap: config.batchExtOverlap,
+              maxAttempts: config.batchExtMaxAttempts,
+            },
+          )
         }
       />
       {status ? <Note text={status.text} tone={status.ok ? 'ok' : 'error'} /> : null}
@@ -192,7 +259,11 @@ function ConvertForm(props: {
   button: string;
   busy: boolean;
   onBusy(busy: boolean): void;
-  convert(source: string, packName: string, onProgress: (step: string) => void): Promise<ConvertReport>;
+  convert(
+    source: string,
+    packName: string,
+    onProgress: (step: string) => void,
+  ): Promise<ConvertReport>;
 }) {
   const { ui, busy } = props;
   const { Button } = crack();
@@ -217,8 +288,13 @@ function ConvertForm(props: {
     setStatus(null);
     setRunning({ step: '준비 중', startedAt });
     try {
-      const report = await props.convert(source.trim(), packName.trim(), (step) => setRunning({ step, startedAt }));
-      setStatus({ text: convertReportLine(report), ok: report.added > 0 && !(report.embed && 'failed' in report.embed) });
+      const report = await props.convert(source.trim(), packName.trim(), (step) =>
+        setRunning({ step, startedAt }),
+      );
+      setStatus({
+        text: convertReportLine(report),
+        ok: report.added > 0 && !(report.embed && 'failed' in report.embed),
+      });
     } catch (error) {
       setStatus({ text: errorMessage(error), ok: false });
     }
@@ -228,11 +304,31 @@ function ConvertForm(props: {
 
   return (
     <Fragment>
-      <TextRow label={props.source.label} placeholder={props.source.placeholder} multiline={props.source.multiline} value={source} onChange={setSource} />
-      <TextRow label="저장할 로어팩 이름" placeholder="팩 이름" value={packName} onChange={setPackName} />
-      <Button variant="primary" size="default" fullWidth label={running ? '변환중...' : props.button} disabled={busy} onPress={() => void run()} />
+      <TextRow
+        label={props.source.label}
+        placeholder={props.source.placeholder}
+        multiline={props.source.multiline}
+        value={source}
+        onChange={setSource}
+      />
+      <TextRow
+        label="저장할 로어팩 이름"
+        placeholder="팩 이름"
+        value={packName}
+        onChange={setPackName}
+      />
+      <Button
+        variant="primary"
+        size="default"
+        fullWidth
+        label={running ? '변환중...' : props.button}
+        disabled={busy}
+        onPress={() => void run()}
+      />
       {running ? (
-        <Note text={`에리가 ${running.step} (${Math.max(0, Math.floor((Date.now() - running.startedAt) / 1000))}초)`} />
+        <Note
+          text={`에리가 ${running.step} (${Math.max(0, Math.floor((Date.now() - running.startedAt) / 1000))}초)`}
+        />
       ) : status ? (
         <Note text={status.text} tone={status.ok ? 'ok' : 'error'} />
       ) : null}
@@ -256,21 +352,34 @@ function Convert(props: { ui: Ui; onDone(): void }) {
         <Note text="웹 페이지나 설정, 소설 텍스트를 AI로 로어로 바꿔 새 로어팩에 저장하고 이 채팅에서 켬. 3,000자마다 생성 API를 한 번 이상 호출하며, 한 구간이라도 실패하면 아무것도 저장하지 않음." />
         <ConvertForm
           ui={ui}
-          source={{ label: 'URL', placeholder: 'URL 입력', missing: 'URL과 저장할 로어팩 이름을 입력해 주세요.' }}
+          source={{
+            label: 'URL',
+            placeholder: 'URL 입력',
+            missing: 'URL과 저장할 로어팩 이름을 입력해 주세요.',
+          }}
           button="URL 변환"
           busy={busy}
           onBusy={onBusy}
-          convert={(url, packName, onProgress) => app.converter.fromUrl(url, packName, chatKey, onProgress)}
+          convert={(url, packName, onProgress) =>
+            app.converter.fromUrl(url, packName, chatKey, onProgress)
+          }
         />
       </Section>
       <Section title="텍스트 → 로어 팩">
         <ConvertForm
           ui={ui}
-          source={{ label: '변환할 텍스트', placeholder: '설정, 소설 텍스트 등', multiline: true, missing: '변환할 텍스트와 저장할 로어팩 이름을 입력해 주세요.' }}
+          source={{
+            label: '변환할 텍스트',
+            placeholder: '설정, 소설 텍스트 등',
+            multiline: true,
+            missing: '변환할 텍스트와 저장할 로어팩 이름을 입력해 주세요.',
+          }}
           button="텍스트 변환"
           busy={busy}
           onBusy={onBusy}
-          convert={(text, packName, onProgress) => app.converter.fromText(text, packName, chatKey, onProgress)}
+          convert={(text, packName, onProgress) =>
+            app.converter.fromText(text, packName, chatKey, onProgress)
+          }
         />
       </Section>
     </Fragment>
@@ -339,7 +448,10 @@ function Extract(props: { ui: Ui }) {
     setStatus(null);
     try {
       const report = await app.extractor.run(target, true);
-      setStatus({ text: `에리: 완료 (${seconds()}초)${report ? ` · ${report.message}` : ''}`, ok: true });
+      setStatus({
+        text: `에리: 완료 (${seconds()}초)${report ? ` · ${report.message}` : ''}`,
+        ok: true,
+      });
     } catch (error) {
       setStatus({ text: `에리: 실패 — ${errorMessage(error)}`, ok: false });
     }
@@ -393,7 +505,13 @@ function Extract(props: { ui: Ui }) {
                     if (name) save(name);
                   }}
                 />
-                <Note text={isPack(packName) ? `이미 있는 로어팩 '${packName}'에 추가함.` : `첫 추출 때 '${packName}' 로어팩을 만듦.`} />
+                <Note
+                  text={
+                    isPack(packName)
+                      ? `이미 있는 로어팩 '${packName}'에 추가함.`
+                      : `첫 추출 때 '${packName}' 로어팩을 만듦.`
+                  }
+                />
               </Fragment>
             ) : null}
           </Fragment>
@@ -405,11 +523,21 @@ function Extract(props: { ui: Ui }) {
           variant="primary"
           size="default"
           fullWidth
-          label={running ? '에리가 추출 중...' : packName ? `'${packName}'에 로어 추출` : '최근 대화에서 로어 추출'}
+          label={
+            running
+              ? '에리가 추출 중...'
+              : packName
+                ? `'${packName}'에 로어 추출`
+                : '최근 대화에서 로어 추출'
+          }
           disabled={running}
           onPress={() => void run(chat)}
         />
-        {progress ? <Note text={extractProgressLine(progress, Date.now())} /> : status ? <Note text={status.text} tone={status.ok ? 'ok' : 'error'} /> : null}
+        {progress ? (
+          <Note text={extractProgressLine(progress, Date.now())} />
+        ) : status ? (
+          <Note text={status.text} tone={status.ok ? 'ok' : 'error'} />
+        ) : null}
       </Section>
       <BatchExtract ui={ui} running={running} onDone={() => void reloadPacks()} />
       <Convert ui={ui} onDone={() => void reloadPacks()} />

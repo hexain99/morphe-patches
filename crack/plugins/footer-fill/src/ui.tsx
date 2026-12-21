@@ -3,7 +3,13 @@
 // decision model judges and its threshold, and the writing model's connection and model. A Crack
 // whose components cannot be found gets no row.
 import { type Ai, SETTINGS_PLACE } from '../../ai/src/api.ts';
-import { CHAT_SETTINGS_FIRST_TITLE, type ChatSettingItemProps, type ChatSettingTitleProps, useChatOfSettingsScreen, useCrackComponent } from '../../lib/chat-screen.ts';
+import {
+  CHAT_SETTINGS_FIRST_TITLE,
+  type ChatSettingItemProps,
+  type ChatSettingTitleProps,
+  useChatOfSettingsScreen,
+  useCrackComponent,
+} from '../../lib/chat-screen.ts';
 import { crack, findDesignSystem } from '../../lib/crack.ts';
 import { NumberRow, Note, Section } from '../../lib/kit.tsx';
 import { type Component, Fragment, h, useEffect, useState } from '../../lib/react.ts';
@@ -20,7 +26,13 @@ export interface SettingsStore {
   set(change: Partial<Settings>): void;
 }
 
-function FooterFillScreen(props: { ai: Ai; filler: Filler; settings: SettingsStore; chatId: string; navigation: Navigation }) {
+function FooterFillScreen(props: {
+  ai: Ai;
+  filler: Filler;
+  settings: SettingsStore;
+  chatId: string;
+  navigation: Navigation;
+}) {
   const { ai, filler, chatId } = props;
   const { Switch } = crack();
   const [, setTick] = useState(0);
@@ -42,11 +54,24 @@ function FooterFillScreen(props: { ai: Ai; filler: Filler; settings: SettingsSto
           accessibilityLabel={SWITCH}
           label={SWITCH}
           value={on}
-          onValueChange={(next) => edit({ chats: next ? [...settings.chats.filter((id) => id !== chatId), chatId] : settings.chats.filter((id) => id !== chatId) })}
+          onValueChange={(next) =>
+            edit({
+              chats: next
+                ? [...settings.chats.filter((id) => id !== chatId), chatId]
+                : settings.chats.filter((id) => id !== chatId),
+            })
+          }
         />
       </Section>
       <Section title="최근 결과">
-        <Note text={last ? `${new Date(last.at).toLocaleTimeString()} · ${last.text}` : '이 채팅에서 아직 살펴본 응답 없음.'} tone={last && last.tone !== 'plain' ? last.tone : undefined} />
+        <Note
+          text={
+            last
+              ? `${new Date(last.at).toLocaleTimeString()} · ${last.text}`
+              : '이 채팅에서 아직 살펴본 응답 없음.'
+          }
+          tone={last && last.tone !== 'plain' ? last.tone : undefined}
+        />
       </Section>
       <Section>
         <Note text="아래 모델 설정은 모든 채팅에 함께 적용됩니다." />
@@ -61,14 +86,27 @@ function FooterFillScreen(props: { ai: Ai; filler: Filler; settings: SettingsSto
             if (connection) edit({ decisionCredential: connection.id });
           }}
         />
-        <NumberRow label="채울 확률 기준 (%)" value={settings.threshold} min={1} max={99} onChange={(threshold) => edit({ threshold })} />
+        <NumberRow
+          label="채울 확률 기준 (%)"
+          value={settings.threshold}
+          min={1}
+          max={99}
+          onChange={(threshold) => edit({ threshold })}
+        />
       </Section>
       <Section title="작성 모델">
         <ai.AiModelPicker
           operation="generate"
           selection={{ connection: writerChoice(settings), model: settings.model }}
           labels={{ connection: '작성할 연결', model: '모델', defaultModel: DEFAULT_MODEL }}
-          onChange={(selection, connection) => edit({ ...(selection.connection.kind === 'explicit' && connection ? { provider: connection.provider, credential: connection.id } : {}), model: selection.model })}
+          onChange={(selection, connection) =>
+            edit({
+              ...(selection.connection.kind === 'explicit' && connection
+                ? { provider: connection.provider, credential: connection.id }
+                : {}),
+              model: selection.model,
+            })
+          }
         />
         <Note text={`API 키 등 연결 정보는 ${SETTINGS_PLACE}에서 등록합니다.`} />
       </Section>
@@ -79,23 +117,37 @@ function FooterFillScreen(props: { ai: Ai; filler: Filler; settings: SettingsSto
 /** Adds the screen, and the row that opens it to the settings screens of chats. Returns the undo. */
 export function installSettingsUi(ai: Ai, filler: Filler, settings: SettingsStore): () => void {
   const screen = defineScreen<{ chatId: string }>('footer-fill/settings', (props) => (
-    <FooterFillScreen ai={ai} filler={filler} settings={settings} chatId={props.route.params.chatId} navigation={props.navigation} />
+    <FooterFillScreen
+      ai={ai}
+      filler={filler}
+      settings={settings}
+      chatId={props.route.params.chatId}
+      navigation={props.navigation}
+    />
   ));
   const unregister = screen.register();
-  const unwrap = palace.react.wrapComponent<Component<ChatSettingTitleProps>>('ChatRoomSettingTitle', (Title) => {
-    return function FooterFillChatSettingTitle(props) {
-      const chat = useChatOfSettingsScreen();
-      const Row = useCrackComponent<ChatSettingItemProps>('ChatRoomSettingItemMenu');
-      if (!chat || !Row || !findDesignSystem() || props.title !== CHAT_SETTINGS_FIRST_TITLE) return <Title {...props} />;
-      return (
-        <Fragment>
-          <Title title={TITLE} />
-          <Row title={ROW_TITLE} type="arrow" onPress={() => screen.open({ chatId: chat.chatId })} />
-          <Title {...props} />
-        </Fragment>
-      );
-    };
-  });
+  const unwrap = palace.react.wrapComponent<Component<ChatSettingTitleProps>>(
+    'ChatRoomSettingTitle',
+    (Title) => {
+      return function FooterFillChatSettingTitle(props) {
+        const chat = useChatOfSettingsScreen();
+        const Row = useCrackComponent<ChatSettingItemProps>('ChatRoomSettingItemMenu');
+        if (!chat || !Row || !findDesignSystem() || props.title !== CHAT_SETTINGS_FIRST_TITLE)
+          return <Title {...props} />;
+        return (
+          <Fragment>
+            <Title title={TITLE} />
+            <Row
+              title={ROW_TITLE}
+              type="arrow"
+              onPress={() => screen.open({ chatId: chat.chatId })}
+            />
+            <Title {...props} />
+          </Fragment>
+        );
+      };
+    },
+  );
   return () => {
     unwrap();
     unregister();

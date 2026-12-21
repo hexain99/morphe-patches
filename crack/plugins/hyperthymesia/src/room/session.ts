@@ -43,46 +43,88 @@ export interface SessionDeps {
 /** How many of the newest messages are kept: enough to hold the last exchange. */
 const RECENT = 6;
 
+type Part = 'view' | 'recent' | 'memory';
+
 interface Session {
   view?: RoomView;
   recent: readonly Turn[] | null;
   memory: NativeMemory | null;
-  /** What is being read now, so it is not read twice at once. */
-  reading: Set<'view' | 'recent' | 'memory'>;
+  /**
+   * What is being read now, so it is not read twice at once: `outdated` when the part changed since
+   * the read started, so what it reads is dropped, and `again` when it should also be read again then.
+   */
+  reading: Map<Part, 'current' | 'outdated' | 'again'>;
 }
 
 export function createSessions(deps: SessionDeps): Sessions {
   const sessions = new Map<string, Session>();
   const listeners = new Set<(chatId: string) => void>();
 
-  /** Reads one part for the chat and keeps it when the chat is still this plugin's and still open. */
-  function read<T>(chatId: string, part: 'view' | 'recent' | 'memory', load: () => Promise<T>, keep: (session: Session, value: T) => void): void {
+  /**
+   * Reads one part for the chat and keeps it when the chat is still this plugin's and still open.
+   * What is held of a part that is not read again, because its read failed or its chat switched
+   * plugins, is out of date and is dropped.
+   */
+  function read<T>(
+    chatId: string,
+    part: Part,
+    load: () => Promise<T>,
+    keep: (session: Session, value: T | null) => void,
+  ): void {
     const session = sessions.get(chatId);
-    if (!session || session.reading.has(part)) return;
+    if (!session) return;
+    if (session.reading.has(part)) {
+      session.reading.set(part, 'again');
+      return;
+    }
     const ours = deps.choices.claim(chatId, 'hyperthymesia');
-    session.reading.add(part);
+    session.reading.set(part, 'current');
+    const landed = (result: { value: T } | null) => {
+      const state = session.reading.get(part);
+      session.reading.delete(part);
+      if (sessions.get(chatId) !== session) return;
+      if (!ours()) return keep(session, null);
+      if (state === 'again') return read(chatId, part, load, keep);
+      if (state === 'current' && result) keep(session, result.value);
+      else if (session[part]) keep(session, null);
+      else return;
+      listeners.forEach((listener) => listener(chatId));
+    };
     load().then(
-      (value) => {
-        session.reading.delete(part);
-        if (!ours() || sessions.get(chatId) !== session) return;
-        keep(session, value);
-        listeners.forEach((listener) => listener(chatId));
-      },
+      (value) => landed({ value }),
       (error) => {
-        session.reading.delete(part);
+        landed(null);
         deps.warn(`Cannot read the ${part} of a chat: ${errorMessage(error)}`);
       },
     );
   }
 
-  const readView = (chatId: string) => read(chatId, 'view', () => deps.prepare(chatId), (session, view) => void (session.view = view));
+  const readView = (chatId: string) =>
+    read(
+      chatId,
+      'view',
+      () => deps.prepare(chatId),
+      (session, view) => void (session.view = view ?? undefined),
+    );
   function readRecent(chatId: string): void {
     const { reader } = deps;
-    if (reader) read(chatId, 'recent', () => reader.recent(chatId, RECENT), (session, recent) => void (session.recent = recent));
+    if (reader)
+      read(
+        chatId,
+        'recent',
+        () => reader.recent(chatId, RECENT),
+        (session, recent) => void (session.recent = recent),
+      );
   }
   function readMemory(chatId: string): void {
     const { reader } = deps;
-    if (reader) read(chatId, 'memory', () => reader.memory(chatId), (session, memory) => void (session.memory = memory));
+    if (reader)
+      read(
+        chatId,
+        'memory',
+        () => reader.memory(chatId),
+        (session, memory) => void (session.memory = memory),
+      );
   }
 
   return {
@@ -92,18 +134,22 @@ export function createSessions(deps: SessionDeps): Sessions {
       return { recent: session?.recent ?? null, memory: session?.memory ?? null };
     },
     open(chatId) {
-      let session = sessions.get(chatId);
-      if (!session) {
-        session = { recent: null, memory: null, reading: new Set() };
-        sessions.set(chatId, session);
-      }
-      if (!session.view) readView(chatId);
-      if (!session.recent) readRecent(chatId);
-      if (!session.memory) readMemory(chatId);
+      const session: Session = sessions.get(chatId) ?? {
+        recent: null,
+        memory: null,
+        reading: new Map(),
+      };
+      sessions.set(chatId, session);
+      const missing = (part: Part) => !session[part] && session.reading.get(part) !== 'current';
+      if (missing('view')) readView(chatId);
+      if (missing('recent')) readRecent(chatId);
+      if (missing('memory')) readMemory(chatId);
     },
     sent(chatId) {
       const session = sessions.get(chatId);
-      if (session) session.recent = null;
+      if (!session) return;
+      session.recent = null;
+      if (session.reading.get('recent') === 'current') session.reading.set('recent', 'outdated');
     },
     replied(chatId, summarized) {
       const session = sessions.get(chatId);

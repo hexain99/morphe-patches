@@ -47,23 +47,42 @@ export interface Learning {
 }
 
 /** `ready` resolves once the database can be read. */
-export function createLearning(orm: Orm, ready: Promise<void>, warn: (message: string) => void): Learning {
+export function createLearning(
+  orm: Orm,
+  ready: Promise<void>,
+  warn: (message: string) => void,
+): Learning {
   let rooms: Map<string, RoomLearning> | null = null;
   let chosen: LearnModel | undefined;
   const listeners = new Set<(chatId: string | null) => void>();
   const notify = (chatId: string | null) => listeners.forEach((listener) => listener(chatId));
 
   const loaded = ready
-    .then(() => Promise.all([orm.select().from(learnConsent), orm.select().from(setting).where(inArray(setting.name, [CREDENTIAL, MODEL]))]))
+    .then(() =>
+      Promise.all([
+        orm.select().from(learnConsent),
+        orm
+          .select()
+          .from(setting)
+          .where(inArray(setting.name, [CREDENTIAL, MODEL])),
+      ]),
+    )
     .then(
       (read) => read,
       (error) => {
-        warn(`Cannot read which chats allow a model to read their turns, so none does: ${errorMessage(error)}`);
+        warn(
+          `Cannot read which chats allow a model to read their turns, so none does: ${errorMessage(error)}`,
+        );
         return [[], []] as const;
       },
     )
     .then(([consents, settings]) => {
-      rooms = new Map(consents.map((row) => [row.chatId, { auto: row.auto, holdBack: row.holdBack, turns: row.turns }]));
+      rooms = new Map(
+        consents.map((row) => [
+          row.chatId,
+          { auto: row.auto, holdBack: row.holdBack, turns: row.turns },
+        ]),
+      );
       const named = new Map(settings.map((row) => [row.name, row.value]));
       const credential = named.get(CREDENTIAL);
       chosen = credential ? { credential, model: named.get(MODEL) || '' } : undefined;
@@ -83,7 +102,10 @@ export function createLearning(orm: Orm, ready: Promise<void>, warn: (message: s
       if (!rooms) return;
       if (choice) {
         const { auto, holdBack, turns } = choice;
-        await orm.insert(learnConsent).values({ chatId, auto, holdBack, turns }).onConflictDoUpdate({ target: learnConsent.chatId, set: { auto, holdBack, turns } });
+        await orm
+          .insert(learnConsent)
+          .values({ chatId, auto, holdBack, turns })
+          .onConflictDoUpdate({ target: learnConsent.chatId, set: { auto, holdBack, turns } });
         rooms.set(chatId, { auto, holdBack, turns });
       } else {
         await orm.delete(learnConsent).where(eq(learnConsent.chatId, chatId));

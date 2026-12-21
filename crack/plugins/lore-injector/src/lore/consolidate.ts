@@ -75,7 +75,8 @@ export function createConsolidator(deps: ConsolidatorDeps): Consolidator {
         const entry = byId.get(row.entryId);
         if (!entry || (row.packName && row.packName !== entry.packName)) return;
         // A vector made from text the entry no longer has says nothing about it.
-        if ((row.sourceHash || row.hash) === embeddingSourceHash(entry, 'summary')) vectors.set(entry.id, row.vector);
+        if ((row.sourceHash || row.hash) === embeddingSourceHash(entry, 'summary'))
+          vectors.set(entry.id, row.vector);
       });
       return findMergeCandidates(entries, vectors, threshold);
     },
@@ -84,8 +85,14 @@ export function createConsolidator(deps: ConsolidatorDeps): Consolidator {
       const config = store.settings.config;
       const missing = apiMissingReason(config, resolve, 'generate');
       if (missing) throw new Error(missing);
-      const clean = entries.map(({ id: _id, packName: _packName, project: _project, enabled: _enabled, ...rest }) => rest);
-      const opts = buildGenerationOpts(config, { maxRetries: 2 }, { feature: 'merge', chatKey: 'global' });
+      const clean = entries.map(
+        ({ id: _id, packName: _packName, project: _project, enabled: _enabled, ...rest }) => rest,
+      );
+      const opts = buildGenerationOpts(
+        config,
+        { maxRetries: 2 },
+        { feature: 'merge', chatKey: 'global' },
+      );
       const res = await generate(prompts.MERGE_PROMPT + JSON.stringify(clean, null, 2), opts);
       if (!res.text) throw new Error(`AI 병합 응답 없음: ${res.error || '알 수 없는 오류'}`);
       const parsed = parseJsonLoose(res.text);
@@ -96,7 +103,9 @@ export function createConsolidator(deps: ConsolidatorDeps): Consolidator {
 
     apply(entries, target, merged) {
       const originals = cloneJson(entries);
-      const removed = new Set(entries.filter((entry) => entry.id !== target.id).map((entry) => entry.id));
+      const removed = new Set(
+        entries.filter((entry) => entry.id !== target.id).map((entry) => entry.id),
+      );
       const versions = cloneJson(db.entryVersions.filter((row) => removed.has(row.entryId)));
       entries.forEach((entry) => saveEntryVersion(db, entry, 'pre_merge', now()));
       const stored = db.entries.put({
@@ -113,7 +122,9 @@ export function createConsolidator(deps: ConsolidatorDeps): Consolidator {
       db.entries.deleteWhere((entry) => removed.has(entry.id));
       db.entryVersions.deleteWhere((row) => removed.has(row.entryId));
       db.embeddings.deleteWhere((row) => ids.has(row.entryId));
-      new Set(entries.map((entry) => entry.packName)).forEach((packName) => updatePackCount(db, packName));
+      new Set(entries.map((entry) => entry.packName)).forEach((packName) =>
+        updatePackCount(db, packName),
+      );
       last = { mergedId: target.id, originals, versions };
       return stored;
     },
@@ -136,11 +147,18 @@ export function createConsolidator(deps: ConsolidatorDeps): Consolidator {
 
     async reembed(packNames, onProgress) {
       const config = store.settings.config;
-      const packs = Array.from(new Set(packNames)).filter((packName) => db.entries.filter((entry) => entry.packName === packName).length);
+      const packs = Array.from(new Set(packNames)).filter(
+        (packName) => db.entries.filter((entry) => entry.packName === packName).length,
+      );
       const missing = apiMissingReason(config, resolve, 'embed');
       if (missing) return `검색 준비 생략: ${missing}`;
       try {
-        const opts = buildEmbeddingOpts(config, resolve, { model: config.embeddingModel || 'gemini-embedding-001' }, { feature: 'embed', chatKey: 'global' });
+        const opts = buildEmbeddingOpts(
+          config,
+          resolve,
+          { model: config.embeddingModel || 'gemini-embedding-001' },
+          { feature: 'embed', chatKey: 'global' },
+        );
         let count = 0;
         for (const packName of packs) {
           onProgress?.(`검색 준비 중: ${packName}`);

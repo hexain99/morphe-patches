@@ -12,7 +12,8 @@ interface PalaceLogger {
 type PalaceUndo = () => void;
 
 /** A value SQLite stores or returns. Booleans are stored as 1 and 0, and blobs are ArrayBuffers. */
-type PalaceSqlValue = import('../../morphe-patches/extensions/inject/nitro/src/CrackBridge.nitro.ts').SqlValue;
+type PalaceSqlValue =
+  import('../../morphe-patches/extensions/inject/nitro/src/CrackBridge.nitro.ts').SqlValue;
 
 /** A statement for PalaceDatabase.transaction: SQL alone, or SQL with its arguments. */
 type PalaceStatement = string | [sql: string, args?: PalaceSqlValue[]];
@@ -90,7 +91,14 @@ interface Palace {
    * code imports a module, and never names a chunk.
    */
   chunks: {
-    define: (name: string, factory: (require: (name: string) => unknown, module: { exports: unknown }, exports: unknown) => void) => void;
+    define: (
+      name: string,
+      factory: (
+        require: (name: string) => unknown,
+        module: { exports: unknown },
+        exports: unknown,
+      ) => void,
+    ) => void;
     /** The exports of a chunk, whose factory runs the first time. Throws when none of that name is defined. */
     require: (name: string) => unknown;
     has: (name: string) => boolean;
@@ -103,21 +111,43 @@ interface Palace {
   metro: {
     modules: Map<number, unknown>;
     onModuleFirstRequired: (id: number, callback: (id: number) => void) => PalaceUndo;
-    onModuleInitialized: (id: number, callback: (exports: unknown, id: number) => void) => PalaceUndo;
+    onModuleInitialized: (
+      id: number,
+      callback: (exports: unknown, id: number) => void,
+    ) => PalaceUndo;
     onAnyModuleInitialized: (callback: (exports: unknown, id: number) => void) => PalaceUndo;
   };
   modules: {
     lookupModule: (filter: PalaceFilter) => [unknown, number] | [];
     lookupModules: (filter: PalaceFilter) => [unknown, number][];
-    waitForModules: (filter: PalaceFilter, callback: (exports: unknown, id: number) => void) => PalaceUndo;
-    getModules: (filter: PalaceFilter, callback: (exports: unknown, id: number) => void, options?: { max?: number }) => PalaceUndo;
+    waitForModules: (
+      filter: PalaceFilter,
+      callback: (exports: unknown, id: number) => void,
+    ) => PalaceUndo;
+    getModules: (
+      filter: PalaceFilter,
+      callback: (exports: unknown, id: number) => void,
+      options?: { max?: number },
+    ) => PalaceUndo;
     withProps: (...props: string[]) => PalaceFilter;
     withName: (name: string) => PalaceFilter;
   };
   patcher: {
-    before: (parent: object, key: string, hook: (this: unknown, args: unknown[]) => unknown[] | void) => PalaceUndo;
-    after: (parent: object, key: string, hook: (this: unknown, result: unknown, args: unknown[]) => unknown) => PalaceUndo;
-    instead: (parent: object, key: string, hook: (this: unknown, args: unknown[], original: (...args: unknown[]) => unknown) => unknown) => PalaceUndo;
+    before: (
+      parent: object,
+      key: string,
+      hook: (this: unknown, args: unknown[]) => unknown[] | void,
+    ) => PalaceUndo;
+    after: (
+      parent: object,
+      key: string,
+      hook: (this: unknown, result: unknown, args: unknown[]) => unknown,
+    ) => PalaceUndo;
+    instead: (
+      parent: object,
+      key: string,
+      hook: (this: unknown, args: unknown[], original: (...args: unknown[]) => unknown) => unknown,
+    ) => PalaceUndo;
   };
   react: {
     /** Crack's React. Throws before the init stage. */
@@ -127,7 +157,10 @@ interface Palace {
     onRunApplication: (callback: () => void) => PalaceUndo;
     replaceComponent: (name: string, Replacement: unknown) => PalaceUndo;
     /** Like replaceComponent, with a replacement made from the original, once per defining module. */
-    wrapComponent: <Component>(name: string, wrap: (Original: Component) => Component) => PalaceUndo;
+    wrapComponent: <Component>(
+      name: string,
+      wrap: (Original: Component) => Component,
+    ) => PalaceUndo;
   };
   crack: {
     /** One of Crack's zustand stores, by export name. Throws until its module has loaded. */
@@ -153,7 +186,9 @@ declare const palace: Palace;
  * where the bridge is built, in the Inject extension of crack/morphe-patches.
  */
 declare module 'react-native-nitro-modules' {
-  export interface HybridObject<Platforms extends { ios?: 'c++' | 'swift'; android?: 'c++' | 'kotlin' }> {
+  export interface HybridObject<
+    Platforms extends { ios?: 'c++' | 'swift'; android?: 'c++' | 'kotlin' },
+  > {
     readonly name: string;
     toString(): string;
     equals(other: HybridObject<Platforms>): boolean;

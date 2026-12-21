@@ -3,7 +3,14 @@
 // first when that has not run yet. Everything else here is a type or a plain constant, so importing
 // this file adds no provider's code to a plugin's script.
 import type { OptionGroup } from '../../lib/kit.tsx';
-import type { AiChoice, AiConnection, AiModelsOf, AiOperation, AiResolution, connectionGroups } from './connections.ts';
+import type {
+  AiChoice,
+  AiConnection,
+  AiModelsOf,
+  AiOperation,
+  AiResolution,
+  connectionGroups,
+} from './connections.ts';
 import type { isProvider, Provider } from './credentials.ts';
 import type { Decide, decisionModels, decisionProviderOf, defaultDecisionModel } from './decide.ts';
 import type { Embed } from './embed.ts';
@@ -13,16 +20,38 @@ import type { AiModel, defaultModel } from './models.ts';
 import type { AiPicker } from './picker.tsx';
 import type { effectiveReasoning } from './reasoning.ts';
 
-export type { AiChoice, AiConnection, AiModelsOf, AiOperation, AiResolution, AiResolutionCode } from './connections.ts';
+export type {
+  AiChoice,
+  AiConnection,
+  AiModelsOf,
+  AiOperation,
+  AiResolution,
+  AiResolutionCode,
+} from './connections.ts';
 export type { Provider } from './credentials.ts';
 export type { Decide, DecideOptions, DecisionProvider, NoulQuestion } from './decide.ts';
 export type { Embed, EmbedOptions } from './embed.ts';
 export type { AiFeature, AiFeatureRef, AiPluginRef, RegisterFeatures } from './features.ts';
 export type { Generate, GenerateOptions, Usage } from './generate.ts';
 export type { AiModel, CustomModel } from './models.ts';
-export type { AiConnectionRowProps, AiInherited, AiModelPickerProps, AiModelRowProps, AiPicker, AiPickerChoice, AiSelection } from './picker.tsx';
+export type {
+  AiConnectionRowProps,
+  AiInherited,
+  AiModelPickerProps,
+  AiModelRowProps,
+  AiPicker,
+  AiPickerChoice,
+  AiSelection,
+} from './picker.tsx';
 export type { AiBudget, AiReasoning } from './reasoning.ts';
-export type { AiDecision, AiEmbedding, AiError, AiErrorCode, AiGeneration, AiResult } from './result.ts';
+export type {
+  AiDecision,
+  AiEmbedding,
+  AiError,
+  AiErrorCode,
+  AiGeneration,
+  AiResult,
+} from './result.ts';
 export { SETTINGS_PLACE, SETTINGS_TITLE } from './place.ts';
 
 /**
@@ -86,7 +115,12 @@ export interface Ai extends AiHelpers, AiPicker {
    * it was chosen under another provider. `AiModelPicker` asks this itself; a plugin that keeps
    * several models on one connection asks it for each when `AiConnectionRow` reports a choice.
    */
-  offeredModel: (operation: AiOperation, connection: string, model: string, from?: Provider) => string;
+  offeredModel: (
+    operation: AiOperation,
+    connection: string,
+    model: string,
+    from?: Provider,
+  ) => string;
   /**
    * Calls back after the connections or the custom models change, and when stored ones have loaded.
    * Nothing is stored on a new install, so wait for `ready` to learn that loading is over. Returns

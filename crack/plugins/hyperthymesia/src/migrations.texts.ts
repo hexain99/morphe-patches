@@ -66,5 +66,12 @@ export const migrations: Migration[] = [
     ],
     "folderMillis": 1797782994608,
     "hash": "894090bfc7bd7bdf55ff969745a46a94b004fa17aa943ee994d075cd376a0fd1"
+  },
+  {
+    "sql": [
+      "ALTER TABLE `checkpoint` ADD `summary` text;"
+    ],
+    "folderMillis": 1797813536802,
+    "hash": "66ac05db0496ec68a910df6baceca5d5d638dfdc65d2d7e666704cb6dbf6e51e"
   }
 ];

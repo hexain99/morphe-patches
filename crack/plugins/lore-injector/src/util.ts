@@ -34,7 +34,10 @@ export function escapeRegExp(text: string): string {
 }
 
 /** A copy of the object with only the given keys whose values are defined. */
-export function pick<T extends object, K extends keyof T>(value: T, keys: readonly K[]): Partial<Pick<T, K>> {
+export function pick<T extends object, K extends keyof T>(
+  value: T,
+  keys: readonly K[],
+): Partial<Pick<T, K>> {
   const out: Partial<Pick<T, K>> = {};
   for (const key of keys) {
     if (value[key] !== undefined) out[key] = value[key];

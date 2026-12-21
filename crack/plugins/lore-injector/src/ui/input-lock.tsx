@@ -15,7 +15,14 @@
 // input, where upstream shows its status badge.
 import type { App, Status } from '../app.ts';
 import { findDesignSystem } from '../../../lib/crack.ts';
-import { Fragment, h, isFunctionComponent, useEffect, useState, useSyncExternalStore } from '../../../lib/react.ts';
+import {
+  Fragment,
+  h,
+  isFunctionComponent,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from '../../../lib/react.ts';
 import { useChatIdOfScreen } from '../../../lib/chat-screen.ts';
 import { isRecord } from '../../../lib/util.ts';
 import { ExtractLinkOpener } from './entry.tsx';
@@ -53,24 +60,27 @@ function installPullLock(app: App): () => void {
   // read from the server gets one locked copy.
   const locked = new WeakMap<object, object>();
   let unhook: (() => void) | null = null;
-  const stopWaiting = palace.modules.getModules(palace.modules.withProps('useGetChatGlobalSetting'), (exports) => {
-    if (unhook || !isRecord(exports)) return;
-    unhook = palace.patcher.after(exports, 'useGetChatGlobalSetting', (result) => {
-      // A hook of the hook: called on every call, so React sees the same hooks on every render.
-      if (!useSyncExternalStore(subscribe, injecting)) return undefined;
-      if (!isRecord(result)) return undefined;
-      const data = result.data;
-      if (!isRecord(data) || !data.isPullToGenerateEnabled) return undefined;
-      let copy = locked.get(data);
-      if (!copy) {
-        copy = { ...data, isPullToGenerateEnabled: false };
-        locked.set(data, copy);
-      }
-      // react-query's result tracks which fields a screen reads through getters, so the result is
-      // kept as the prototype and only `data` is replaced.
-      return Object.create(result, { data: { value: copy, enumerable: true } });
-    });
-  });
+  const stopWaiting = palace.modules.getModules(
+    palace.modules.withProps('useGetChatGlobalSetting'),
+    (exports) => {
+      if (unhook || !isRecord(exports)) return;
+      unhook = palace.patcher.after(exports, 'useGetChatGlobalSetting', (result) => {
+        // A hook of the hook: called on every call, so React sees the same hooks on every render.
+        if (!useSyncExternalStore(subscribe, injecting)) return undefined;
+        if (!isRecord(result)) return undefined;
+        const data = result.data;
+        if (!isRecord(data) || !data.isPullToGenerateEnabled) return undefined;
+        let copy = locked.get(data);
+        if (!copy) {
+          copy = { ...data, isPullToGenerateEnabled: false };
+          locked.set(data, copy);
+        }
+        // react-query's result tracks which fields a screen reads through getters, so the result is
+        // kept as the prototype and only `data` is replaced.
+        return Object.create(result, { data: { value: copy, enumerable: true } });
+      });
+    },
+  );
   return () => {
     stopWaiting();
     if (unhook) unhook();
@@ -82,7 +92,10 @@ function wrapChatInput(app: App): () => void {
     if (!isFunctionComponent<ChatInputProps>(Original)) return Original;
     const ChatInput = Original;
     function LoreInjectorChatInput(props: ChatInputProps) {
-      const locked = useSyncExternalStore((onChange) => app.onInjecting(onChange), () => app.injecting());
+      const locked = useSyncExternalStore(
+        (onChange) => app.onInjecting(onChange),
+        () => app.injecting(),
+      );
       const status = useSyncExternalStore(
         (onChange) => {
           const unwatchStatus = app.onStatus(onChange);
@@ -96,7 +109,10 @@ function wrapChatInput(app: App): () => void {
       );
       // A chat that uses the other memory plugin gets its input as Crack draws it, with nothing of this plugin's.
       const chatId = useChatIdOfScreen();
-      const ours = useSyncExternalStore((onChange) => app.onOwner(onChange), () => chatId === null || app.owns(chatId));
+      const ours = useSyncExternalStore(
+        (onChange) => app.onOwner(onChange),
+        () => chatId === null || app.owns(chatId),
+      );
       if (!ours) {
         return (
           <Fragment>
@@ -107,7 +123,14 @@ function wrapChatInput(app: App): () => void {
       }
       const step = status?.source === 'inject' ? status.text : null;
       // A chat Crack itself prohibits keeps Crack's own message.
-      const lock = locked && !props.isProhibited ? { isProhibited: true, prohibitedMessage: step ? `로어 주입 중 · ${step}` : LOCKED_MESSAGE, ProhibitedArea: null } : null;
+      const lock =
+        locked && !props.isProhibited
+          ? {
+              isProhibited: true,
+              prohibitedMessage: step ? `로어 주입 중 · ${step}` : LOCKED_MESSAGE,
+              ProhibitedArea: null,
+            }
+          : null;
       return (
         <Fragment>
           {status && !step ? <StatusBadge status={status} /> : null}
@@ -136,9 +159,16 @@ function StatusBadge(props: { status: Status }) {
   }, [on]);
   if (!ds?.Badge) return null;
   const { Badge, View } = ds;
-  const dot = <View width={8} height={8} rounded={4} bg="green" style={{ opacity: on ? 1 : 0.35 }} />;
+  const dot = (
+    <View width={8} height={8} rounded={4} bg="green" style={{ opacity: on ? 1 : 0.35 }} />
+  );
   return (
-    <View pointerEvents="none" row justify="end" style={{ paddingTop: 12, paddingBottom: 8, paddingRight: 16 }}>
+    <View
+      pointerEvents="none"
+      row
+      justify="end"
+      style={{ paddingTop: 12, paddingBottom: 8, paddingRight: 16 }}
+    >
       <View style={{ maxWidth: '80%' }}>
         <Badge type="outline" size="large" label={props.status.text} leftElement={dot} />
       </View>

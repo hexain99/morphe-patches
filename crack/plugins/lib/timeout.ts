@@ -7,7 +7,10 @@
 import type { AbortSignalLike } from '@azure/abort-controller';
 
 /** A signal for fetch that aborts after `ms` or when `signal` does. */
-export function timeoutSignal(ms: number, signal?: AbortSignalLike | null): InstanceType<typeof AbortController>['signal'] {
+export function timeoutSignal(
+  ms: number,
+  signal?: AbortSignalLike | null,
+): InstanceType<typeof AbortController>['signal'] {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();

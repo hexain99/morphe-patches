@@ -25,7 +25,9 @@ export const lineField = v.fallback(v.pipe(v.string(), v.trim()), '');
  * A list of the objects that have the item's type and an ID, the first of each ID only; [] for a
  * value that is not a list. Valibot's array fails on one bad member.
  */
-export function listById<T extends { id: string }>(item: v.GenericSchema<Record<string, unknown>, T>) {
+export function listById<T extends { id: string }>(
+  item: v.GenericSchema<Record<string, unknown>, T>,
+) {
   const member = v.pipe(
     record,
     item,
@@ -38,7 +40,8 @@ export function listById<T extends { id: string }>(item: v.GenericSchema<Record<
         const list: T[] = [];
         for (const value of values) {
           const result = v.safeParse(member, value);
-          if (result.success && !list.some((known) => known.id === result.output.id)) list.push(result.output);
+          if (result.success && !list.some((known) => known.id === result.output.id))
+            list.push(result.output);
         }
         return list;
       }),

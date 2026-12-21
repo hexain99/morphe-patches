@@ -21,14 +21,16 @@ export type Orm = Omit<SqliteRemoteDatabase, 'transaction'> & {
 };
 
 /** Drizzle's own record of the migrations a database has had, as its migrators create it. */
-const MIGRATIONS_TABLE = 'CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)';
+const MIGRATIONS_TABLE =
+  'CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)';
 
 /** Drizzle on `db`. Values are what SQLite stores: Drizzle passes strings, numbers, and null. */
 export function palaceOrm(db: PalaceDatabase): Orm {
   const orm = drizzle(
     async (query, params, method) => {
       // Drizzle's own transactions send these; ours go through db.transaction instead.
-      if (/^\s*(begin|savepoint)\b/i.test(query)) throw new Error('Use orm.transaction for a transaction');
+      if (/^\s*(begin|savepoint)\b/i.test(query))
+        throw new Error('Use orm.transaction for a transaction');
       const args = params as PalaceSqlValue[];
       if (method === 'run') {
         await db.execute(query, args);
@@ -41,11 +43,15 @@ export function palaceOrm(db: PalaceDatabase): Orm {
     async (queries) => {
       const read = queries.find((query) => query.method !== 'run');
       if (read) throw new Error(`A batch only writes; it cannot read: ${read.sql}`);
-      await db.transaction(queries.map((query): PalaceStatement => [query.sql, query.params as PalaceSqlValue[]]));
+      await db.transaction(
+        queries.map((query): PalaceStatement => [query.sql, query.params as PalaceSqlValue[]]),
+      );
       return queries.map(() => ({ rows: [] }));
     },
   );
-  return Object.assign(orm, { transaction: <T>(work: (tx: Orm) => Promise<T>) => db.transaction((tx) => work(palaceOrm(tx))) });
+  return Object.assign(orm, {
+    transaction: <T>(work: (tx: Orm) => Promise<T>) => db.transaction((tx) => work(palaceOrm(tx))),
+  });
 }
 
 /**
@@ -56,19 +62,29 @@ export function palaceOrm(db: PalaceDatabase): Orm {
 export async function migrate(db: PalaceDatabase, migrations: readonly Migration[]): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.execute(MIGRATIONS_TABLE);
-    const newest = await tx.values('SELECT created_at FROM "__drizzle_migrations" ORDER BY created_at DESC LIMIT 1');
-    const pending = migrations.filter((migration) => !newest.length || Number(newest[0][0]) < migration.folderMillis);
+    const newest = await tx.values(
+      'SELECT created_at FROM "__drizzle_migrations" ORDER BY created_at DESC LIMIT 1',
+    );
+    const pending = migrations.filter(
+      (migration) => !newest.length || Number(newest[0][0]) < migration.folderMillis,
+    );
     if (!pending.length) return;
     await tx.transaction(
       pending.flatMap((migration): PalaceStatement[] => [
         ...migration.sql.filter((statement) => statement.trim()),
-        ['INSERT INTO "__drizzle_migrations" ("hash", "created_at") VALUES (?, ?)', [migration.hash, migration.folderMillis]],
+        [
+          'INSERT INTO "__drizzle_migrations" ("hash", "created_at") VALUES (?, ?)',
+          [migration.hash, migration.folderMillis],
+        ],
       ]),
     );
   });
 }
 
 /** Drizzle on the plugin's database, and a promise that resolves once its migrations are applied. */
-export function openDatabase(db: PalaceDatabase, migrations: readonly Migration[]): { orm: Orm; ready: Promise<void> } {
+export function openDatabase(
+  db: PalaceDatabase,
+  migrations: readonly Migration[],
+): { orm: Orm; ready: Promise<void> } {
   return { orm: palaceOrm(db), ready: migrate(db, migrations) };
 }

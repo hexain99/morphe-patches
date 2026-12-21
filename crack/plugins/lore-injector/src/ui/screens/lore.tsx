@@ -13,7 +13,8 @@ import { entryHistoryScreen } from './entry-history.tsx';
 
 const EMBEDDING_LABELS = { ready: '준비됨', stale: '갱신 필요', none: '미준비' };
 
-const embeddingModel = (ui: Ui): string => ui.app.store.settings.config.embeddingModel || 'gemini-embedding-001';
+const embeddingModel = (ui: Ui): string =>
+  ui.app.store.settings.config.embeddingModel || 'gemini-embedding-001';
 
 /** One entry: its JSON to edit, and what can be done with it. */
 function entryScreen(entryId: number): Screen {
@@ -41,7 +42,15 @@ function entryScreen(entryId: number): Screen {
       }
       setBusy(true);
       try {
-        await app.embeddings.ensure(target, buildEmbeddingOpts(store.settings.config, app.ai.resolve, { model: embeddingModel(ui) }, { feature: 'embed', chatKey: 'global' }));
+        await app.embeddings.ensure(
+          target,
+          buildEmbeddingOpts(
+            store.settings.config,
+            app.ai.resolve,
+            { model: embeddingModel(ui) },
+            { feature: 'embed', chatKey: 'global' },
+          ),
+        );
       } catch (error) {
         ui.alert(`검색 준비 실패: ${errorMessage(error)}`);
       }
@@ -50,7 +59,9 @@ function entryScreen(entryId: number): Screen {
 
     return (
       <Section title={`[${entry.type}] ${entry.name}`}>
-        <Note text={`${entry.packName} · 검색 준비: ${EMBEDDING_LABELS[embeddingState(store, entry, embeddingModel(ui))]}`} />
+        <Note
+          text={`${entry.packName} · 검색 준비: ${EMBEDDING_LABELS[embeddingState(store, entry, embeddingModel(ui))]}`}
+        />
         <Switch
           accessibilityLabel="앵커"
           label="앵커"
@@ -77,14 +88,31 @@ function entryScreen(entryId: number): Screen {
               }
             }}
           />
-          <Button variant="outline" size="default" label={busy ? '...' : '검색 준비'} disabled={busy} onPress={() => void embed(entry)} />
-          <Button variant="outline" size="default" label="이력" onPress={() => ui.open(entryHistoryScreen(entry.id))} />
+          <Button
+            variant="outline"
+            size="default"
+            label={busy ? '...' : '검색 준비'}
+            disabled={busy}
+            onPress={() => void embed(entry)}
+          />
+          <Button
+            variant="outline"
+            size="default"
+            label="이력"
+            onPress={() => ui.open(entryHistoryScreen(entry.id))}
+          />
           <Button
             variant="outline"
             size="default"
             label="삭제"
             onPress={async () => {
-              if (!(await ui.confirm(`[${entry.name}] 삭제? 이 로어의 검색 준비와 되돌리기 기록도 함께 삭제됩니다.`, '삭제'))) return;
+              if (
+                !(await ui.confirm(
+                  `[${entry.name}] 삭제? 이 로어의 검색 준비와 되돌리기 기록도 함께 삭제됩니다.`,
+                  '삭제',
+                ))
+              )
+                return;
               removeEntry(store, entry);
               ui.back();
             }}
@@ -107,7 +135,11 @@ function PackEntries(props: { ui: Ui; packName: string; entries: LoreEntry[] }) 
 
   return (
     <Section>
-      <LinkRow label={`${packName} (${entries.length}개)`} expanded={expanded} onPress={() => setExpanded(!expanded)} />
+      <LinkRow
+        label={`${packName} (${entries.length}개)`}
+        expanded={expanded}
+        onPress={() => setExpanded(!expanded)}
+      />
       {expanded ? (
         <Switch
           accessibilityLabel="이 팩의 로어 모두 사용"
@@ -124,9 +156,18 @@ function PackEntries(props: { ui: Ui; packName: string; entries: LoreEntry[] }) 
             <Fragment key={entry.id}>
               <Divider />
               <View row items="center" gap={12}>
-                <Pressable flex gap={4} pressedEffect accessibilityRole="button" accessibilityLabel={`[${entry.type}] ${entry.name}`} onPress={() => ui.open(entryScreen(entry.id))}>
+                <Pressable
+                  flex
+                  gap={4}
+                  pressedEffect
+                  accessibilityRole="button"
+                  accessibilityLabel={`[${entry.type}] ${entry.name}`}
+                  onPress={() => ui.open(entryScreen(entry.id))}
+                >
                   <Typo size="sm" weight="medium">{`[${entry.type}] ${entry.name}`}</Typo>
-                  <Note text={`${entry.anchor ? '앵커 · ' : ''}${EMBEDDING_LABELS[embeddingState(app.store, entry, embeddingModel(ui))]}`} />
+                  <Note
+                    text={`${entry.anchor ? '앵커 · ' : ''}${EMBEDDING_LABELS[embeddingState(app.store, entry, embeddingModel(ui))]}`}
+                  />
                 </Pressable>
                 <Switch
                   accessibilityLabel={`${entry.name} 사용`}
@@ -153,7 +194,11 @@ function Lore(props: { ui: Ui }) {
     if (!active.includes(entry.packName)) return;
     byPack.set(entry.packName, (byPack.get(entry.packName) || []).concat(entry));
   });
-  const empty = !active.length ? '활성화된 팩이 없습니다. 로어팩 관리에서 사용할 팩을 켜 주세요.' : !byPack.size ? '활성 항목 없음.' : null;
+  const empty = !active.length
+    ? '활성화된 팩이 없습니다. 로어팩 관리에서 사용할 팩을 켜 주세요.'
+    : !byPack.size
+      ? '활성 항목 없음.'
+      : null;
   if (empty) {
     return (
       <Section>

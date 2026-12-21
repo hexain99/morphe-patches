@@ -10,8 +10,14 @@ import { sumUsage, usageByModel, type UsageRow } from './usage.ts';
 function FeatureRow(props: { use: FeatureUse }) {
   const { feature, resolution } = props.use;
   const open = feature.settings?.open;
-  if (open) return <LinkRow label={featureName(feature)} desc={featureDetails(props.use)} onPress={open} />;
-  return <Note text={`${featureName(feature)}\n${featureDetails(props.use)}`} tone={resolution.ok ? undefined : 'error'} />;
+  if (open)
+    return <LinkRow label={featureName(feature)} desc={featureDetails(props.use)} onPress={open} />;
+  return (
+    <Note
+      text={`${featureName(feature)}\n${featureDetails(props.use)}`}
+      tone={resolution.ok ? undefined : 'error'}
+    />
+  );
 }
 
 /** The features one connection answers, under the connection's own rows. */
@@ -41,13 +47,19 @@ export function UnconnectedFeatures(props: { uses: readonly FeatureUse[] }) {
 }
 
 /** The session's usage: each connection and model with its totals, and under them what each feature asked for. */
-export function UsageContent(props: { rows: readonly UsageRow[]; features: readonly RegisteredFeature[] }) {
+export function UsageContent(props: {
+  rows: readonly UsageRow[];
+  features: readonly RegisteredFeature[];
+}) {
   const { rows, features } = props;
   const asked = (row: UsageRow): string => {
     if (!row.plugin) return '기능을 밝히지 않은 호출';
-    const found = features.find((feature) => feature.plugin.id === row.plugin && feature.id === row.feature);
+    const found = features.find(
+      (feature) => feature.plugin.id === row.plugin && feature.id === row.feature,
+    );
     if (found) return featureName(found);
-    const plugin = features.find((feature) => feature.plugin.id === row.plugin)?.plugin.name ?? row.plugin;
+    const plugin =
+      features.find((feature) => feature.plugin.id === row.plugin)?.plugin.name ?? row.plugin;
     return row.feature ? `${plugin} · ${row.feature}` : plugin;
   };
   return (
@@ -57,10 +69,16 @@ export function UsageContent(props: { rows: readonly UsageRow[]; features: reado
         {rows.length ? null : <Note text="아직 받은 응답 없음." />}
       </Section>
       {usageByModel(rows).map((group) => (
-        <Section key={`${group[0].connection}/${group[0].model}`} title={`${group[0].name} · ${group[0].model}`}>
+        <Section
+          key={`${group[0].connection}/${group[0].model}`}
+          title={`${group[0].name} · ${group[0].model}`}
+        >
           <Note text={usageLine(sumUsage(group))} />
           {group.map((row) => (
-            <Note key={`${row.plugin}/${row.feature}`} text={`${asked(row)}: 응답 ${row.answers}회`} />
+            <Note
+              key={`${row.plugin}/${row.feature}`}
+              text={`${asked(row)}: 응답 ${row.answers}회`}
+            />
           ))}
         </Section>
       ))}

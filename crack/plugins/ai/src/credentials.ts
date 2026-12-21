@@ -7,7 +7,16 @@ import { isRecord } from '../../lib/util.ts';
 import { SETTINGS_PLACE, SETTINGS_TITLE } from './place.ts';
 import { lineField, listById, record, textField } from './util.ts';
 
-export const PROVIDERS = ['gemini', 'deepseek', 'anthropic', 'openrouter', 'openai', 'firebase', 'codex', 'antigravity'] as const;
+export const PROVIDERS = [
+  'gemini',
+  'deepseek',
+  'anthropic',
+  'openrouter',
+  'openai',
+  'firebase',
+  'codex',
+  'antigravity',
+] as const;
 /**
  * Gemini with an API key, DeepSeek, Claude with an Anthropic API key, OpenRouter, an OpenAI-compatible server, Gemini through Firebase AI Logic,
  * OpenAI's models through a ChatGPT account, signed in the way the Codex CLI signs in (codex.ts),
@@ -106,7 +115,8 @@ export function normalizeOpenAIFormat(format: string | undefined): OpenAIFormat 
     .replace(/[\s-]+/g, '_');
   if (raw === 'custom' || raw === 'full_url' || raw === 'url') return 'custom';
   if (raw === 'responses' || raw === 'response') return 'responses';
-  if (raw === 'anthropic_messages' || raw === 'anthropic' || raw === 'messages') return 'anthropic_messages';
+  if (raw === 'anthropic_messages' || raw === 'anthropic' || raw === 'messages')
+    return 'anthropic_messages';
   return 'chat_completions';
 }
 
@@ -117,7 +127,11 @@ export function isProvider(value: unknown): value is Provider {
 const line = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
 /** A credential with the fields given. What is missing or of another type gets its default. */
-export function credentialOf(id: string, provider: Provider, fields: Record<string, unknown>): Credential {
+export function credentialOf(
+  id: string,
+  provider: Provider,
+  fields: Record<string, unknown>,
+): Credential {
   // Every other field falls back to its default, so only an ID or provider the types rule out fails.
   return v.safeParse(credentialSchema, { ...fields, id, provider }).output as Credential;
 }
@@ -147,7 +161,15 @@ export function parseFirebaseConfig(input: string): Record<string, unknown> {
     // Not JSON: read the keys one by one below.
   }
   const config: Record<string, string> = {};
-  for (const key of ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId', 'measurementId']) {
+  for (const key of [
+    'apiKey',
+    'authDomain',
+    'projectId',
+    'storageBucket',
+    'messagingSenderId',
+    'appId',
+    'measurementId',
+  ]) {
     // [\s\S] and not the `s` flag, which Hermes need not support.
     const match = raw.match(new RegExp(`["']?${key}["']?\\s*:\\s*(["'])([\\s\\S]*?)\\1`));
     if (match) config[key] = match[2];
@@ -156,9 +178,17 @@ export function parseFirebaseConfig(input: string): Record<string, unknown> {
 }
 
 /** What a Firebase AI Logic request takes from the pasted firebaseConfig. A value it lacks is empty. */
-export function firebaseApp(firebaseConfig: string): { apiKey: string; projectId: string; appId: string } {
+export function firebaseApp(firebaseConfig: string): {
+  apiKey: string;
+  projectId: string;
+  appId: string;
+} {
   const config = parseFirebaseConfig(firebaseConfig);
-  return { apiKey: line(config.apiKey), projectId: line(config.projectId), appId: line(config.appId) };
+  return {
+    apiKey: line(config.apiKey),
+    projectId: line(config.projectId),
+    appId: line(config.appId),
+  };
 }
 
 export { SETTINGS_PLACE, SETTINGS_TITLE };

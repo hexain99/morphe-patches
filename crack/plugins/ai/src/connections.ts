@@ -3,10 +3,24 @@
 // sign-in. A plugin stores the ID of the one its user chose, and asks here which connection that
 // choice stands for now. A choice of one that is gone stands for none: no other is taken in its place.
 import type { OptionGroup } from '../../lib/kit.tsx';
-import { type Credential, credentialLabel, missingCredential, type Provider, PROVIDER_OPTIONS, providerLabel } from './credentials.ts';
+import {
+  type Credential,
+  credentialLabel,
+  missingCredential,
+  type Provider,
+  PROVIDER_OPTIONS,
+  providerLabel,
+} from './credentials.ts';
 import { decisionProviderOf, defaultDecisionModel } from './decide.ts';
 import { embeds } from './embed.ts';
-import { type AiModel, type CustomModel, defaultModel, describeModel, modelDescriptors, providerModels } from './models.ts';
+import {
+  type AiModel,
+  type CustomModel,
+  defaultModel,
+  describeModel,
+  modelDescriptors,
+  providerModels,
+} from './models.ts';
 import { SETTINGS_PLACE } from './place.ts';
 
 /** What a connection can be asked: to write, to judge with a decision model, or for the vectors of texts. */
@@ -38,7 +52,10 @@ export interface AiConnection {
  * - `explicit`: the user chose the connection with `id`. With `provider`, it must be that provider's.
  * - `unselected`: none was chosen, and the feature asks nobody until one is.
  */
-export type AiChoice = { kind: 'automatic'; provider?: Provider } | { kind: 'explicit'; id: string; provider?: Provider } | { kind: 'unselected' };
+export type AiChoice =
+  | { kind: 'automatic'; provider?: Provider }
+  | { kind: 'explicit'; id: string; provider?: Provider }
+  | { kind: 'unselected' };
 
 /**
  * Why a choice stands for no connection that can be asked:
@@ -49,27 +66,59 @@ export type AiChoice = { kind: 'automatic'; provider?: Provider } | { kind: 'exp
  * - `unsupported-operation`: the connection's provider has no API for the operation.
  * - `incomplete`: the connection lacks what the operation takes, such as a key or a sign-in.
  */
-export type AiResolutionCode = 'unselected' | 'no-connections' | 'missing-connection' | 'unsupported-operation' | 'incomplete';
+export type AiResolutionCode =
+  | 'unselected'
+  | 'no-connections'
+  | 'missing-connection'
+  | 'unsupported-operation'
+  | 'incomplete';
 
 /** The connection a choice stands for, or why there is none, with the connection that cannot be asked when there is one. */
-export type AiResolution = { ok: true; connection: AiConnection } | { ok: false; code: AiResolutionCode; reason: string; connection?: AiConnection };
+export type AiResolution =
+  | { ok: true; connection: AiConnection }
+  | { ok: false; code: AiResolutionCode; reason: string; connection?: AiConnection };
 
-const KEY_NEEDED: Partial<Record<Provider, string>> = { gemini: 'Gemini API 키 필요.', openrouter: 'OpenRouter API 키 필요.', openai: 'OpenAI 호환 API 키 필요.' };
+const KEY_NEEDED: Partial<Record<Provider, string>> = {
+  gemini: 'Gemini API 키 필요.',
+  openrouter: 'OpenRouter API 키 필요.',
+  openai: 'OpenAI 호환 API 키 필요.',
+};
 
 function availabilityOf(credential: Credential): Record<AiOperation, string> {
-  const decide = !decisionProviderOf(credential.provider) ? '판단 모델 API가 없는 연결.' : credential.key ? '' : (KEY_NEEDED[credential.provider] ?? 'API 키 필요.');
-  const embed = !embeds(credential.provider) ? '임베딩 API가 없는 연결.' : credential.provider === 'openai' ? (credential.baseUrl ? '' : 'OpenAI 호환 URL 필요.') : credential.key ? '' : 'Gemini API 키 필요.';
+  const decide = !decisionProviderOf(credential.provider)
+    ? '판단 모델 API가 없는 연결.'
+    : credential.key
+      ? ''
+      : (KEY_NEEDED[credential.provider] ?? 'API 키 필요.');
+  const embed = !embeds(credential.provider)
+    ? '임베딩 API가 없는 연결.'
+    : credential.provider === 'openai'
+      ? credential.baseUrl
+        ? ''
+        : 'OpenAI 호환 URL 필요.'
+      : credential.key
+        ? ''
+        : 'Gemini API 키 필요.';
   return { generate: missingCredential(credential, credential.provider), decide, embed };
 }
 
 /** A credential as other plugins see it. */
-export function connectionOf(credential: Credential, customModels: readonly CustomModel[] = []): AiConnection {
+export function connectionOf(
+  credential: Credential,
+  customModels: readonly CustomModel[] = [],
+): AiConnection {
   const { provider } = credential;
   return Object.freeze({
     id: credential.id,
     name: credentialLabel(credential),
     provider,
-    supports: Object.freeze(OPERATIONS.filter((operation) => operation === 'generate' || (operation === 'decide' ? decisionProviderOf(provider) !== null : embeds(provider)))),
+    supports: Object.freeze(
+      OPERATIONS.filter(
+        (operation) =>
+          operation === 'generate' ||
+          (operation === 'decide' ? decisionProviderOf(provider) !== null : embeds(provider)),
+      ),
+    ),
     availability: Object.freeze(availabilityOf(credential)),
     models: providerModels(provider, credential, customModels),
     defaultModel: defaultModel(provider),
@@ -79,31 +128,59 @@ export function connectionOf(credential: Credential, customModels: readonly Cust
 /** What an automatic choice says when there is no connection to take. */
 export function noneFor(operation: AiOperation, provider: Provider | undefined): string {
   if (provider) return `${providerLabel(provider)} 연결 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
-  if (operation === 'decide') return `판단 모델 API가 있는 연결(Gemini API Key, OpenAI 호환, OpenRouter) 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
-  if (operation === 'embed') return `임베딩 API가 있는 연결(Gemini API Key, OpenAI 호환) 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
+  if (operation === 'decide')
+    return `판단 모델 API가 있는 연결(Gemini API Key, OpenAI 호환, OpenRouter) 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
+  if (operation === 'embed')
+    return `임베딩 API가 있는 연결(Gemini API Key, OpenAI 호환) 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
   return `AI 연결 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
 }
 
 /** The connection among `connections` that `choice` stands for when asked for `operation`, or why there is none. */
-export function resolveConnection(connections: readonly AiConnection[], operation: AiOperation, choice: AiChoice): AiResolution {
-  if (choice.kind === 'unselected') return { ok: false, code: 'unselected', reason: '연결을 아직 고르지 않음.' };
+export function resolveConnection(
+  connections: readonly AiConnection[],
+  operation: AiOperation,
+  choice: AiChoice,
+): AiResolution {
+  if (choice.kind === 'unselected')
+    return { ok: false, code: 'unselected', reason: '연결을 아직 고르지 않음.' };
   let connection: AiConnection | undefined;
   if (choice.kind === 'automatic') {
-    connection = connections.find((each) => (!choice.provider || each.provider === choice.provider) && each.supports.includes(operation));
-    if (!connection) return { ok: false, code: 'no-connections', reason: noneFor(operation, choice.provider) };
+    connection = connections.find(
+      (each) =>
+        (!choice.provider || each.provider === choice.provider) &&
+        each.supports.includes(operation),
+    );
+    if (!connection)
+      return { ok: false, code: 'no-connections', reason: noneFor(operation, choice.provider) };
   } else {
     connection = connections.find((each) => each.id === choice.id);
-    if (!connection) return { ok: false, code: 'missing-connection', reason: '고른 연결이 삭제됨. 다시 고를 것.' };
-    if (choice.provider && connection.provider !== choice.provider) return { ok: false, code: 'missing-connection', reason: `고른 연결이 ${providerLabel(choice.provider)} 연결이 아님. 다시 고를 것.` };
+    if (!connection)
+      return { ok: false, code: 'missing-connection', reason: '고른 연결이 삭제됨. 다시 고를 것.' };
+    if (choice.provider && connection.provider !== choice.provider)
+      return {
+        ok: false,
+        code: 'missing-connection',
+        reason: `고른 연결이 ${providerLabel(choice.provider)} 연결이 아님. 다시 고를 것.`,
+      };
   }
   const reason = connection.availability[operation];
   if (!reason) return { ok: true, connection };
-  return { ok: false, code: connection.supports.includes(operation) ? 'incomplete' : 'unsupported-operation', reason, connection };
+  return {
+    ok: false,
+    code: connection.supports.includes(operation) ? 'incomplete' : 'unsupported-operation',
+    reason,
+    connection,
+  };
 }
 
 /** Connections under their providers' names, for a choice among them. A plugin that offers it takes the provider to call from the one chosen. */
 export function connectionGroups(connections: readonly AiConnection[]): OptionGroup[] {
-  return PROVIDER_OPTIONS.map(([label, provider]): OptionGroup => [label, connections.filter((connection) => connection.provider === provider).map((connection) => [connection.name, connection.id])]).filter(([, options]) => options.length);
+  return PROVIDER_OPTIONS.map(([label, provider]): OptionGroup => [
+    label,
+    connections
+      .filter((connection) => connection.provider === provider)
+      .map((connection) => [connection.name, connection.id]),
+  ]).filter(([, options]) => options.length);
 }
 
 /**
@@ -114,21 +191,39 @@ export function connectionGroups(connections: readonly AiConnection[]): OptionGr
 export type AiModelsOf = { connection: string } | { provider: Provider };
 
 /** The models to offer for an operation, in the order a picker shows them. */
-export function modelsOf(connections: readonly AiConnection[], customModels: readonly CustomModel[], operation: AiOperation, of: AiModelsOf): AiModel[] {
+export function modelsOf(
+  connections: readonly AiConnection[],
+  customModels: readonly CustomModel[],
+  operation: AiOperation,
+  of: AiModelsOf,
+): AiModel[] {
   if ('provider' in of) return modelDescriptors(operation, of.provider, customModels);
   const connection = connections.find((each) => each.id === of.connection);
-  return connection ? modelDescriptors(operation, connection.provider, customModels, connection.models) : [];
+  return connection
+    ? modelDescriptors(operation, connection.provider, customModels, connection.models)
+    : [];
 }
 
 /** One model by its name, listed or typed, or undefined for a connection that is gone. */
-export function modelOf(connections: readonly AiConnection[], customModels: readonly CustomModel[], operation: AiOperation, of: AiModelsOf, id: string): AiModel | undefined {
+export function modelOf(
+  connections: readonly AiConnection[],
+  customModels: readonly CustomModel[],
+  operation: AiOperation,
+  of: AiModelsOf,
+  id: string,
+): AiModel | undefined {
   if ('provider' in of) return describeModel(operation, of.provider, id, customModels);
   const connection = connections.find((each) => each.id === of.connection);
-  return connection && describeModel(operation, connection.provider, id, customModels, connection.models);
+  return (
+    connection && describeModel(operation, connection.provider, id, customModels, connection.models)
+  );
 }
 
 /** The model of an operation a connection is asked when a call names none, or '' where there is no such model. */
-export function defaultModelOf(operation: AiOperation, connection: Pick<AiConnection, 'provider' | 'defaultModel'>): string {
+export function defaultModelOf(
+  operation: AiOperation,
+  connection: Pick<AiConnection, 'provider' | 'defaultModel'>,
+): string {
   if (operation === 'generate') return connection.defaultModel;
   const decisions = operation === 'decide' ? decisionProviderOf(connection.provider) : null;
   return decisions ? defaultDecisionModel(decisions) : '';
@@ -142,11 +237,19 @@ export function defaultModelOf(operation: AiOperation, connection: Pick<AiConnec
  * was chosen under another provider (`from`), whose model it then is. An empty model, and any model
  * for a connection that is gone, stay as they are.
  */
-export function offeredModel(connections: readonly AiConnection[], customModels: readonly CustomModel[], operation: AiOperation, id: string, model: string, from?: Provider): string {
+export function offeredModel(
+  connections: readonly AiConnection[],
+  customModels: readonly CustomModel[],
+  operation: AiOperation,
+  id: string,
+  model: string,
+  from?: Provider,
+): string {
   const connection = connections.find((each) => each.id === id);
   if (!connection || !model) return model;
   const described = modelOf(connections, customModels, operation, { connection: id }, model);
-  if (described?.available && (described.listed || !from || from === connection.provider)) return model;
+  if (described?.available && (described.listed || !from || from === connection.provider))
+    return model;
   const offered = modelsOf(connections, customModels, operation, { connection: id });
   const preferred = defaultModelOf(operation, connection);
   // A connection that lists nothing takes a typed name, and another provider's model is not one.

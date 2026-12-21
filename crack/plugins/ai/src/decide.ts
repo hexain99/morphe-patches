@@ -22,24 +22,44 @@ const OPENROUTER_DECISION_MODEL = '~typesafe/jev-latest';
 const OPENROUTER_DECISION_MODELS: OptionGroup[] = [
   ['TypeSafe', [['Jev', OPENROUTER_DECISION_MODEL]]],
   ['Google', [['Gemini Decision', '~google/gemini-decision-latest']]],
-  ['Perplexity', [['Decider', '~perplexity/pplx-decider-latest'], ['Decider Flash', '~perplexity/pplx-decider-flash-latest']]],
-  ['Liquid AI', [['d1', '~liquid/d1-latest'], ['d1-ultra', '~liquid/d1-ultra-latest']]],
+  [
+    'Perplexity',
+    [
+      ['Decider', '~perplexity/pplx-decider-latest'],
+      ['Decider Flash', '~perplexity/pplx-decider-flash-latest'],
+    ],
+  ],
+  [
+    'Liquid AI',
+    [
+      ['d1', '~liquid/d1-latest'],
+      ['d1-ultra', '~liquid/d1-ultra-latest'],
+    ],
+  ],
 ];
 
 /** The Decisions API a credential's provider has, or null when it has none. */
 export function decisionProviderOf(provider: Provider): DecisionProvider | null {
-  return provider === 'gemini' || provider === 'openai' || provider === 'openrouter' ? provider : null;
+  return provider === 'gemini' || provider === 'openai' || provider === 'openrouter'
+    ? provider
+    : null;
 }
 
 /** The decision model a Decisions API is asked when the call names none. */
 export function defaultDecisionModel(provider: DecisionProvider): string {
-  return provider === 'openai' ? OPENAI_DECISION_MODEL : provider === 'gemini' ? GEMINI_DECISION_MODELS[0] : OPENROUTER_DECISION_MODEL;
+  return provider === 'openai'
+    ? OPENAI_DECISION_MODEL
+    : provider === 'gemini'
+      ? GEMINI_DECISION_MODELS[0]
+      : OPENROUTER_DECISION_MODEL;
 }
 
 /** The decision models a Decisions API offers, by maker. */
 export function decisionModels(provider: DecisionProvider): OptionGroup[] {
   if (provider === 'openai') return [['OpenAI', [['GPT-6 Luna', OPENAI_DECISION_MODEL]]]];
-  return provider === 'gemini' ? [['Google', GEMINI_DECISION_MODELS.map((id): Option => [id, id])]] : OPENROUTER_DECISION_MODELS;
+  return provider === 'gemini'
+    ? [['Google', GEMINI_DECISION_MODELS.map((id): Option => [id, id])]]
+    : OPENROUTER_DECISION_MODELS;
 }
 
 /** A question whose answer is the probability that its statement is true. */
@@ -64,7 +84,10 @@ const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/decisions';
 
 /** The Decisions endpoint of an OpenAI-compatible server, from the URL its credential names for chat. */
 function openAIDecisionsUrl(baseUrl: string): string {
-  let base = baseUrl.trim().replace(/\/+$/, '').replace(/\/(chat\/completions|responses|messages)$/i, '');
+  let base = baseUrl
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/(chat\/completions|responses|messages)$/i, '');
   if (/^https?:\/\/api\.openai\.com$/i.test(base)) base += '/v1';
   return `${base}/decisions`;
 }
@@ -79,7 +102,8 @@ interface Wire {
   tokens(usage: Record<string, unknown>): [number | undefined, number | undefined];
 }
 
-const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+const num = (value: unknown) =>
+  typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 
 function wireOf({ provider, key, baseUrl, model, state, questions }: DecisionRequest): Wire {
   const ids = Object.keys(questions);
@@ -92,7 +116,11 @@ function wireOf({ provider, key, baseUrl, model, state, questions }: DecisionReq
       body: {
         model,
         input: [{ role: 'user', content: [{ type: 'input_json', data: state }] }],
-        questions: ids.map((id) => ({ type: 'predicate', name: id, instructions: `${questions[id].instructions}\nTrue when: ${questions[id].criteria.true}\nFalse when: ${questions[id].criteria.false}` })),
+        questions: ids.map((id) => ({
+          type: 'predicate',
+          name: id,
+          instructions: `${questions[id].instructions}\nTrue when: ${questions[id].criteria.true}\nFalse when: ${questions[id].criteria.false}`,
+        })),
       },
       read(body) {
         const answers = Array.isArray(body.answers) ? body.answers.filter(isRecord) : [];
@@ -127,11 +155,24 @@ function wireOf({ provider, key, baseUrl, model, state, questions }: DecisionReq
       body: {
         model,
         input: JSON.stringify(state, null, 2),
-        questions: Object.fromEntries(ids.map((id) => [id, { type: 'noul', instructions: questions[id].instructions, criteria: { true_description: questions[id].criteria.true, false_description: questions[id].criteria.false } }])),
+        questions: Object.fromEntries(
+          ids.map((id) => [
+            id,
+            {
+              type: 'noul',
+              instructions: questions[id].instructions,
+              criteria: {
+                true_description: questions[id].criteria.true,
+                false_description: questions[id].criteria.false,
+              },
+            },
+          ]),
+        ),
       },
       read(body) {
         const feedback = isRecord(body.prompt_feedback) ? body.prompt_feedback : {};
-        if (typeof feedback.block_reason === 'string') return `입력 차단됨 (${feedback.block_reason})`;
+        if (typeof feedback.block_reason === 'string')
+          return `입력 차단됨 (${feedback.block_reason})`;
         return readNouls(body);
       },
       tokens: (usage) => [num(usage.total_input_tokens), num(usage.total_output_tokens)],
@@ -140,7 +181,11 @@ function wireOf({ provider, key, baseUrl, model, state, questions }: DecisionReq
   return {
     url: OPENROUTER_URL,
     headers: { ...json, Authorization: `Bearer ${key}` },
-    body: { model, state, questions: Object.fromEntries(ids.map((id) => [id, { type: 'noul', ...questions[id] }])) },
+    body: {
+      model,
+      state,
+      questions: Object.fromEntries(ids.map((id) => [id, { type: 'noul', ...questions[id] }])),
+    },
     read: readNouls,
     tokens: (usage) => [num(usage.input_tokens), num(usage.output_tokens)],
   };
@@ -163,30 +208,61 @@ export interface DecideOptions {
  * Asks the decision model of the credential's provider the questions about the state, once, and
  * resolves to the probability that each question's statement is true. Never rejects.
  */
-export type Decide = (state: Record<string, unknown>, questions: Record<string, NoulQuestion>, options: DecideOptions) => Promise<AiResult<AiDecision>>;
+export type Decide = (
+  state: Record<string, unknown>,
+  questions: Record<string, NoulQuestion>,
+  options: DecideOptions,
+) => Promise<AiResult<AiDecision>>;
 
 /**
  * `credentialOf` gives the credential with an ID as it is when a call starts. `warn` is told what
  * a provider said when it refused a request, which the result leaves out.
  */
-export function createDecide(fetch: typeof globalThis.fetch, credentialOf: (id: string) => Credential | undefined, options: { warn?: (message: string) => void } = {}): Decide {
+export function createDecide(
+  fetch: typeof globalThis.fetch,
+  credentialOf: (id: string) => Credential | undefined,
+  options: { warn?: (message: string) => void } = {},
+): Decide {
   const { warn = () => {} } = options;
 
   return async (state, questions, { credential: id, model: named, timeoutMs, signal }) => {
     const usage: Usage[] = [];
-    const failed = (error: AiError): AiResult<AiDecision> => ({ ok: false, error, usage, retries: 0 });
+    const failed = (error: AiError): AiResult<AiDecision> => ({
+      ok: false,
+      error,
+      usage,
+      retries: 0,
+    });
     const credential = credentialOf(id);
     if (!credential) return failed(missingConnection());
     const provider = decisionProviderOf(credential.provider);
-    if (!provider) return failed({ code: 'unsupported-operation', message: '판단 모델 API가 없는 연결', retryable: false });
-    if (!credential.key) return failed({ code: 'authentication', message: 'API 키 없음', retryable: false });
+    if (!provider)
+      return failed({
+        code: 'unsupported-operation',
+        message: '판단 모델 API가 없는 연결',
+        retryable: false,
+      });
+    if (!credential.key)
+      return failed({ code: 'authentication', message: 'API 키 없음', retryable: false });
 
     const model = named || defaultDecisionModel(provider);
-    const wire = wireOf({ provider, key: credential.key, baseUrl: credential.baseUrl, model, state, questions });
+    const wire = wireOf({
+      provider,
+      key: credential.key,
+      baseUrl: credential.baseUrl,
+      model,
+      state,
+      questions,
+    });
     const body = JSON.stringify(wire.body);
 
     const attempt = async (): Promise<{ value: AiDecision } | AiError> => {
-      const response = await post(fetch, { url: wire.url, headers: wire.headers, body }, timeoutMs ?? 15000, signal);
+      const response = await post(
+        fetch,
+        { url: wire.url, headers: wire.headers, body },
+        timeoutMs ?? 15000,
+        signal,
+      );
       if (isError(response)) return response;
       if (!response.ok) {
         warn(`The decision request was refused: HTTP ${response.status} ${logged(response.text)}`);
@@ -204,9 +280,19 @@ export function createDecide(fetch: typeof globalThis.fetch, credentialOf: (id: 
       const counted = inTok !== undefined || outTok !== undefined;
       const cost = num(reported.cost);
       // Without the provider's counts, a token is taken as four characters of the request.
-      usage.push({ model, inTok: counted ? (inTok ?? 0) : Math.ceil(body.length / 4), outTok: outTok ?? 0, tokens: counted ? 'reported' : 'estimated', cacheHitTok: 0, cacheMissTok: 0, ...(cost !== undefined && cost >= 0 ? { cost } : {}) });
+      usage.push({
+        model,
+        inTok: counted ? (inTok ?? 0) : Math.ceil(body.length / 4),
+        outTok: outTok ?? 0,
+        tokens: counted ? 'reported' : 'estimated',
+        cacheHitTok: 0,
+        cacheMissTok: 0,
+        ...(cost !== undefined && cost >= 0 ? { cost } : {}),
+      });
       const probabilities = wire.read(fields);
-      return typeof probabilities === 'string' ? { code: 'invalid-response', message: probabilities, retryable: false } : { value: { probabilities } };
+      return typeof probabilities === 'string'
+        ? { code: 'invalid-response', message: probabilities, retryable: false }
+        : { value: { probabilities } };
     };
 
     // A decision is asked once: what waits on it is better served by doing without.

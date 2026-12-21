@@ -28,7 +28,9 @@ function builtPlugins(): Plugin {
       const built = await (build ??= buildPlugins());
       const files = Object.values(built.modules)
         .flat()
-        .map((module) => (module.startsWith(TEXTS) ? join(import.meta.dirname, module.slice(TEXTS.length)) : module))
+        .map((module) =>
+          module.startsWith(TEXTS) ? join(import.meta.dirname, module.slice(TEXTS.length)) : module,
+        )
         .filter((file) => file.startsWith('/') && !file.includes('/node_modules/'));
       sources = new Set([join(import.meta.dirname, 'build.mjs'), ...files]);
       sources.forEach((file) => this.addWatchFile(file));

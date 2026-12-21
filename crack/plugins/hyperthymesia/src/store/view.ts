@@ -53,32 +53,65 @@ const NOTHING: Attached = { roles: new Map(), cues: new Map() };
  * only says something about another: a promise's phase, who is who, or who knows what. The index and
  * the links between entries are built from what passed.
  */
-export function prepareView(chatId: string, candidates: readonly Candidate[], attached: Attached = NOTHING): RoomView {
+export function prepareView(
+  chatId: string,
+  candidates: readonly Candidate[],
+  attached: Attached = NOTHING,
+): RoomView {
   const open = candidates.filter((candidate) => candidate.audience === 'public');
   const shown = new Set(open.map((candidate) => candidate.nodeId));
   const rolesOf = (candidate: Candidate) => attached.roles.get(candidate.revision) || [];
-  const visible = open.filter((candidate) => rolesOf(candidate).every((role) => shown.has(role.target)));
+  const visible = open.filter((candidate) =>
+    rolesOf(candidate).every((role) => shown.has(role.target)),
+  );
   const closed = new Set(
-    visible.flatMap((candidate) => (candidate.predicate === 'phase' && CLOSED_PHASES.includes(candidate.value || '') ? rolesOf(candidate).filter((role) => role.name === 'subject').map((role) => role.target) : [])),
+    visible.flatMap((candidate) =>
+      candidate.predicate === 'phase' && CLOSED_PHASES.includes(candidate.value || '')
+        ? rolesOf(candidate)
+            .filter((role) => role.name === 'subject')
+            .map((role) => role.target)
+        : [],
+    ),
   );
   const entries = visible
-    .filter((candidate) => candidate.kind !== 'knowledge' && candidate.predicate !== 'phase' && candidate.predicate !== 'identity' && !closed.has(candidate.nodeId))
+    .filter(
+      (candidate) =>
+        candidate.kind !== 'knowledge' &&
+        candidate.predicate !== 'phase' &&
+        candidate.predicate !== 'identity' &&
+        !closed.has(candidate.nodeId),
+    )
     .map((candidate): Entry => {
       const authored = candidate.origin === 'authored';
-      const entry: Entry = { revision: candidate.revision, nodeId: candidate.nodeId, kind: candidate.kind, title: candidate.title, body: candidate.body, source: authored ? candidate.source : LEARNED_SOURCE };
+      const entry: Entry = {
+        revision: candidate.revision,
+        nodeId: candidate.nodeId,
+        kind: candidate.kind,
+        title: candidate.title,
+        body: candidate.body,
+        source: authored ? candidate.source : LEARNED_SOURCE,
+      };
       const cues = attached.cues.get(candidate.revision);
       if (cues?.length) entry.cues = cues;
       if (candidate.collectionId) entry.collectionId = candidate.collectionId;
-      if (!authored && (candidate.kind === 'state' || candidate.kind === 'promise')) entry.mutable = true;
+      if (!authored && (candidate.kind === 'state' || candidate.kind === 'promise'))
+        entry.mutable = true;
       return entry;
     });
-  const known = visible.filter((candidate) => candidate.origin !== 'authored').map((candidate): Known => ({ ...candidate, roles: rolesOf(candidate) }));
+  const known = visible
+    .filter((candidate) => candidate.origin !== 'authored')
+    .map((candidate): Known => ({ ...candidate, roles: rolesOf(candidate) }));
   const byNode = new Map(entries.map((entry) => [entry.nodeId, entry]));
   const links = new Map<Entry, Set<Entry>>(entries.map((entry) => [entry, new Set()]));
   for (const entry of entries) {
     for (const role of attached.roles.get(entry.revision) || []) {
       const target = byNode.get(role.target);
-      if (!target || target === entry || (role.exactRev !== null && role.exactRev !== target.revision)) continue;
+      if (
+        !target ||
+        target === entry ||
+        (role.exactRev !== null && role.exactRev !== target.revision)
+      )
+        continue;
       links.get(entry)?.add(target);
       links.get(target)?.add(entry);
     }

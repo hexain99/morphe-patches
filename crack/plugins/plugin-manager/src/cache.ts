@@ -54,7 +54,11 @@ export function revalidationHeaders(url: string, cached: Cached): Record<string,
 }
 
 /** What to keep of the answer to a request for the manifest, a 200 or a 304, that was made with `cached`. */
-export function cachedAfter(url: string, response: Pick<Awaited<ReturnType<typeof fetch>>, 'status' | 'headers'>, cached: Cached): Cached {
+export function cachedAfter(
+  url: string,
+  response: Pick<Awaited<ReturnType<typeof fetch>>, 'status' | 'headers'>,
+  cached: Cached,
+): Cached {
   const answer: CachePolicy.Response = { status: response.status, headers: {} };
   response.headers.forEach((value, name) => {
     answer.headers[name.toLowerCase()] = value;

@@ -3,22 +3,71 @@ import type { Option } from '../../lib/kit.tsx';
 import { type Credential, credentialOf, type Provider } from './credentials.ts';
 
 /** The fields of a credential that a row edits. A sign-in's are set by signing in. */
-type FieldKey = Exclude<keyof Credential, 'id' | 'provider' | 'accessToken' | 'refreshToken' | 'expiresAt' | 'accountId' | 'email' | 'projectId' | 'models'>;
+type FieldKey = Exclude<
+  keyof Credential,
+  | 'id'
+  | 'provider'
+  | 'accessToken'
+  | 'refreshToken'
+  | 'expiresAt'
+  | 'accountId'
+  | 'email'
+  | 'projectId'
+  | 'models'
+>;
 
 export type CredentialField =
   | { kind: 'select'; key: FieldKey; label: string; desc?: string; options: Option[] }
-  | { kind: 'text'; key: FieldKey; label: string; desc?: string; placeholder?: string; secret?: boolean; multiline?: boolean };
+  | {
+      kind: 'text';
+      key: FieldKey;
+      label: string;
+      desc?: string;
+      placeholder?: string;
+      secret?: boolean;
+      multiline?: boolean;
+    };
 
-const NAME: CredentialField = { kind: 'text', key: 'name', label: '이름', desc: '이 연결을 고를 때 보이는 이름.' };
+const NAME: CredentialField = {
+  kind: 'text',
+  key: 'name',
+  label: '이름',
+  desc: '이 연결을 고를 때 보이는 이름.',
+};
 
 /** What each provider takes. */
 const PROVIDER_FIELDS: Record<Provider, CredentialField[]> = {
-  gemini: [{ kind: 'text', key: 'key', label: 'Gemini API 키', placeholder: 'AIza...', secret: true }],
-  deepseek: [{ kind: 'text', key: 'key', label: 'DeepSeek API 키', placeholder: 'sk-...', secret: true }],
-  anthropic: [{ kind: 'text', key: 'key', label: 'Anthropic API 키', placeholder: 'sk-ant-...', secret: true }],
-  openrouter: [{ kind: 'text', key: 'key', label: 'OpenRouter API 키', placeholder: 'sk-or-v1-...', secret: true }],
+  gemini: [
+    { kind: 'text', key: 'key', label: 'Gemini API 키', placeholder: 'AIza...', secret: true },
+  ],
+  deepseek: [
+    { kind: 'text', key: 'key', label: 'DeepSeek API 키', placeholder: 'sk-...', secret: true },
+  ],
+  anthropic: [
+    {
+      kind: 'text',
+      key: 'key',
+      label: 'Anthropic API 키',
+      placeholder: 'sk-ant-...',
+      secret: true,
+    },
+  ],
+  openrouter: [
+    {
+      kind: 'text',
+      key: 'key',
+      label: 'OpenRouter API 키',
+      placeholder: 'sk-or-v1-...',
+      secret: true,
+    },
+  ],
   openai: [
-    { kind: 'text', key: 'baseUrl', label: 'OpenAI 호환 URL', placeholder: '커스텀: https://.../v1/chat/completions' },
+    {
+      kind: 'text',
+      key: 'baseUrl',
+      label: 'OpenAI 호환 URL',
+      placeholder: '커스텀: https://.../v1/chat/completions',
+    },
     { kind: 'text', key: 'key', label: 'OpenAI 호환 API 키', placeholder: 'sk-...', secret: true },
     {
       kind: 'select',
@@ -39,7 +88,8 @@ const PROVIDER_FIELDS: Record<Provider, CredentialField[]> = {
       key: 'firebaseConfig',
       label: 'Firebase CDN 설정 (firebaseConfig)',
       desc: 'Firebase 콘솔의 웹 앱 설정에 표시되는 firebaseConfig 객체를 그대로 붙여넣으세요.',
-      placeholder: 'const firebaseConfig = {\n  apiKey: "...",\n  authDomain: "...",\n  projectId: "...",\n  appId: "..."\n};',
+      placeholder:
+        'const firebaseConfig = {\n  apiKey: "...",\n  authDomain: "...",\n  projectId: "...",\n  appId: "..."\n};',
       multiline: true,
     },
     {
@@ -51,7 +101,13 @@ const PROVIDER_FIELDS: Record<Provider, CredentialField[]> = {
         ['Vertex AI Gemini API', 'vertexAI'],
       ],
     },
-    { kind: 'text', key: 'firebaseLocation', label: 'Vertex AI 위치', desc: 'Gemini 3.x 또는 Preview 모델을 Vertex AI로 사용할 때는 global이 필요합니다.', placeholder: 'global' },
+    {
+      kind: 'text',
+      key: 'firebaseLocation',
+      label: 'Vertex AI 위치',
+      desc: 'Gemini 3.x 또는 Preview 모델을 Vertex AI로 사용할 때는 global이 필요합니다.',
+      placeholder: 'global',
+    },
   ],
   // Signing in fills these in (ui.tsx).
   codex: [],

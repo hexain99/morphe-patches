@@ -8,19 +8,40 @@ import type { Preview } from './compose/preview.ts';
 import { createDelivery, type Delivery } from './deliver/delivery.ts';
 import type { CloudEncoder } from './embed/cloud.ts';
 import { createSemantic, type EncoderHost, type Semantic } from './embed/semantic.ts';
-import { createLearner, type Learner } from './learn/learner.ts';
+import { createLearner, type Learner, type LearnNotice } from './learn/learner.ts';
 import type { HistoryReader } from './platform/history.ts';
 import { createRoomChoices, everyRoomChoices, type RoomChoices } from './room/choice.ts';
 import { type Consents, createConsents } from './room/consent.ts';
 import { createDecider, type Decider } from './room/decider.ts';
-import { type Chosen, decidable, type Destinations, destinationsOf, featureRef, featuresOf, type FeatureWords } from './room/destinations.ts';
+import {
+  type Chosen,
+  decidable,
+  type Destinations,
+  destinationsOf,
+  featureRef,
+  featuresOf,
+  type FeatureWords,
+} from './room/destinations.ts';
 import { createLearning, type Learning } from './room/learning.ts';
 import { type ChatReader, createSessions, type Sessions } from './room/session.ts';
 import { createDeliveryLog, type DeliveryLog } from './store/delivery.ts';
-import { exportMemories, type FileBinary, importMemories, type MemoryFile, readMemoryFile, writeMemoryFile } from './store/backup.ts';
+import {
+  exportMemories,
+  type FileBinary,
+  importMemories,
+  type MemoryFile,
+  readMemoryFile,
+  writeMemoryFile,
+} from './store/backup.ts';
 import { type Changelog, readChangelog } from './store/changelog.ts';
 import { type Amendment, type Cited, createFacts, type PlayerCause } from './store/facts.ts';
-import { type Collection, createGraph, type Graph, isStaleHead, type RuleDraft } from './store/graph.ts';
+import {
+  type Collection,
+  createGraph,
+  type Graph,
+  isStaleHead,
+  type RuleDraft,
+} from './store/graph.ts';
 import { openStore } from './store/open.ts';
 import { sweep } from './store/sweep.ts';
 import { recallCheck, replyCheck, replyRecall, rerollOptOut } from './schema.ts';
@@ -76,7 +97,7 @@ export interface App {
   features(words: FeatureWords, settings: AiFeature['settings']): AiFeature[];
   /** Learns from the completed turns of those rooms, in the background. */
   learner: Learner;
-  /** Search by meaning with an encoder on the device, or undefined in an app without the runtime's bridge. */
+  /** Semantic search with an encoder on the device, or undefined in an app without the runtime's bridge. */
   semantic?: Semantic;
   /** The AI connections to choose from, or undefined in an app without the ai plugin. */
   ai?: Pick<Ai, 'ready' | 'connections' | 'generate' | 'decide'>;
@@ -114,7 +135,12 @@ export interface App {
    * room the player edits from, or null outside a room: when it uses the release edited, it moves
    * to the new one. Every other room stays on the release it pinned.
    */
-  edit(chatId: string | null, from: Collection, nodeId: string | undefined, rule: Omit<RuleDraft, 'nodeId'> | null): Promise<Collection>;
+  edit(
+    chatId: string | null,
+    from: Collection,
+    nodeId: string | undefined,
+    rule: Omit<RuleDraft, 'nodeId'> | null,
+  ): Promise<Collection>;
   /** Every room's memory as a file's text, encrypted to the password unless it is '', with the file it holds. */
   exportMemories(password?: string): Promise<{ text: string; file: MemoryFile }>;
   /** The memory file in a file's text, with the password it was encrypted to. Rejects, with why for the player, for anything else. */
@@ -140,7 +166,11 @@ export interface Platform {
   /** Runs `run` after `ms`. Returns the undo. */
   later?: (run: () => void, ms: number) => () => void;
   /** Edits a stored message of Crack's. Without it no message is sent with reminders. */
-  edit?: (chatId: string, messageId: string, text: string) => Promise<{ ok: boolean; status: number; error?: string }>;
+  edit?: (
+    chatId: string,
+    messageId: string,
+    text: string,
+  ) => Promise<{ ok: boolean; status: number; error?: string }>;
   /** Shows a message's new text in the chat on screen. */
   show?: (messageId: string, content: string) => void;
   /** Tells the player something went wrong. */
@@ -149,6 +179,8 @@ export interface Platform {
   ai?: Pick<Ai, 'ready' | 'connections' | 'generate' | 'decide'>;
   /** Crack's stored history of a chat. Without it nothing is learned from a chat. */
   history?: HistoryReader;
+  /** Android's notification of the chats learning, which keeps the app running while they do. Without it none shows. */
+  notice?: LearnNotice;
   /** The device's encoder runtime. Without it memories are found by their words only. */
   encoder?: EncoderHost;
   /** Where encoder packs are downloaded from. */
@@ -166,14 +198,21 @@ function timer(run: () => void, ms: number): () => void {
   return () => clearTimeout(id);
 }
 
-export function createApp(db: PalaceDatabase, warn: (message: string) => void, platform: Platform = {}): App {
+export function createApp(
+  db: PalaceDatabase,
+  warn: (message: string) => void,
+  platform: Platform = {},
+): App {
   const { orm, ready } = openStore(db);
   const log = platform.log || (() => {});
   ready
     .then(() => sweep(db))
     .then(
       (swept) => {
-        if (swept.checkpoints || swept.vectors) log(`Deleted ${swept.checkpoints} checkpoints no chat reaches, with ${swept.revisions} revisions, and ${swept.vectors} vectors no chat compares`);
+        if (swept.checkpoints || swept.vectors)
+          log(
+            `Deleted ${swept.checkpoints} checkpoints no chat reaches, with ${swept.revisions} revisions, and ${swept.vectors} vectors no chat compares`,
+          );
       },
       (error: unknown) => warn(`Cannot delete what no chat reaches: ${errorMessage(error)}`),
     );
@@ -184,7 +223,11 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
   async function view(chatId: string): Promise<RoomView> {
     await ready;
     const candidates = await graph.candidates(chatId);
-    return prepareView(chatId, candidates, await facts.attached(candidates.map((candidate) => candidate.revision)));
+    return prepareView(
+      chatId,
+      candidates,
+      await facts.attached(candidates.map((candidate) => candidate.revision)),
+    );
   }
 
   const sessions = createSessions({ choices, prepare: view, reader: platform.reader, warn });
@@ -200,13 +243,15 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
     history: platform.history,
     facts,
     graph,
-    additions: async (chatId) => new Map((await deliveries.of(chatId)).map((record) => [record.messageId, record.addition])),
+    additions: async (chatId) =>
+      new Map((await deliveries.of(chatId)).map((record) => [record.messageId, record.addition])),
     typed: (messageId, content) => delivery.shown(messageId, content),
     known: async (chatId) => (await view(chatId)).known,
     committed: () => sessions.changed(),
     warn,
     log,
     later: platform.later || timer,
+    notice: platform.notice,
   });
   const recallChecks = createConsents(orm, ready, warn, recallCheck);
   const replyRecalls = createConsents(orm, ready, warn, replyRecall);
@@ -215,33 +260,78 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
     const credentials = platform.ai?.connections() || [];
     return decidable(credentials, decider.credential() || learning.of(chatId)?.credential)?.id;
   }
-  const checksWith = (chatId: string) => (recallChecks.given(chatId) ? decidesWith(chatId) : undefined);
+  const checksWith = (chatId: string) =>
+    recallChecks.given(chatId) ? decidesWith(chatId) : undefined;
   const { ai } = platform;
   const decisionModel = (credential: string) => {
     const model = decider.model();
     const found = ai?.connections().find((each) => each.id === credential);
     const provider = found && aiHelpers().decisionProviderOf(found.provider);
-    return provider && aiHelpers().decisionModels(provider).some(([, options]) => options.some(([, id]) => id === model)) ? model : undefined;
+    return provider &&
+      aiHelpers()
+        .decisionModels(provider)
+        .some(([, options]) => options.some(([, id]) => id === model))
+      ? model
+      : undefined;
   };
-  const deciding: Pick<Ai, 'decide'> | undefined = ai && { decide: (state, questions, options) => ai.decide(state, questions, { ...options, model: decisionModel(options.credential) }) };
-  const semantic = platform.encoder ? createSemantic({ orm, ready, host: platform.encoder, packsUrl: (platform.packsUrl || '').replace(/\/+$/, ''), cloud: platform.cloud && { encoder: platform.cloud, ready: platform.ai?.ready || Promise.resolve() }, warn, alert: platform.alert || warn }) : undefined;
+  const deciding: Pick<Ai, 'decide'> | undefined = ai && {
+    decide: (state, questions, options) =>
+      ai.decide(state, questions, { ...options, model: decisionModel(options.credential) }),
+  };
+  const semantic = platform.encoder
+    ? createSemantic({
+        orm,
+        ready,
+        host: platform.encoder,
+        packsUrl: (platform.packsUrl || '').replace(/\/+$/, ''),
+        cloud: platform.cloud && {
+          encoder: platform.cloud,
+          ready: platform.ai?.ready || Promise.resolve(),
+        },
+        warn,
+        alert: platform.alert || warn,
+      })
+    : undefined;
   const composer = createComposer({
     view: sessions.view,
     context: (chatId) => ({ ...sessions.context(chatId), tail: learner.tail(chatId) }),
     later: platform.later || timer,
     checks: (chatId) => checksWith(chatId) !== undefined,
     replies: (chatId) => replyRecalls.given(chatId),
-    check: deciding && createCheckLinks({ ai: { decide: (state, questions, options) => deciding.decide(state, questions, { ...options, feature: featureRef('links') }) }, credential: checksWith, warn, log }),
+    check:
+      deciding &&
+      createCheckLinks({
+        ai: {
+          decide: (state, questions, options) =>
+            deciding.decide(state, questions, { ...options, feature: featureRef('links') }),
+        },
+        credential: checksWith,
+        warn,
+        log,
+      }),
     near: semantic && ((chatId, entries, text) => semantic.query(chatId, entries, text)),
     hurry: semantic && (() => semantic.hurry()),
+    semantic: semantic && ((chatId, entries) => semantic.ready(chatId, entries)),
+    passages:
+      semantic &&
+      ((chatId, entries, texts, cloud) => semantic.passages(chatId, entries, texts, cloud)),
   });
   const replyChecks = createConsents(orm, ready, warn, replyCheck);
-  const replyCheckLacks = (chatId: string) => (!ai ? 'ai' : decidesWith(chatId) === undefined ? 'decider' : null);
+  const replyCheckLacks = (chatId: string) =>
+    !ai ? 'ai' : decidesWith(chatId) === undefined ? 'decider' : null;
   const continuity =
     deciding &&
     createContinuity({
-      ai: { decide: (state, questions, options) => deciding.decide(state, questions, { ...options, feature: featureRef('replies') }) },
-      credential: (chatId) => (choices.owner(chatId) === 'hyperthymesia' && replyChecks.given(chatId) && !replyCheckLacks(chatId) ? decidesWith(chatId) : undefined),
+      ai: {
+        decide: (state, questions, options) =>
+          deciding.decide(state, questions, { ...options, feature: featureRef('replies') }),
+      },
+      credential: (chatId) =>
+        choices.owner(chatId) === 'hyperthymesia' &&
+        replyChecks.given(chatId) &&
+        !replyCheckLacks(chatId)
+          ? decidesWith(chatId)
+          : undefined,
       near: semantic && ((chatId, entries, texts) => semantic.passages(chatId, entries, texts)),
       view: sessions.view,
       tail: (chatId) => learner.tail(chatId),
@@ -249,15 +339,18 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
       log: platform.log || (() => {}),
     });
   const { edit, reader } = platform;
-  const reminds = (chatId: string) => choices.owner(chatId) === 'hyperthymesia' && edit !== undefined && consents.given(chatId);
+  const reminds = (chatId: string) =>
+    choices.owner(chatId) === 'hyperthymesia' && edit !== undefined && consents.given(chatId);
   const delivery = createDelivery({
     ours: (chatId) => choices.owner(chatId) === 'hyperthymesia',
+    claim: (chatId) => choices.claim(chatId, 'hyperthymesia'),
     consented: (chatId) => edit !== undefined && consents.given(chatId),
     rerolls: (chatId) => !rerollsOff.given(chatId),
     composer,
     log: deliveries,
     recent: (chatId) => (reader ? reader.recent(chatId, REROLL_READ) : Promise.resolve([])),
-    edit: (chatId, messageId, text) => (edit ? edit(chatId, messageId, text) : Promise.resolve({ ok: false, status: 0 })),
+    edit: (chatId, messageId, text) =>
+      edit ? edit(chatId, messageId, text) : Promise.resolve({ ok: false, status: 0 }),
     show: platform.show || (() => {}),
     alert: platform.alert || warn,
     warn,
@@ -292,7 +385,13 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
     continuity?.close(chatId);
   });
 
-  const chosen = (): Chosen => ({ credentials: platform.ai?.connections() || [], learn: learning.model(), decider: decider.credential(), decisionModel: decider.model(), semantic: semantic?.state() });
+  const chosen = (): Chosen => ({
+    credentials: platform.ai?.connections() || [],
+    learn: learning.model(),
+    decider: decider.credential(),
+    decisionModel: decider.model(),
+    semantic: semantic?.state(),
+  });
 
   async function pin(chatId: string, collectionId: string, release: number | null): Promise<void> {
     await ready;
@@ -309,7 +408,11 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
     }
   }
 
-  async function amend(chatId: string, changes: readonly Amendment[], cause: PlayerCause): Promise<void> {
+  async function amend(
+    chatId: string,
+    changes: readonly Amendment[],
+    cause: PlayerCause,
+  ): Promise<void> {
     await ready;
     for (let attempt = 1; ; attempt++) {
       const head = await graph.room(chatId);
@@ -347,7 +450,12 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
   return {
     ready,
     choices,
-    shared: { loaded: choices.loaded, owner: choices.owner, claim: choices.claim, onChange: choices.onChange },
+    shared: {
+      loaded: choices.loaded,
+      owner: choices.owner,
+      claim: choices.claim,
+      onChange: choices.onChange,
+    },
     consents,
     rerollsOff,
     recallChecks,
@@ -374,15 +482,24 @@ export function createApp(db: PalaceDatabase, warn: (message: string) => void, p
     reset,
     async changelog(chatId, limit) {
       await ready;
-      return readChangelog({ graph, attached: (revisions) => facts.attached(revisions) }, chatId, limit);
+      return readChangelog(
+        { graph, attached: (revisions) => facts.attached(revisions) },
+        chatId,
+        limit,
+      );
     },
     held: (chatId) => (reminds(chatId) ? (composer.state(chatId).preview?.problem ?? null) : null),
     recalling: (chatId) => (reminds(chatId) ? composer.recalled(chatId) : null),
     pin,
     async edit(chatId, from, nodeId, rule) {
       await ready;
-      const next = rule ? await graph.putRule(from, { ...rule, nodeId }) : nodeId ? await graph.removeRule(from, nodeId) : from;
-      if (chatId !== null && (await graph.pins(chatId)).get(from.id) === from.head) await pin(chatId, from.id, next.head);
+      const next = rule
+        ? await graph.putRule(from, { ...rule, nodeId })
+        : nodeId
+          ? await graph.removeRule(from, nodeId)
+          : from;
+      if (chatId !== null && (await graph.pins(chatId)).get(from.id) === from.head)
+        await pin(chatId, from.id, next.head);
       return next;
     },
     async exportMemories(password) {

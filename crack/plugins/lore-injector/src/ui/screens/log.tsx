@@ -13,9 +13,13 @@ export function injectionLines(item: InjLogItem): string[] {
   const lines = [`${item.turn}턴 (${item.time})`];
   if (item.totalChars && item.maxChars) {
     const percent = Math.round((item.totalChars / item.maxChars) * 100);
-    lines.push(`총 ${item.totalChars}/${item.maxChars}자 (${percent}%) · 유저 ${item.userInputChars || 0} + 주입 ${item.injectedChars || 0}`);
+    lines.push(
+      `총 ${item.totalChars}/${item.maxChars}자 (${percent}%) · 유저 ${item.userInputChars || 0} + 주입 ${item.injectedChars || 0}`,
+    );
   }
-  lines.push(item.count > 0 ? `${item.count}개: ${item.matched.join(', ')}` : item.note || '매치없음');
+  lines.push(
+    item.count > 0 ? `${item.count}개: ${item.matched.join(', ')}` : item.note || '매치없음',
+  );
   const timing = timingLine(item.timings);
   if (timing) lines.push(timing);
   return lines;
@@ -51,13 +55,28 @@ export function refinementLines(item: RefLogItem): string[] {
   const lines = [`[${item.time}] ${item.isPass ? '통과' : item.isError ? '에러' : '교정됨'}`];
   if (item.isError && item.result) lines.push(item.result);
   if (item.reason) lines.push(item.reason);
-  if (item.refined) lines.push(item.refined.length > MAX_SHOWN_CORRECTION ? `${item.refined.slice(0, MAX_SHOWN_CORRECTION)}…` : item.refined);
-  const call = [item.model, item.elapsedMs ? `${(item.elapsedMs / 1000).toFixed(2)}s` : ''].filter(Boolean).join(' · ');
+  if (item.refined)
+    lines.push(
+      item.refined.length > MAX_SHOWN_CORRECTION
+        ? `${item.refined.slice(0, MAX_SHOWN_CORRECTION)}…`
+        : item.refined,
+    );
+  const call = [item.model, item.elapsedMs ? `${(item.elapsedMs / 1000).toFixed(2)}s` : '']
+    .filter(Boolean)
+    .join(' · ');
   if (call) lines.push(call);
   return lines;
 }
 
-function LogSection<Item>(props: { ui: Ui; title: string; items: Item[]; lines(item: Item): string[]; failed?(item: Item): boolean; clearQuestion?: string; onClear(): void }) {
+function LogSection<Item>(props: {
+  ui: Ui;
+  title: string;
+  items: Item[];
+  lines(item: Item): string[];
+  failed?(item: Item): boolean;
+  clearQuestion?: string;
+  onClear(): void;
+}) {
   const { ui, items } = props;
   const { Button, Divider, Typo, View } = crack();
   return (
@@ -68,7 +87,13 @@ function LogSection<Item>(props: { ui: Ui; title: string; items: Item[]; lines(i
           {index ? <Divider /> : null}
           <View gap={2}>
             {props.lines(item).map((line, lineIndex) => (
-              <Typo key={lineIndex} size={lineIndex ? 'xs' : 'sm'} fontColor={props.failed?.(item) ? 'destructive' : lineIndex ? 'mutedForeground' : 'primary'}>
+              <Typo
+                key={lineIndex}
+                size={lineIndex ? 'xs' : 'sm'}
+                fontColor={
+                  props.failed?.(item) ? 'destructive' : lineIndex ? 'mutedForeground' : 'primary'
+                }
+              >
                 {line}
               </Typo>
             ))}
@@ -82,7 +107,8 @@ function LogSection<Item>(props: { ui: Ui; title: string; items: Item[]; lines(i
             size="small"
             label="초기화"
             onPress={async () => {
-              if (!(await ui.confirm(props.clearQuestion || `${props.title} 로그 삭제?`, '삭제'))) return;
+              if (!(await ui.confirm(props.clearQuestion || `${props.title} 로그 삭제?`, '삭제')))
+                return;
               props.onClear();
               ui.refresh();
             }}
@@ -95,7 +121,11 @@ function LogSection<Item>(props: { ui: Ui; title: string; items: Item[]; lines(i
 
 /** One contradiction, as lines: the entry, how its status changed, and when. */
 export function contradictionLines(item: Contradiction): string[] {
-  return [item.name, `"${item.oldStatus}" → "${item.newStatus}"`, `${new Date(item.time).toLocaleString()} (~${item.turn}턴)`];
+  return [
+    item.name,
+    `"${item.oldStatus}" → "${item.newStatus}"`,
+    `${new Date(item.time).toLocaleString()} (~${item.turn}턴)`,
+  ];
 }
 
 const PERIODS: [label: string, ms: number | null][] = [
@@ -143,7 +173,12 @@ const COLUMNS: [label: string, cell: (row: CostRow) => string][] = [
  * A table of costs, laid out column by column inside a sideways scroll, so a long model name stays
  * on one line and every column stays as wide as its widest cell.
  */
-function CostTable(props: { title: string; keyLabel: string; rows: CostRow[]; label(key: string): string }) {
+function CostTable(props: {
+  title: string;
+  keyLabel: string;
+  rows: CostRow[];
+  label(key: string): string;
+}) {
   const { Typo, View } = crack();
   const { ScrollView } = native();
   const column = (header: string, cells: string[], right: boolean, index: number) => (
@@ -194,24 +229,38 @@ function Costs(props: { ui: Ui }) {
   const [open, setOpen] = useState(false);
   const events = app.costs.events();
   const now = Date.now();
-  const shown = breakdownCosts(period == null ? events : events.filter((event) => now - (event.ts || 0) <= period));
+  const shown = breakdownCosts(
+    period == null ? events : events.filter((event) => now - (event.ts || 0) <= period),
+  );
   const cumulative = app.costs.cumulative();
   // The whole period's total counts the calls the log no longer keeps.
   const total =
     period == null && cumulative.count > 0
-      ? { usd: cumulative.usd, calls: cumulative.count, unknown: cumulative.unknownCount, estimated: cumulative.estimatedCount }
+      ? {
+          usd: cumulative.usd,
+          calls: cumulative.count,
+          unknown: cumulative.unknownCount,
+          estimated: cumulative.estimatedCount,
+        }
       : { usd: shown.usd, calls: shown.calls, unknown: shown.unknown, estimated: shown.estimated };
   const parts = [`${total.calls}회`];
   if (total.unknown) parts.push(`비용 미상 ${total.unknown}회 제외`);
   if (total.estimated) parts.push(`추정 ${total.estimated}회`);
   const packs = app.store.settings.config.urlAutoExtPacks;
-  const chatLabel = (key: string) => (key === 'global' ? '공통' : packs[key]) || (key.startsWith('chat:') ? key.slice(5, 13) : key);
+  const chatLabel = (key: string) =>
+    (key === 'global' ? '공통' : packs[key]) || (key.startsWith('chat:') ? key.slice(5, 13) : key);
   return (
     <Section title="API 비용">
       <Note text={`${usd(total.usd)} (${parts.join(' · ')})`} />
       <ButtonRow>
         {PERIODS.map(([label, ms]) => (
-          <Button key={label} variant={period === ms ? 'primary' : 'outline'} size="small" label={label} onPress={() => setPeriod(ms)} />
+          <Button
+            key={label}
+            variant={period === ms ? 'primary' : 'outline'}
+            size="small"
+            label={label}
+            onPress={() => setPeriod(ms)}
+          />
         ))}
         {events.length || cumulative.count ? (
           <Button
@@ -219,7 +268,13 @@ function Costs(props: { ui: Ui }) {
             size="small"
             label="초기화"
             onPress={async () => {
-              if (!(await ui.confirm('전체 API 비용 기록(최근 호출 기록 + 전체 기간 누적)을 삭제할까요?', '삭제'))) return;
+              if (
+                !(await ui.confirm(
+                  '전체 API 비용 기록(최근 호출 기록 + 전체 기간 누적)을 삭제할까요?',
+                  '삭제',
+                ))
+              )
+                return;
               app.costs.clear();
               ui.refresh();
             }}
@@ -229,14 +284,25 @@ function Costs(props: { ui: Ui }) {
       <LinkRow label="모델·기능·로어팩별 비용" expanded={open} onPress={() => setOpen(!open)} />
       {!open ? null : shown.calls ? (
         <View gap={16}>
-          {total.calls > shown.calls ? <Note text={`아래 상세는 최근 호출 ${shown.calls}건 기준 (전체 ${total.calls}건, 오래된 호출은 합계에만 반영).`} /> : null}
+          {total.calls > shown.calls ? (
+            <Note
+              text={`아래 상세는 최근 호출 ${shown.calls}건 기준 (전체 ${total.calls}건, 오래된 호출은 합계에만 반영).`}
+            />
+          ) : null}
           <CostTable title="모델별" keyLabel="모델" rows={shown.byModel} label={(key) => key} />
-          <CostTable title="기능별" keyLabel="기능" rows={shown.byFeature} label={(key) => FEATURE_LABELS[key] || key} />
+          <CostTable
+            title="기능별"
+            keyLabel="기능"
+            rows={shown.byFeature}
+            label={(key) => FEATURE_LABELS[key] || key}
+          />
           <CostTable title="로어팩별" keyLabel="로어팩" rows={shown.byChat} label={chatLabel} />
           <Note text="~ 사용량 정보가 없어 글자 수/4로 추정. — 가격 미등록 모델(직접입력 등)은 호출 수만 표기, USD 합산 제외." />
         </View>
       ) : (
-        <Note text={total.calls ? '최근 호출 기록 없음. 합계는 전체 기간 누적치(보존).' : '기록 없음.'} />
+        <Note
+          text={total.calls ? '최근 호출 기록 없음. 합계는 전체 기간 누적치(보존).' : '기록 없음.'}
+        />
       )}
     </Section>
   );
@@ -248,7 +314,13 @@ function Log(props: { ui: Ui }) {
   const chatKey = chatKeyOf(ui.chat.chatId);
   return (
     <Fragment>
-      <LogSection ui={ui} title="주입 기록" items={app.state.injLog(chatKey)} lines={injectionLines} onClear={() => app.state.clearInjLog(chatKey)} />
+      <LogSection
+        ui={ui}
+        title="주입 기록"
+        items={app.state.injLog(chatKey)}
+        lines={injectionLines}
+        onClear={() => app.state.clearInjLog(chatKey)}
+      />
       <LogSection
         ui={ui}
         title="추출 기록"
@@ -257,8 +329,22 @@ function Log(props: { ui: Ui }) {
         failed={(item) => item.status === '실패'}
         onClear={() => app.state.clearExtLog(chatKey)}
       />
-      <LogSection ui={ui} title="교정 기록" items={app.state.refLog(chatKey)} lines={refinementLines} failed={(item) => !!item.isError} onClear={() => app.state.clearRefLog(chatKey)} />
-      <LogSection ui={ui} title="모순 기록 (모든 채팅)" clearQuestion="모든 채팅의 모순 기록을 삭제할까요?" items={contradictions(app.store)} lines={contradictionLines} onClear={() => clearContradictions(app.store)} />
+      <LogSection
+        ui={ui}
+        title="교정 기록"
+        items={app.state.refLog(chatKey)}
+        lines={refinementLines}
+        failed={(item) => !!item.isError}
+        onClear={() => app.state.clearRefLog(chatKey)}
+      />
+      <LogSection
+        ui={ui}
+        title="모순 기록 (모든 채팅)"
+        clearQuestion="모든 채팅의 모순 기록을 삭제할까요?"
+        items={contradictions(app.store)}
+        lines={contradictionLines}
+        onClear={() => clearContradictions(app.store)}
+      />
       <Costs ui={ui} />
     </Fragment>
   );

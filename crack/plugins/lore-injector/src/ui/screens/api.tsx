@@ -3,8 +3,26 @@
 // plugin's own settings screen.
 import { type Ai, SETTINGS_PLACE } from '../../../../ai/src/api.ts';
 import type { Config } from '../../defaults.ts';
-import { apiMissingReason, apiTypeOf, buildGenerationOpts, configuredModel, connectionChoice, CUSTOM_MODEL_SETTING, embeddingChoice, generationFallbackModel, type ModelSetting, providerOf } from '../../providers/generate.ts';
-import { apiTypeLabel, CUSTOM_MODEL, keepOfferedModels, normalizeApiModelDefaults, REASONING_FEATURES, reasoningChoice } from '../../providers/models.ts';
+import {
+  apiMissingReason,
+  apiTypeOf,
+  buildGenerationOpts,
+  configuredModel,
+  connectionChoice,
+  CUSTOM_MODEL_SETTING,
+  embeddingChoice,
+  generationFallbackModel,
+  type ModelSetting,
+  providerOf,
+} from '../../providers/generate.ts';
+import {
+  apiTypeLabel,
+  CUSTOM_MODEL,
+  keepOfferedModels,
+  normalizeApiModelDefaults,
+  REASONING_FEATURES,
+  reasoningChoice,
+} from '../../providers/models.ts';
 import { errorMessage } from '../../../../lib/util.ts';
 import { custom, type Field, type FieldSection, Fields, note, select, toggle } from '../fields.tsx';
 import { crack } from '../../../../lib/crack.ts';
@@ -50,7 +68,13 @@ function modelField(config: Config, label: string, modelKey: ModelSetting, main:
       label={label}
       defaultLabel={inherits ? '로어 추출/변환 모델과 같음' : undefined}
       typed={apiType !== 'deepseek'}
-      placeholder={!main ? '비워두면 로어 추출/변환 모델 사용' : apiType === 'openai' ? 'openrouter/model-name 또는 로컬 모델명' : undefined}
+      placeholder={
+        !main
+          ? '비워두면 로어 추출/변환 모델 사용'
+          : apiType === 'openai'
+            ? 'openrouter/model-name 또는 로컬 모델명'
+            : undefined
+      }
       onChange={(model, listed) =>
         ui.change((target) => {
           if (listed) target[modelKey] = model;
@@ -68,7 +92,13 @@ function reasoningFields(config: Config): Field[] {
   const fields: Field[] = [];
   REASONING_FEATURES.forEach(([label, feature]) => {
     const choice = reasoningChoice(config, feature);
-    fields.push({ kind: 'select', label, options: choice.options, get: (target) => reasoningChoice(target, feature).value, set: (target, value) => choice.set(target, value) });
+    fields.push({
+      kind: 'select',
+      label,
+      options: choice.options,
+      get: (target) => reasoningChoice(target, feature).value,
+      set: (target, value) => choice.set(target, value),
+    });
     if (choice.budget) {
       const budgetKey = `${feature}Budget` as const;
       fields.push({
@@ -83,18 +113,30 @@ function reasoningFields(config: Config): Field[] {
   return fields;
 }
 
-export function apiSections(config: Config, ai: Pick<Ai, 'resolve' | 'models'>): { connection: FieldSection; rest: FieldSection[] } {
+export function apiSections(
+  config: Config,
+  ai: Pick<Ai, 'resolve' | 'models'>,
+): { connection: FieldSection; rest: FieldSection[] } {
   const apiType = config.autoExtApiType || 'key';
   const provider = providerOf(apiType);
   const openAI = apiType === 'openai';
   /** Codex and OpenRouter take a reasoning effort, Claude its effort, and Antigravity its thinking tier in the same setting. */
   const antigravity = apiType === 'antigravity';
-  const openAIReasoning = openAI || apiType === 'openrouter' || apiType === 'codex' || apiType === 'anthropic' || antigravity;
+  const openAIReasoning =
+    openAI ||
+    apiType === 'openrouter' ||
+    apiType === 'codex' ||
+    apiType === 'anthropic' ||
+    antigravity;
   const deepSeek = apiType === 'deepseek';
   /** The connection the calls go to, filled in or not. None when the stored choice was removed or is another provider's. */
-  const chosen = provider && ai.resolve('generate', connectionChoice(provider, config.autoExtCredential)).connection;
+  const chosen =
+    provider &&
+    ai.resolve('generate', connectionChoice(provider, config.autoExtCredential)).connection;
   const fields: Field[] = [
-    note(`현재 방식: ${apiTypeLabel(apiType)} · 추출, 장면 판단, 후보 재정렬, 응답 교정 호출이 이 API를 사용함. API 키 등 연결 정보는 ${SETTINGS_PLACE}에서 등록함.`),
+    note(
+      `현재 방식: ${apiTypeLabel(apiType)} · 추출, 장면 판단, 후보 재정렬, 응답 교정 호출이 이 API를 사용함. API 키 등 연결 정보는 ${SETTINGS_PLACE}에서 등록함.`,
+    ),
   ];
   // A restored backup's Vertex mode has no connection to show: the row then waits for a choice.
   if (!provider) fields.push(note(`사용할 연결: ${apiMissingReason(config, ai.resolve)}`));
@@ -104,7 +146,9 @@ export function apiSections(config: Config, ai: Pick<Ai, 'resolve' | 'models'>):
     custom('connection', (ui) => (
       <ui.app.ai.AiConnectionRow
         operation="generate"
-        choice={provider ? connectionChoice(provider, config.autoExtCredential) : { kind: 'unselected' }}
+        choice={
+          provider ? connectionChoice(provider, config.autoExtCredential) : { kind: 'unselected' }
+        }
         label="사용할 연결"
         onChange={(_choice, credential) => {
           if (!credential) return;
@@ -124,7 +168,11 @@ export function apiSections(config: Config, ai: Pick<Ai, 'resolve' | 'models'>):
   );
   if (deepSeek) {
     fields.push(
-      toggle('DeepSeek 추론 사용', '끄면 빠르고 저렴하게 호출함. 켜면 V4 추론 모드 사용함.', 'autoExtDeepSeekThinking'),
+      toggle(
+        'DeepSeek 추론 사용',
+        '끄면 빠르고 저렴하게 호출함. 켜면 V4 추론 모드 사용함.',
+        'autoExtDeepSeekThinking',
+      ),
       select('DeepSeek 추론 강도', 'autoExtDeepSeekReasoning', 'high', [
         ['High', 'high'],
         ['Max', 'max'],
@@ -138,7 +186,13 @@ export function apiSections(config: Config, ai: Pick<Ai, 'resolve' | 'models'>):
       {
         title: '모델 선택',
         fields: [
-          note(openAI && !ai.models('generate', chosen ? { connection: chosen.id } : { provider: 'openai' }).length ? 'OpenAI 호환은 기능별 모델명을 직접 입력함. 같은 API 키로 OpenRouter, Ollama 등 여러 모델을 나눠 쓸 수 있음.' : 'API를 쓰는 기능별 모델을 여기서 한 번에 관리합니다.'),
+          note(
+            openAI &&
+              !ai.models('generate', chosen ? { connection: chosen.id } : { provider: 'openai' })
+                .length
+              ? 'OpenAI 호환은 기능별 모델명을 직접 입력함. 같은 API 키로 OpenRouter, Ollama 등 여러 모델을 나눠 쓸 수 있음.'
+              : 'API를 쓰는 기능별 모델을 여기서 한 번에 관리합니다.',
+          ),
           modelField(config, '로어 추출/변환 모델', 'autoExtModel', true),
           modelField(config, '후보 재정렬 모델', 'rerankModel', false),
           modelField(config, '과거 장면 판단 모델', 'temporalRecallJudgeModel', false),
@@ -146,20 +200,24 @@ export function apiSections(config: Config, ai: Pick<Ai, 'resolve' | 'models'>):
         ],
       },
       {
-        title: openAIReasoning ? '기능별 추론 강도' : deepSeek ? '기능별 DeepSeek 추론 설정' : '기능별 Gemini 생각 설정',
+        title: openAIReasoning
+          ? '기능별 추론 강도'
+          : deepSeek
+            ? '기능별 DeepSeek 추론 설정'
+            : '기능별 Gemini 생각 설정',
         fields: [
           note(
             antigravity
               ? 'Antigravity 모델의 생각 단계. 기본값은 모델마다 다름 (Neon·Hydrogen High, Carbon Medium, Claude Low). XHigh는 Gemini 4 Neon과 Hydrogen만 지원하고, 다른 모델은 High로 호출함.'
               : apiType === 'anthropic'
-              ? 'Claude의 effort. 생각과 응답에 쓰는 토큰 양을 정함. 기본값은 모델마다 다름 (Opus 5.5·Haiku 5.5 Medium, 나머지 High).'
-              : apiType === 'openrouter'
-              ? 'OpenRouter의 reasoning.effort 설정. 기본값은 추론 파라미터를 보내지 않음. 선택한 모델이 지원하지 않아 거부하면 자동으로 빼고 재시도함.'
-              : openAIReasoning
-              ? '기본값은 추론 파라미터를 보내지 않음. 설정을 켠 경우 호환 서버가 거부하면 자동으로 빼고 재시도함.'
-              : deepSeek
-                ? '기본값은 위 DeepSeek 추론 설정을 따름. 기능별로 끄거나 High/Max를 따로 지정할 수 있음.'
-                : 'Gemini 모델별 지원값에 맞춰 적용함. 맞지 않는 모델에는 생각 설정을 보내지 않음.',
+                ? 'Claude의 effort. 생각과 응답에 쓰는 토큰 양을 정함. 기본값은 모델마다 다름 (Opus 5.5·Haiku 5.5 Medium, 나머지 High).'
+                : apiType === 'openrouter'
+                  ? 'OpenRouter의 reasoning.effort 설정. 기본값은 추론 파라미터를 보내지 않음. 선택한 모델이 지원하지 않아 거부하면 자동으로 빼고 재시도함.'
+                  : openAIReasoning
+                    ? '기본값은 추론 파라미터를 보내지 않음. 설정을 켠 경우 호환 서버가 거부하면 자동으로 빼고 재시도함.'
+                    : deepSeek
+                      ? '기본값은 위 DeepSeek 추론 설정을 따름. 기능별로 끄거나 High/Max를 따로 지정할 수 있음.'
+                      : 'Gemini 모델별 지원값에 맞춰 적용함. 맞지 않는 모델에는 생각 설정을 보내지 않음.',
           ),
           ...reasoningFields(config),
         ],
@@ -186,9 +244,17 @@ function ApiTest(props: { ui: Ui }) {
     setBusy(true);
     setResult({ text: '테스트 중...', ok: true });
     try {
-      const opts = buildGenerationOpts(config, { maxRetries: 0, responseMimeType: 'application/json' }, { feature: 'autoExtract', chatKey: 'global' });
+      const opts = buildGenerationOpts(
+        config,
+        { maxRetries: 0, responseMimeType: 'application/json' },
+        { feature: 'autoExtract', chatKey: 'global' },
+      );
       const answer = await app.generate('Return exactly one JSON object: {"ok":true}', opts);
-      setResult(answer.text ? { text: `성공: ${answer.text.trim().slice(0, 50)}`, ok: true } : { text: `실패: ${answer.error}`, ok: false });
+      setResult(
+        answer.text
+          ? { text: `성공: ${answer.text.trim().slice(0, 50)}`, ok: true }
+          : { text: `실패: ${answer.error}`, ok: false },
+      );
     } catch (error) {
       setResult({ text: `오류: ${errorMessage(error)}`, ok: false });
     }
@@ -197,7 +263,14 @@ function ApiTest(props: { ui: Ui }) {
 
   return (
     <Section>
-      <Button variant="primary" size="default" fullWidth label="생성 API 테스트" disabled={busy} onPress={() => void run()} />
+      <Button
+        variant="primary"
+        size="default"
+        fullWidth
+        label="생성 API 테스트"
+        disabled={busy}
+        onPress={() => void run()}
+      />
       {result ? <Note text={result.text} tone={result.ok ? 'ok' : 'error'} /> : null}
     </Section>
   );

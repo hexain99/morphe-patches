@@ -59,7 +59,10 @@ export function createChatHistory(chat: CrackChat, count: () => number): ChatHis
     return log && enough && !log.used ? log : null;
   }
 
-  async function read(chatId: string, lastId?: string): Promise<{ messages: RawChatMessage[]; cached: boolean }> {
+  async function read(
+    chatId: string,
+    lastId?: string,
+  ): Promise<{ messages: RawChatMessage[]; cached: boolean }> {
     const wanted = count();
     const log = await usable(chatId);
     // Without lastId, the log is trusted only as far as the last reply: it is read again after each.

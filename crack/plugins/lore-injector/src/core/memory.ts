@@ -4,7 +4,15 @@
 // Every function here is pure and gives the same result as the userscript's core-memory.js for
 // the same input, which test/parity.test.ts checks against upstream's own code.
 import { CORE_DEFAULTS, TIMELINE_EVENT_TYPE, TIMELINE_SCHEMA_VERSION } from '../defaults.ts';
-import type { CallChange, CallTerm, ChatMessage, EntryDraft, EventTime, LoreEntry, SummaryLevels } from '../types.ts';
+import type {
+  CallChange,
+  CallTerm,
+  ChatMessage,
+  EntryDraft,
+  EventTime,
+  LoreEntry,
+  SummaryLevels,
+} from '../types.ts';
 import { escapeRegExp, simpleHash } from '../util.ts';
 
 /** A lore entry, stored or not. */
@@ -42,11 +50,17 @@ export function getHalfLife(entryType: string, config?: DecayConfig): number {
  * How much an entry needs injecting again, 0 to 1: nothing while the model still remembers its
  * last mention, then rising, and falling again as the entry loses relevance. Anchors always need it.
  */
-export function calcReinjectionScore(turnsSinceLastMention: number, entryType: string, config?: DecayConfig, entry?: Entry): number {
+export function calcReinjectionScore(
+  turnsSinceLastMention: number,
+  entryType: string,
+  config?: DecayConfig,
+  entry?: Entry,
+): number {
   if (turnsSinceLastMention <= 0) return 0;
   if (entry?.anchor) return 1;
   const aiMemory = config?.aiMemoryTurns || 4;
-  const needsReinjection = turnsSinceLastMention <= aiMemory ? 0 : 1 - Math.exp(-(turnsSinceLastMention - aiMemory) * 0.5);
+  const needsReinjection =
+    turnsSinceLastMention <= aiMemory ? 0 : 1 - Math.exp(-(turnsSinceLastMention - aiMemory) * 0.5);
   const relevance = Math.exp((-turnsSinceLastMention * Math.LN2) / getHalfLife(entryType, config));
   return needsReinjection * relevance;
 }
@@ -85,8 +99,89 @@ const LOCATION_KO =
   /(?:에서|으로|에|장소[:\s]*|곳[:\s]*)([\uAC00-\uD7A3a-zA-Z]+(?:방|집|카페|학교|공원|거리|사무실|병원|숲|바다|호텔|교실|옥상|지하|성|궁전|마을|도시|광장|시장|골목|강|호수|산|절벽|동굴|탑|성벽|아파트|편의점))/gi;
 const LOCATION_EN =
   /\b(?:at|in|on|into|inside|toward|towards|near)\s+(?:the\s+|a\s+|an\s+)?([a-z][a-z\s'-]{1,30}?(?:room|house|home|cafe|school|park|street|office|hospital|forest|woods|sea|ocean|beach|hotel|classroom|rooftop|basement|castle|palace|village|town|city|plaza|market|alley|river|lake|mountain|cliff|cave|tower|wall|apartment|store|shop|bar|club|restaurant|library|garden|bridge|station|airport|harbor|temple|church|shrine))\b/gi;
-const ACTION_WORDS = ['키스', '포옹', '악수', '싸움', '도망', '울', '웃', '잡', '안', '밀', '때리', '달리', '숨', '기다', '잠', '먹', '마시', '요리', '노래', '춤', '싸우', '치료', 'kiss', 'hug', 'embrace', 'shake', 'fight', 'flee', 'cry', 'laugh', 'hold', 'push', 'hit', 'run', 'hide', 'wait', 'sleep', 'eat', 'drink', 'cook', 'sing', 'dance', 'heal'];
-const EMOTION_WORDS = ['기쁨', '슬픔', '분노', '공포', '놀람', '긴장', '행복', '불안', '절망', '설렘', '부끄', '당황', '차분', 'joy', 'sad', 'sadness', 'anger', 'angry', 'fear', 'scared', 'surprise', 'surprised', 'tension', 'tense', 'happy', 'happiness', 'anxiety', 'anxious', 'despair', 'excited', 'shy', 'embarrass', 'embarrassed', 'calm', 'relief', 'relieved'];
+const ACTION_WORDS = [
+  '키스',
+  '포옹',
+  '악수',
+  '싸움',
+  '도망',
+  '울',
+  '웃',
+  '잡',
+  '안',
+  '밀',
+  '때리',
+  '달리',
+  '숨',
+  '기다',
+  '잠',
+  '먹',
+  '마시',
+  '요리',
+  '노래',
+  '춤',
+  '싸우',
+  '치료',
+  'kiss',
+  'hug',
+  'embrace',
+  'shake',
+  'fight',
+  'flee',
+  'cry',
+  'laugh',
+  'hold',
+  'push',
+  'hit',
+  'run',
+  'hide',
+  'wait',
+  'sleep',
+  'eat',
+  'drink',
+  'cook',
+  'sing',
+  'dance',
+  'heal',
+];
+const EMOTION_WORDS = [
+  '기쁨',
+  '슬픔',
+  '분노',
+  '공포',
+  '놀람',
+  '긴장',
+  '행복',
+  '불안',
+  '절망',
+  '설렘',
+  '부끄',
+  '당황',
+  '차분',
+  'joy',
+  'sad',
+  'sadness',
+  'anger',
+  'angry',
+  'fear',
+  'scared',
+  'surprise',
+  'surprised',
+  'tension',
+  'tense',
+  'happy',
+  'happiness',
+  'anxiety',
+  'anxious',
+  'despair',
+  'excited',
+  'shy',
+  'embarrass',
+  'embarrassed',
+  'calm',
+  'relief',
+  'relieved',
+];
 
 export interface SceneKeywords {
   locations: string[];
@@ -105,12 +200,19 @@ export function extractSceneKeywords(recentMsgs: ChatMessage[]): SceneKeywords {
   for (const match of text.matchAll(LOCATION_KO)) locations.push(match[1]);
   for (const match of text.matchAll(LOCATION_EN)) locations.push(match[1].trim());
 
-  const occurs = (word: string) => (/[가-힣]/.test(word) ? text.includes(word) : hasAsciiWord(lower, word));
-  return { locations, actions: ACTION_WORDS.filter(occurs), emotions: EMOTION_WORDS.filter(occurs) };
+  const occurs = (word: string) =>
+    /[가-힣]/.test(word) ? text.includes(word) : hasAsciiWord(lower, word);
+  return {
+    locations,
+    actions: ACTION_WORDS.filter(occurs),
+    emotions: EMOTION_WORDS.filter(occurs),
+  };
 }
 
 export function formatSceneTag(keywords: SceneKeywords | null | undefined): string {
-  const location = keywords?.locations.length ? keywords.locations[keywords.locations.length - 1] : '';
+  const location = keywords?.locations.length
+    ? keywords.locations[keywords.locations.length - 1]
+    : '';
   return location ? `[현재 장면: 장소=${location}]` : '';
 }
 
@@ -128,12 +230,19 @@ export function levelsOf(summary: string | SummaryLevels | undefined): SummaryLe
 }
 
 /** A summary at one level, or the nearest level it has. */
-export function summaryAt(summary: string | SummaryLevels | undefined, level: keyof SummaryLevels): string {
-  if (typeof summary === 'object') return summary[level] || summary.full || summary.compact || summary.micro || '';
+export function summaryAt(
+  summary: string | SummaryLevels | undefined,
+  level: keyof SummaryLevels,
+): string {
+  if (typeof summary === 'object')
+    return summary[level] || summary.full || summary.compact || summary.micro || '';
   return summary || '';
 }
 
-function summaryLevels(summary: string | SummaryLevels | undefined, fallback: string): Required<SummaryLevels> {
+function summaryLevels(
+  summary: string | SummaryLevels | undefined,
+  fallback: string,
+): Required<SummaryLevels> {
   const levels = levelsOf(summary);
   const raw = typeof summary === 'string' ? summary : '';
   const full = clamp(levels.full || levels.compact || levels.micro || raw || fallback, 700);
@@ -175,9 +284,17 @@ export interface TurnContext {
 export function normalizeTimelineEvent<T extends Entry>(entry: T, ctx: TurnContext = {}): T {
   const e: T = { ...entry };
   const levels = levelsOf(e.summary);
-  const nowTurn = ctx.currentTurn || ctx.turn || e.when?.turnEnd || e.when?.turnStart || e.eventTurn || e.timeline?.eventTurn || 0;
+  const nowTurn =
+    ctx.currentTurn ||
+    ctx.turn ||
+    e.when?.turnEnd ||
+    e.when?.turnStart ||
+    e.eventTurn ||
+    e.timeline?.eventTurn ||
+    0;
   const title = e.title || e.name || levels.micro || levels.compact || 'Timeline event';
-  const turnStart = e.when?.turnStart || e.timeline?.turnStart || e.eventTurn || e.timeline?.eventTurn || nowTurn;
+  const turnStart =
+    e.when?.turnStart || e.timeline?.turnStart || e.eventTurn || e.timeline?.eventTurn || nowTurn;
   const when: EventTime = {
     ...e.when,
     turnStart,
@@ -189,8 +306,14 @@ export function normalizeTimelineEvent<T extends Entry>(entry: T, ctx: TurnConte
   };
   const participants = unique(e.participants || e.parties || e.entities);
   const location = e.location || e.place || e.timeline?.location || '';
-  const recallTriggers = unique(e.recallTriggers || e.triggers).slice(0, CORE_DEFAULTS.temporalEventMaxTriggers);
-  const linkedLore = unique(e.linkedLore || e.relatedLore).slice(0, CORE_DEFAULTS.temporalEventMaxLinkedLore);
+  const recallTriggers = unique(e.recallTriggers || e.triggers).slice(
+    0,
+    CORE_DEFAULTS.temporalEventMaxTriggers,
+  );
+  const linkedLore = unique(e.linkedLore || e.relatedLore).slice(
+    0,
+    CORE_DEFAULTS.temporalEventMaxLinkedLore,
+  );
 
   e.type = TIMELINE_EVENT_TYPE;
   e.timelineSchemaVersion = TIMELINE_SCHEMA_VERSION;
@@ -201,16 +324,28 @@ export function normalizeTimelineEvent<T extends Entry>(entry: T, ctx: TurnConte
   e.location = location;
   e.actions = unique(e.actions || e.action);
   e.emotions = e.emotions || {};
-  e.hooks = unique(e.hooks || e.openHooks || e.unresolvedHooks).slice(0, CORE_DEFAULTS.temporalEventMaxHooks);
+  e.hooks = unique(e.hooks || e.openHooks || e.unresolvedHooks).slice(
+    0,
+    CORE_DEFAULTS.temporalEventMaxHooks,
+  );
   e.recallTriggers = recallTriggers;
-  e.triggers = unique([...(e.triggers || []), ...recallTriggers]).slice(0, CORE_DEFAULTS.temporalEventMaxTriggers);
+  e.triggers = unique([...(e.triggers || []), ...recallTriggers]).slice(
+    0,
+    CORE_DEFAULTS.temporalEventMaxTriggers,
+  );
   e.linkedLore = linkedLore;
   e.summary = summaryLevels(e.summary, title);
   e.eventId = stableTimelineEventId(e);
   e.sceneId = e.sceneId || when.sceneId || e.timeline?.sceneId || '';
   e.arcId = e.arcId || when.arcId || e.timeline?.arcId || e.rootId || '';
   const eventTurn = when.turnEnd || turnStart || nowTurn;
-  e.timeline = { ...e.timeline, eventTurn, relativeOrder: when.relative, sceneLabel: e.sceneId || when.anchor, observedRecency: e.timeline?.observedRecency || 'old' };
+  e.timeline = {
+    ...e.timeline,
+    eventTurn,
+    relativeOrder: when.relative,
+    sceneLabel: e.sceneId || when.anchor,
+    observedRecency: e.timeline?.observedRecency || 'old',
+  };
   e.entities = unique([...(e.entities || []), ...participants, location, ...linkedLore]);
   e.subjects = unique(e.subjects || participants.slice(0, 1));
   e.objects = unique(e.objects || participants.slice(1));
@@ -232,7 +367,9 @@ const isPromise = (entry: Entry) => entry.type === 'promise' || entry.type === '
 export function inferEntryEntities(entry: Entry): string[] {
   const names: (string | undefined)[] = [
     ...(entry.entities || []),
-    ...(isTimelineEvent(entry) ? [...(entry.participants || []), ...(entry.linkedLore || []), entry.location] : []),
+    ...(isTimelineEvent(entry)
+      ? [...(entry.participants || []), ...(entry.linkedLore || []), entry.location]
+      : []),
     ...(entry.parties || []),
     ...(entry.detail?.parties || []),
     ...(entry.subjects || []),
@@ -258,7 +395,11 @@ export function normalizeTemporalGraph<T extends Entry>(entry: T, ctx: TurnConte
   entry.entities = inferEntryEntities(entry);
   entry.subjects = unique(entry.subjects || (isCharacter(entry) ? [entry.name] : []));
   entry.objects = unique(entry.objects || detail.objects);
-  entry.locations = unique(entry.locations || detail.locations || (entry.timeline?.location ? [entry.timeline.location] : []));
+  entry.locations = unique(
+    entry.locations ||
+      detail.locations ||
+      (entry.timeline?.location ? [entry.timeline.location] : []),
+  );
   entry.promises = unique(entry.promises || (isPromise(entry) ? [entry.name] : []));
   entry.relations = entry.relations || [];
   if (!entry.createdTurn) entry.createdTurn = entry.timeline?.eventTurn || nowTurn;
@@ -285,7 +426,9 @@ export function graphOverlapScore(entry: Entry, activeNames: string[]): number {
   if (!active.length) return 0;
   const entities = inferEntryEntities(entry).map((name) => name.toLowerCase());
   if (!entities.length) return 0;
-  const hits = active.filter((a) => entities.some((e) => e === a || e.includes(a) || a.includes(e))).length;
+  const hits = active.filter((a) =>
+    entities.some((e) => e === a || e.includes(a) || a.includes(e)),
+  ).length;
   return Math.min(1, hits / active.length);
 }
 
@@ -310,9 +453,18 @@ export function unresolvedPriorityScore(entry: Entry): number {
   return Math.min(1, score);
 }
 
-export function maintenanceRecallScore(entry: Entry, currentTurn: number, config?: DecayConfig): number {
+export function maintenanceRecallScore(
+  entry: Entry,
+  currentTurn: number,
+  config?: DecayConfig,
+): number {
   if (entry.lastMentionedTurn == null || !currentTurn) return 0;
-  return calcReinjectionScore(Math.max(0, currentTurn - entry.lastMentionedTurn), entry.type || '', config, entry);
+  return calcReinjectionScore(
+    Math.max(0, currentTurn - entry.lastMentionedTurn),
+    entry.type || '',
+    config,
+    entry,
+  );
 }
 
 export function temporalRecencyScore(entry: Entry, currentTurn: number): number {
@@ -350,7 +502,10 @@ function buildRelationDeltaHint(entry: Entry): string {
 }
 
 /** Lines on how each entry relates to the current turn, as many as fit in `budget` UTF-16 units. */
-export function formatTemporalHints(entries: Entry[], opts: { currentTurn?: number; budget?: number } = {}): string {
+export function formatTemporalHints(
+  entries: Entry[],
+  opts: { currentTurn?: number; budget?: number } = {},
+): string {
   const currentTurn = opts.currentTurn || 0;
   const budget = opts.budget || 120;
   const lines: string[] = [];
@@ -368,9 +523,31 @@ export function formatTemporalHints(entries: Entry[], opts: { currentTurn?: numb
 // Recalling timeline events
 
 const RECALL_CUES = [
-  '그때', '전에', '기억', '지난번', '처음', '이후', '그 후', '그날', '예전', '아까', '방금',
-  '지난', '앞서', '이전', '나중', '다시', '재회', '약속', 'remember', 'before', 'after',
-  'last time', 'first time', 'back then', 'previously',
+  '그때',
+  '전에',
+  '기억',
+  '지난번',
+  '처음',
+  '이후',
+  '그 후',
+  '그날',
+  '예전',
+  '아까',
+  '방금',
+  '지난',
+  '앞서',
+  '이전',
+  '나중',
+  '다시',
+  '재회',
+  '약속',
+  'remember',
+  'before',
+  'after',
+  'last time',
+  'first time',
+  'back then',
+  'previously',
 ];
 
 /** How strongly a text asks about the past, 0 to 1. */
@@ -412,12 +589,19 @@ function temporalFieldTerms(entry: Entry): string[] {
     entry.when?.inferredOrder,
     summary.micro,
     summary.compact,
-    ...Object.entries(entry.emotions || {}).flatMap(([name, values]) => [name, ...(Array.isArray(values) ? values : [])]),
+    ...Object.entries(entry.emotions || {}).flatMap(([name, values]) => [
+      name,
+      ...(Array.isArray(values) ? values : []),
+    ]),
   ]);
 }
 
 /** `poolTokens` are the pool's, which callers work out once for all entries. */
-function temporalTermOverlap(entry: Entry, pool: string, poolTokens: string[]): { score: number; matched: string[] } {
+function temporalTermOverlap(
+  entry: Entry,
+  pool: string,
+  poolTokens: string[],
+): { score: number; matched: string[] } {
   if (!pool) return { score: 0, matched: [] };
   const terms = temporalFieldTerms(entry);
   const matched: string[] = [];
@@ -436,20 +620,28 @@ function temporalTermOverlap(entry: Entry, pool: string, poolTokens: string[]): 
   }
   const direct = Math.min(1, matched.length * 0.18);
   const tokenHits = temporalTokenize(terms.join(' ')).filter(
-    (token) => poolTokens.includes(token) || poolTokens.some((p) => p.length >= 2 && (p.includes(token) || token.includes(p))),
+    (token) =>
+      poolTokens.includes(token) ||
+      poolTokens.some((p) => p.length >= 2 && (p.includes(token) || token.includes(p))),
   ).length;
   const fuzzy = Math.min(0.45, tokenHits * 0.06);
   return { score: Math.min(1, direct + fuzzy), matched: unique(matched).slice(0, 6) };
 }
 
 function temporalAnchorMatchScore(entry: Entry, pool: string): number {
-  const anchors = strings([entry.when?.anchor, entry.when?.inferredOrder, entry.relativeTimeHint, entry.timeline?.sceneLabel]);
+  const anchors = strings([
+    entry.when?.anchor,
+    entry.when?.inferredOrder,
+    entry.relativeTimeHint,
+    entry.timeline?.sceneLabel,
+  ]);
   if (!anchors.length || !pool) return 0;
   let score = 0;
   for (const anchor of anchors) {
     const lower = anchor.toLowerCase();
     if (lower.length >= 2 && pool.includes(lower)) score = Math.max(score, 0.7);
-    if (temporalTokenize(lower).some((token) => pool.includes(token))) score = Math.max(score, 0.35);
+    if (temporalTokenize(lower).some((token) => pool.includes(token)))
+      score = Math.max(score, 0.35);
   }
   return Math.min(1, score);
 }
@@ -458,7 +650,14 @@ export interface TemporalRecallCandidate {
   entry: LoreEntry;
   score: number;
   matchedTriggers: string[];
-  components: { cue: number; overlap: number; anchor: number; entity: number; recency: number; unresolved: number };
+  components: {
+    cue: number;
+    overlap: number;
+    anchor: number;
+    entity: number;
+    recency: number;
+    unresolved: number;
+  };
 }
 
 export interface TemporalRecall {
@@ -494,7 +693,13 @@ export function resolveTemporalRecall(
     const entity = graphOverlapScore(entry, activeNames);
     const recency = temporalRecencyScore(entry, currentTurn);
     const unresolved = unresolvedPriorityScore(entry);
-    let score = cue * 0.22 + overlap.score * 0.38 + anchor * 0.22 + entity * 0.1 + recency * 0.05 + unresolved * 0.08;
+    let score =
+      cue * 0.22 +
+      overlap.score * 0.38 +
+      anchor * 0.22 +
+      entity * 0.1 +
+      recency * 0.05 +
+      unresolved * 0.08;
     if (!cue && overlap.score < 0.22 && anchor < 0.35) score *= 0.35;
     if (score <= 0.08) continue;
     candidates.push({
@@ -549,7 +754,10 @@ function normalizeCallState(raw: string | CallTerm, fallbackTerm?: string): Call
 
 function isActiveCallPair(from: string, to: string, activeNames: string[]): boolean {
   if (activeNames.length === 0) return true;
-  return activeNames.some((n) => from.includes(n) || n.includes(from)) || activeNames.some((n) => to.includes(n) || n.includes(to));
+  return (
+    activeNames.some((n) => from.includes(n) || n.includes(from)) ||
+    activeNames.some((n) => to.includes(n) || n.includes(to))
+  );
 }
 
 /** Collects, from the relationship entries, what the active characters call each other. */
@@ -571,14 +779,21 @@ export function buildHonorificMatrix(entries: Entry[], activeNames: string[]): H
   for (const entry of entries) {
     if (!isRelationship(entry)) continue;
 
-    for (const [key, term] of Object.entries(entry.call || entry.detail?.nicknames || {})) set(key, term, term);
+    for (const [key, term] of Object.entries(entry.call || entry.detail?.nicknames || {}))
+      set(key, term, term);
     for (const [key, state] of Object.entries(entry.callState || entry.detail?.callState || {})) {
       set(key, state, typeof state === 'string' ? state : state.currentTerm || state.term);
     }
 
     const byKey = new Map<string, (CallChange & { term: string })[]>();
     for (const item of entry.callHistory || []) {
-      if (!item.from || !item.to || !item.term || !isActiveCallPair(item.from, item.to, activeNames)) continue;
+      if (
+        !item.from ||
+        !item.to ||
+        !item.term ||
+        !isActiveCallPair(item.from, item.to, activeNames)
+      )
+        continue;
       const key = `${item.from}→${item.to}`;
       byKey.set(key, [...(byKey.get(key) || []), { ...item, term: item.term }]);
     }
@@ -594,7 +809,19 @@ export function buildHonorificMatrix(entries: Entry[], activeNames: string[]): H
         ),
       );
       if (previousTerms.length) prevMap[key] = previousTerms[previousTerms.length - 1];
-      set(key, { currentTerm: last.term, previousTerms, tone: last.tone, scope: last.scope, lastChangedTurn: last.turn, confidence: last.confidence, reason: last.reason }, last.term);
+      set(
+        key,
+        {
+          currentTerm: last.term,
+          previousTerms,
+          tone: last.tone,
+          scope: last.scope,
+          lastChangedTurn: last.turn,
+          confidence: last.confidence,
+          reason: last.reason,
+        },
+        last.term,
+      );
     });
   }
   return { matrix, prevMap, states };
@@ -607,17 +834,25 @@ export function formatHonorificMatrix(result: HonorificMatrix, budget: number): 
   Object.entries(matrix).forEach(([from, targets]) => {
     Object.entries(targets).forEach(([to, honorific]) => {
       const key = `${from}→${to}`;
-      const state = states[key] || normalizeCallState({ currentTerm: honorific, previousTerms: prevMap[key] ? [prevMap[key]] : [] }, honorific);
+      const state =
+        states[key] ||
+        normalizeCallState(
+          { currentTerm: honorific, previousTerms: prevMap[key] ? [prevMap[key]] : [] },
+          honorific,
+        );
       const current = state.currentTerm || honorific;
       if (!current) return;
-      const previous = unique([...state.previousTerms, prevMap[key]]).filter((term) => term !== current);
+      const previous = unique([...state.previousTerms, prevMap[key]]).filter(
+        (term) => term !== current,
+      );
       let line = `${from}는 ${to}를 '${current}'라고 부름`;
       if (previous.length) line += ` (이전 호칭 ${previous[previous.length - 1]}은 참고만)`;
       lines.push(line);
     });
   });
   let out = lines.length ? `[호칭] ${lines.join('; ')}` : '';
-  if (out.length > budget) out = `${out.slice(0, Math.max(0, budget - 1)).replace(/[;,(][^;,(]*$/, '')}…`;
+  if (out.length > budget)
+    out = `${out.slice(0, Math.max(0, budget - 1)).replace(/[;,(][^;,(]*$/, '')}…`;
   return out;
 }
 
@@ -638,12 +873,21 @@ export interface AiMemoryConfig {
 }
 
 /** Estimates how many user turns fit in the chat model's context, from the size of recent messages. */
-export function deriveAiMemoryTurns(recentMsgs: ChatMessage[], config: AiMemoryConfig = {}): number {
+export function deriveAiMemoryTurns(
+  recentMsgs: ChatMessage[],
+  config: AiMemoryConfig = {},
+): number {
   const fallback = Math.max(1, config.aiMemoryTurns || CORE_DEFAULTS.aiMemoryTurns);
   if (config.adaptiveAiMemory === false || !recentMsgs.length) return fallback;
   const minTurns = Math.max(1, config.nativeContextMinTurns || CORE_DEFAULTS.nativeContextMinTurns);
-  const maxTurns = Math.max(minTurns, config.nativeContextMaxTurns || CORE_DEFAULTS.nativeContextMaxTurns);
-  const budget = Math.max(1000, config.nativeContextTokenBudget || CORE_DEFAULTS.nativeContextTokenBudget);
+  const maxTurns = Math.max(
+    minTurns,
+    config.nativeContextMaxTurns || CORE_DEFAULTS.nativeContextMaxTurns,
+  );
+  const budget = Math.max(
+    1000,
+    config.nativeContextTokenBudget || CORE_DEFAULTS.nativeContextTokenBudget,
+  );
   let used = 0;
   let userTurns = 0;
   let messagesSeen = 0;

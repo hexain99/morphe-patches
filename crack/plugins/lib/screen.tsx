@@ -10,7 +10,16 @@
 //     return <ScreenPage title="설정" navigation={navigation}>{...}</ScreenPage>;
 //   }
 import { crack, keyboardScreenLayout } from './crack.ts';
-import { type Component, h, native, type Node, type Ref, type ScrollViewHandle, useEffect, useState } from './react.ts';
+import {
+  type Component,
+  h,
+  native,
+  type Node,
+  type Ref,
+  type ScrollViewHandle,
+  useEffect,
+  useState,
+} from './react.ts';
 
 /** React Navigation's navigation object, as far as plugin screens use it. */
 export interface Navigation {
@@ -41,7 +50,10 @@ export interface PluginScreen<Params> {
  * A screen named `name`, "<plugin id>/<screen>" by convention, drawn by `component`. Screens stay
  * mounted while others cover them; listen for "focus" to show what changed meanwhile.
  */
-export function defineScreen<Params = undefined>(name: string, component: Component<ScreenProps<Params>>): PluginScreen<Params> {
+export function defineScreen<Params = undefined>(
+  name: string,
+  component: Component<ScreenProps<Params>>,
+): PluginScreen<Params> {
   return {
     name,
     register: () => palace.screens.register(name, component),
@@ -76,15 +88,33 @@ export function useVisits(navigation: Navigation): number {
  * the title and a back button, or `header` in its place, `banner` under it, and the content in a
  * scroll view that lifts above the keyboard, so the box being typed in can scroll into view.
  */
-export function ScreenPage(props: { title: string; navigation: Navigation; header?: Node; banner?: Node; scrollRef?: Ref<ScrollViewHandle | null>; children?: Node }) {
+export function ScreenPage(props: {
+  title: string;
+  navigation: Navigation;
+  header?: Node;
+  banner?: Node;
+  scrollRef?: Ref<ScrollViewHandle | null>;
+  children?: Node;
+}) {
   const { ScrollView } = native();
   const { NavigationHeader } = crack();
   const Layout = keyboardScreenLayout();
   return (
     <Layout>
-      {props.header || <NavigationHeader variant="modal" title={props.title} divider onBackPress={() => props.navigation.goBack()} />}
+      {props.header || (
+        <NavigationHeader
+          variant="modal"
+          title={props.title}
+          divider
+          onBackPress={() => props.navigation.goBack()}
+        />
+      )}
       {props.banner}
-      <ScrollView ref={props.scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 48 }}>
+      <ScrollView
+        ref={props.scrollRef}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: 48 }}
+      >
         {props.children}
       </ScrollView>
     </Layout>

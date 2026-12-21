@@ -4,7 +4,15 @@
 import type { App } from '../app.ts';
 import { EXTRACT_PAGE_PARAM } from '../lore/extract.ts';
 import { isRecord } from '../../../lib/util.ts';
-import { CHAT_SETTINGS_FIRST_TITLE, type ChatSettingItemProps, type ChatSettingTitleProps, crackExport, useChatOfSettingsScreen, useCrackComponent, useScreenRoute } from '../../../lib/chat-screen.ts';
+import {
+  CHAT_SETTINGS_FIRST_TITLE,
+  type ChatSettingItemProps,
+  type ChatSettingTitleProps,
+  crackExport,
+  useChatOfSettingsScreen,
+  useCrackComponent,
+  useScreenRoute,
+} from '../../../lib/chat-screen.ts';
 import { findDesignSystem } from '../../../lib/crack.ts';
 import { type Component, Fragment, h, useEffect } from '../../../lib/react.ts';
 import { openSettings, registerSettings, UI_TITLE } from './host.tsx';
@@ -18,7 +26,8 @@ interface Navigation {
   setParams(params: Record<string, unknown>): void;
 }
 
-const isNavigation = (value: unknown): value is Navigation => isRecord(value) && typeof value.setParams === 'function';
+const isNavigation = (value: unknown): value is Navigation =>
+  isRecord(value) && typeof value.setParams === 'function';
 
 /** React Navigation's hook for the screen's navigation, as Crack exports it, found when first needed. */
 let useNavigation: (() => unknown) | null | undefined;
@@ -31,17 +40,32 @@ const answered = new WeakSet<object>();
  * chat is open, so it reads the chat screen's route.
  */
 export function ExtractLinkOpener(props: { app: App }) {
-  if (useNavigation === undefined) useNavigation = crackExport<() => unknown>('useNavigation') || null;
+  if (useNavigation === undefined)
+    useNavigation = crackExport<() => unknown>('useNavigation') || null;
   const route = useScreenRoute();
   const navigation = useNavigation ? useNavigation() : null;
   const params = isRecord(route) && isRecord(route.params) ? route.params : null;
   useEffect(() => {
-    if (!params || params[EXTRACT_PAGE_PARAM] !== 'extract' || typeof params.chatId !== 'string' || !params.chatId || answered.has(params)) return;
+    if (
+      !params ||
+      params[EXTRACT_PAGE_PARAM] !== 'extract' ||
+      typeof params.chatId !== 'string' ||
+      !params.chatId ||
+      answered.has(params)
+    )
+      return;
     answered.add(params);
     // The request is used up, so the screen's params changing later does not open the page again.
     if (isNavigation(navigation)) navigation.setParams({ [EXTRACT_PAGE_PARAM]: undefined });
     if (!findDesignSystem()) return;
-    openSettings(props.app, { chatId: params.chatId, kind: isRecord(route) && route.name === 'CharacterChatScreen' ? 'character' : 'episode' }, [menuScreen, extractScreen]);
+    openSettings(
+      props.app,
+      {
+        chatId: params.chatId,
+        kind: isRecord(route) && route.name === 'CharacterChatScreen' ? 'character' : 'episode',
+      },
+      [menuScreen, extractScreen],
+    );
   }, [params]);
   return null;
 }
@@ -49,20 +73,24 @@ export function ExtractLinkOpener(props: { app: App }) {
 /** Adds the settings' screen, and the row that opens it to Crack's chat settings screens. Returns the undo. */
 export function installSettingsUi(app: App): () => void {
   const unregister = registerSettings();
-  const unwrap = palace.react.wrapComponent<Component<ChatSettingTitleProps>>('ChatRoomSettingTitle', (Title) => {
-    return function LoreInjectorChatSettingTitle(props) {
-      const chat = useChatOfSettingsScreen();
-      const Row = useCrackComponent<ChatSettingItemProps>('ChatRoomSettingItemMenu');
-      if (!chat || !Row || !findDesignSystem() || props.title !== CHAT_SETTINGS_FIRST_TITLE) return <Title {...props} />;
-      return (
-        <Fragment>
-          <Title title={UI_TITLE} />
-          <Row title={ROW_TITLE} type="arrow" onPress={() => openSettings(app, chat)} />
-          <Title {...props} />
-        </Fragment>
-      );
-    };
-  });
+  const unwrap = palace.react.wrapComponent<Component<ChatSettingTitleProps>>(
+    'ChatRoomSettingTitle',
+    (Title) => {
+      return function LoreInjectorChatSettingTitle(props) {
+        const chat = useChatOfSettingsScreen();
+        const Row = useCrackComponent<ChatSettingItemProps>('ChatRoomSettingItemMenu');
+        if (!chat || !Row || !findDesignSystem() || props.title !== CHAT_SETTINGS_FIRST_TITLE)
+          return <Title {...props} />;
+        return (
+          <Fragment>
+            <Title title={UI_TITLE} />
+            <Row title={ROW_TITLE} type="arrow" onPress={() => openSettings(app, chat)} />
+            <Title {...props} />
+          </Fragment>
+        );
+      };
+    },
+  );
   return () => {
     unwrap();
     unregister();

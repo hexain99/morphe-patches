@@ -24,24 +24,39 @@ export interface Decider {
 }
 
 /** `ready` resolves once the database can be read. */
-export function createDecider(orm: Orm, ready: Promise<void>, warn: (message: string) => void): Decider {
+export function createDecider(
+  orm: Orm,
+  ready: Promise<void>,
+  warn: (message: string) => void,
+): Decider {
   const chosen = new Map<string, string>();
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((listener) => listener());
 
   const loaded = ready
-    .then(() => orm.select().from(setting).where(inArray(setting.name, [CREDENTIAL, MODEL])))
+    .then(() =>
+      orm
+        .select()
+        .from(setting)
+        .where(inArray(setting.name, [CREDENTIAL, MODEL])),
+    )
     .then(
       (rows) => {
         for (const row of rows) chosen.set(row.name, row.value);
         notify();
       },
-      (error) => warn(`Cannot read which AI connection and model check with a decision model, so the learning connection's default does: ${errorMessage(error)}`),
+      (error) =>
+        warn(
+          `Cannot read which AI connection and model check with a decision model, so the learning connection's default does: ${errorMessage(error)}`,
+        ),
     );
 
   async function store(name: string, value: string) {
     await loaded;
-    await orm.insert(setting).values({ name, value }).onConflictDoUpdate({ target: setting.name, set: { value } });
+    await orm
+      .insert(setting)
+      .values({ name, value })
+      .onConflictDoUpdate({ target: setting.name, set: { value } });
     chosen.set(name, value);
     notify();
   }

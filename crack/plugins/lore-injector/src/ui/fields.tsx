@@ -9,7 +9,13 @@ import { Note, NumberRow, Section, SelectRow, TextRow } from '../../../lib/kit.t
 import type { Ui } from './ui.ts';
 
 export type Field =
-  | { kind: 'toggle'; label: string; desc?: string; get(config: Config): boolean; set(config: Config, value: boolean): void }
+  | {
+      kind: 'toggle';
+      label: string;
+      desc?: string;
+      get(config: Config): boolean;
+      set(config: Config, value: boolean): void;
+    }
   | {
       kind: 'select';
       label: string;
@@ -21,7 +27,14 @@ export type Field =
       /** Told to the user after a change. */
       notice?: string;
     }
-  | { kind: 'number'; label: string; get(config: Config): number; set(config: Config, value: number): void; min?: number; max?: number }
+  | {
+      kind: 'number';
+      label: string;
+      get(config: Config): number;
+      set(config: Config, value: number): void;
+      min?: number;
+      max?: number;
+    }
   | {
       kind: 'text';
       label?: string;
@@ -44,26 +57,75 @@ export interface FieldSection {
 
 /** A switch for a setting. */
 export function toggle(label: string, desc: string, key: ToggleSetting): Field {
-  return { kind: 'toggle', label, desc, get: (config) => config[key], set: (config, value) => void (config[key] = value) };
+  return {
+    kind: 'toggle',
+    label,
+    desc,
+    get: (config) => config[key],
+    set: (config, value) => void (config[key] = value),
+  };
 }
 
-export function number(label: string, key: NumberSetting, limits: { min?: number; max?: number } = {}): Field {
-  return { kind: 'number', label, get: (config) => config[key], set: (config, value) => void (config[key] = value), ...limits };
+export function number(
+  label: string,
+  key: NumberSetting,
+  limits: { min?: number; max?: number } = {},
+): Field {
+  return {
+    kind: 'number',
+    label,
+    get: (config) => config[key],
+    set: (config, value) => void (config[key] = value),
+    ...limits,
+  };
 }
 
 /** A choice for a setting. `fallback` is the choice shown while the setting is empty. */
-export function select(label: string, key: TextSetting, fallback: string, options: Option[], extra: { desc?: string; notice?: string } = {}): Field {
-  return { kind: 'select', label, options, get: (config) => config[key] || fallback, set: (config, value) => void (config[key] = value), ...extra };
+export function select(
+  label: string,
+  key: TextSetting,
+  fallback: string,
+  options: Option[],
+  extra: { desc?: string; notice?: string } = {},
+): Field {
+  return {
+    kind: 'select',
+    label,
+    options,
+    get: (config) => config[key] || fallback,
+    set: (config, value) => void (config[key] = value),
+    ...extra,
+  };
 }
 
-export function text(label: string, key: TextSetting, extra: { desc?: string; placeholder?: string; secret?: boolean; multiline?: boolean; trim?: boolean } = {}): Field {
+export function text(
+  label: string,
+  key: TextSetting,
+  extra: {
+    desc?: string;
+    placeholder?: string;
+    secret?: boolean;
+    multiline?: boolean;
+    trim?: boolean;
+  } = {},
+): Field {
   const { trim, ...shown } = extra;
-  return { kind: 'text', label, get: (config) => config[key], set: (config, value) => void (config[key] = trim ? value.trim() : value), ...shown };
+  return {
+    kind: 'text',
+    label,
+    get: (config) => config[key],
+    set: (config, value) => void (config[key] = trim ? value.trim() : value),
+    ...shown,
+  };
 }
 
 export const note = (message: string): Field => ({ kind: 'note', text: message });
 
-export const custom = (key: string, render: (ui: Ui) => Node): Field => ({ kind: 'custom', key, render });
+export const custom = (key: string, render: (ui: Ui) => Node): Field => ({
+  kind: 'custom',
+  key,
+  render,
+});
 
 function FieldRow(props: { ui: Ui; field: Field }) {
   const { ui, field } = props;
@@ -71,7 +133,15 @@ function FieldRow(props: { ui: Ui; field: Field }) {
   const config = ui.app.store.settings.config;
   switch (field.kind) {
     case 'toggle':
-      return <Switch accessibilityLabel={field.label} label={field.label} description={field.desc} value={field.get(config)} onValueChange={(value) => ui.change((target) => field.set(target, value))} />;
+      return (
+        <Switch
+          accessibilityLabel={field.label}
+          label={field.label}
+          description={field.desc}
+          value={field.get(config)}
+          onValueChange={(value) => ui.change((target) => field.set(target, value))}
+        />
+      );
     case 'select':
       return (
         <SelectRow
@@ -87,7 +157,15 @@ function FieldRow(props: { ui: Ui; field: Field }) {
         />
       );
     case 'number':
-      return <NumberRow label={field.label} value={field.get(config)} min={field.min} max={field.max} onChange={(value) => ui.change((target) => field.set(target, value))} />;
+      return (
+        <NumberRow
+          label={field.label}
+          value={field.get(config)}
+          min={field.min}
+          max={field.max}
+          onChange={(value) => ui.change((target) => field.set(target, value))}
+        />
+      );
     case 'text':
       return (
         <TextRow
@@ -114,7 +192,11 @@ export function Fields(props: { ui: Ui; sections: FieldSection[] }) {
       {props.sections.map((section, sectionIndex) => (
         <Section key={section.title || sectionIndex} title={section.title}>
           {section.fields.map((field, index) => (
-            <FieldRow key={`${field.kind}:${field.kind === 'custom' ? field.key : 'label' in field && field.label ? field.label : index}`} ui={props.ui} field={field} />
+            <FieldRow
+              key={`${field.kind}:${field.kind === 'custom' ? field.key : 'label' in field && field.label ? field.label : index}`}
+              ui={props.ui}
+              field={field}
+            />
           ))}
         </Section>
       ))}

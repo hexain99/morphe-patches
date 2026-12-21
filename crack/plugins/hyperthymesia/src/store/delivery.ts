@@ -9,7 +9,10 @@ import type { Orm } from '../../../lib/database.ts';
 import { errorMessage, isRecord } from '../../../lib/util.ts';
 
 /** Why an automatic reminder was recalled, as a record keeps it: a linking entry by its title. */
-export type Reason = { by: 'words' | 'reply'; words: readonly string[] } | { by: 'link'; from: { title: string } } | { by: 'meaning' };
+export type Reason =
+  | { by: 'words' | 'reply'; words: readonly string[] }
+  | { by: 'link'; from: { title: string } }
+  | { by: 'meaning' };
 
 /**
  * A reminder a message went out with: its entry, and whether the player picked it. Records older
@@ -28,8 +31,13 @@ export interface Reminder {
 function parseReason(value: unknown): Reason | undefined {
   if (!isRecord(value)) return undefined;
   if (value.by === 'meaning') return { by: 'meaning' };
-  if ((value.by === 'words' || value.by === 'reply') && Array.isArray(value.words)) return { by: value.by, words: value.words.filter((word): word is string => typeof word === 'string') };
-  if (value.by === 'link' && isRecord(value.from) && typeof value.from.title === 'string') return { by: 'link', from: { title: value.from.title } };
+  if ((value.by === 'words' || value.by === 'reply') && Array.isArray(value.words))
+    return {
+      by: value.by,
+      words: value.words.filter((word): word is string => typeof word === 'string'),
+    };
+  if (value.by === 'link' && isRecord(value.from) && typeof value.from.title === 'string')
+    return { by: 'link', from: { title: value.from.title } };
   return undefined;
 }
 
@@ -43,7 +51,12 @@ export interface DeliveryRecord {
 
 export interface DeliveryLog {
   /** The newest reply to the stored message is written with the addition, made of the reminders. Replaces what was recorded. */
-  sent(chatId: string, messageId: string, addition: string, reminders: readonly Reminder[]): Promise<void>;
+  sent(
+    chatId: string,
+    messageId: string,
+    addition: string,
+    reminders: readonly Reminder[],
+  ): Promise<void>;
   /** The stored message was edited back to what the player typed. */
   cleaned(chatId: string, messageId: string): Promise<void>;
   /** The newest reply to the stored message is written without reminders. */
@@ -83,7 +96,11 @@ function parseReminders(json: string): Reminder[] {
 }
 
 /** `ready` resolves once the database can be used. */
-export function createDeliveryLog(orm: Orm, ready: Promise<void>, warn: (message: string) => void): DeliveryLog {
+export function createDeliveryLog(
+  orm: Orm,
+  ready: Promise<void>,
+  warn: (message: string) => void,
+): DeliveryLog {
   /** Per room, what its messages went out with. A room is in it once it was opened. */
   const rooms = new Map<string, Map<string, readonly Reminder[]>>();
   const listeners = new Set<() => void>();
@@ -101,17 +118,31 @@ export function createDeliveryLog(orm: Orm, ready: Promise<void>, warn: (message
       await ready;
       await orm
         .insert(delivery)
-        .values({ chatId, messageId, addition, state: 'sent', reminders: JSON.stringify(reminders) })
-        .onConflictDoUpdate({ target: [delivery.chatId, delivery.messageId], set: { addition, state: 'sent', reminders: JSON.stringify(reminders) } });
+        .values({
+          chatId,
+          messageId,
+          addition,
+          state: 'sent',
+          reminders: JSON.stringify(reminders),
+        })
+        .onConflictDoUpdate({
+          target: [delivery.chatId, delivery.messageId],
+          set: { addition, state: 'sent', reminders: JSON.stringify(reminders) },
+        });
     },
     async forget(chatId, messageId) {
       if (rooms.get(chatId)?.delete(messageId)) listeners.forEach((listener) => listener());
       await ready;
-      await orm.delete(delivery).where(and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId)));
+      await orm
+        .delete(delivery)
+        .where(and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId)));
     },
     async record(chatId, messageId) {
       await ready;
-      const rows = await orm.select().from(delivery).where(and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId)));
+      const rows = await orm
+        .select()
+        .from(delivery)
+        .where(and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId)));
       if (!rows.length) return undefined;
       const [row] = rows;
       return { ...row, reminders: parseReminders(row.reminders) };
@@ -130,7 +161,9 @@ export function createDeliveryLog(orm: Orm, ready: Promise<void>, warn: (message
       rooms.set(chatId, held);
       of(chatId).then(
         (records) => {
-          records.forEach((record) => held.has(record.messageId) || held.set(record.messageId, record.reminders));
+          records.forEach(
+            (record) => held.has(record.messageId) || held.set(record.messageId, record.reminders),
+          );
           listeners.forEach((listener) => listener());
         },
         (error: unknown) => {

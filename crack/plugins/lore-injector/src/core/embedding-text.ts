@@ -9,7 +9,8 @@ export type EmbeddingField = 'summary' | 'condition';
 
 export const EMBEDDING_SCHEMA_VERSION = 2;
 
-const summaryText = (entry: LoreEntry, level: 'full' | 'compact' | 'micro') => summaryAt(entry.summary, level);
+const summaryText = (entry: LoreEntry, level: 'full' | 'compact' | 'micro') =>
+  summaryAt(entry.summary, level);
 
 const joined = (value: string[] | undefined) => (value || []).join(' ');
 
@@ -21,7 +22,19 @@ function flattenCallState(entry: LoreEntry): string {
   const parts: string[] = [];
   Object.entries(entry.callState || {}).forEach(([pair, value]) => {
     if (typeof value === 'string') parts.push(`${pair} ${value}`);
-    else parts.push([pair, value.currentTerm, ...(value.previousTerms || []).slice(0, 2), value.tone, value.scope, value.reason].filter(Boolean).join(' '));
+    else
+      parts.push(
+        [
+          pair,
+          value.currentTerm,
+          ...(value.previousTerms || []).slice(0, 2),
+          value.tone,
+          value.scope,
+          value.reason,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
   });
   Object.entries(entry.call || {}).forEach(([pair, term]) => parts.push(`${pair} ${term}`));
   return parts.join(' ');
@@ -30,7 +43,10 @@ function flattenCallState(entry: LoreEntry): string {
 function timelineEmbeddingText(entry: LoreEntry): string {
   const when = entry.when || {};
   const timeline = entry.timeline || {};
-  const emotions = Object.entries(entry.emotions || {}).flatMap(([who, values]) => [who, ...(Array.isArray(values) ? values : [values])]);
+  const emotions = Object.entries(entry.emotions || {}).flatMap(([who, values]) => [
+    who,
+    ...(Array.isArray(values) ? values : [values]),
+  ]);
   return squeeze([
     entry.title,
     entry.name,
@@ -68,13 +84,21 @@ export function buildEmbeddingText(entry: LoreEntry, field: EmbeddingField = 'su
   const detail = entry.detail || {};
   const parties = entry.parties || detail.parties || [];
   const { sceneLabel, relativeOrder, observedRecency, eventTurn } = entry.timeline || {};
-  const timeline = [sceneLabel, relativeOrder, observedRecency, eventTurn ? `t${eventTurn}` : ''].filter(Boolean).join(' ');
+  const timeline = [sceneLabel, relativeOrder, observedRecency, eventTurn ? `t${eventTurn}` : '']
+    .filter(Boolean)
+    .join(' ');
   const events = (entry.eventHistory || [])
     .slice(-4)
     .map((event) => event.summary)
     .join(' ');
-  const hooks = [entry.state, detail.current_status, detail.status, entry.cond, detail.condition].filter(Boolean).join(' ');
-  const aliases = [...(entry.aliases || []), ...(detail.aliases || []), ...Object.values(detail.nicknames || {})];
+  const hooks = [entry.state, detail.current_status, detail.status, entry.cond, detail.condition]
+    .filter(Boolean)
+    .join(' ');
+  const aliases = [
+    ...(entry.aliases || []),
+    ...(detail.aliases || []),
+    ...Object.values(detail.nicknames || {}),
+  ];
   return squeeze([
     entry.name,
     entry.type,

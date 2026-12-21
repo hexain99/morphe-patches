@@ -9,8 +9,12 @@ import { fill } from '../util.ts';
 export type RefinerTopics = Partial<Record<string, boolean>>;
 
 // Functions, not constants, so the texts load when the refiner first needs them, not when the plugin starts.
-export const refinerTopics = (): Partial<Record<string, { label: string; desc: string; group: string }>> => prompts.REFINER_TOPICS;
-export const refinerTemplates = (): Partial<Record<string, { name: string; desc: string; turnHint: number; prompt: string }>> => prompts.REFINER_TEMPLATES;
+export const refinerTopics = (): Partial<
+  Record<string, { label: string; desc: string; group: string }>
+> => prompts.REFINER_TOPICS;
+export const refinerTemplates = (): Partial<
+  Record<string, { name: string; desc: string; turnHint: number; prompt: string }>
+> => prompts.REFINER_TEMPLATES;
 
 /** The prompt of a refiner without one of its own. */
 export const defaultRefinerPrompt = (): string => prompts.REFINER_TEMPLATES.full.prompt;
@@ -26,7 +30,8 @@ export function buildDynamicPrompt(topics: RefinerTopics): string {
     const chosen = blocks.filter(([key]) => topics[key]);
     return chosen.length ? heading + chosen.map(([, block]) => `${block}\n`).join('') : '';
   };
-  const body = section(parts.logicHeading, parts.logic) + section(parts.repairHeading, parts.repair);
+  const body =
+    section(parts.logicHeading, parts.logic) + section(parts.repairHeading, parts.repair);
   return body ? parts.head + body + parts.tail : parts.none;
 }
 
@@ -35,13 +40,21 @@ const squash = (text: string) => text.trim().replace(/\s+/g, ' ');
 /** Whether a stored prompt is one the userscript shipped as its default, now or in an older version. */
 export function isStockRefinerPrompt(prompt: string): boolean {
   const saved = squash(prompt);
-  return !saved || saved === squash(defaultRefinerPrompt()) || prompts.REFINER_LEGACY_PROMPTS.some((legacy) => squash(legacy) === saved);
+  return (
+    !saved ||
+    saved === squash(defaultRefinerPrompt()) ||
+    prompts.REFINER_LEGACY_PROMPTS.some((legacy) => squash(legacy) === saved)
+  );
 }
 
 /** The template a prompt is, by key, or "custom" for a prompt of the user's own. */
 export function templateOf(prompt: string): string {
   const saved = squash(prompt);
-  return Object.entries(prompts.REFINER_TEMPLATES).find(([, template]) => squash(template.prompt) === saved)?.[0] || 'custom';
+  return (
+    Object.entries(prompts.REFINER_TEMPLATES).find(
+      ([, template]) => squash(template.prompt) === saved,
+    )?.[0] || 'custom'
+  );
 }
 
 const DETAIL_LABELS: Partial<Record<string, string>> = {
@@ -82,9 +95,13 @@ function callStateText(entry: LoreEntry): string {
     if (state.lastChangedTurn) meta.push(`changed=t${state.lastChangedTurn}`);
     if (state.confidence != null) meta.push(`confidence=${state.confidence}`);
     if (state.reason) meta.push(`reason=${state.reason}`);
-    out.push(`${pair}: current=${current}${previous.length ? `; previous-context=${previous.join(', ')}` : ''}${meta.length ? `; ${meta.join('; ')}` : ''}`);
+    out.push(
+      `${pair}: current=${current}${previous.length ? `; previous-context=${previous.join(', ')}` : ''}${meta.length ? `; ${meta.join('; ')}` : ''}`,
+    );
   };
-  Object.entries(entry.callState || entry.detail?.callState || {}).forEach(([pair, state]) => add(pair, state));
+  Object.entries(entry.callState || entry.detail?.callState || {}).forEach(([pair, state]) =>
+    add(pair, state),
+  );
 
   // The history gives the same thing per pair: its latest term, and the ones before it.
   const byPair = new Map<string, NonNullable<LoreEntry['callHistory']>>();
@@ -117,14 +134,20 @@ function detailText(value: unknown): string {
     const items: unknown[] = value;
     if (!items.length) return '';
     if (typeof items[0] !== 'object') return items.join(', ');
-    return items.map((item) => (isRecord(item) ? Object.values(item).filter(Boolean).join(' / ') : String(item))).join(' → ');
+    return items
+      .map((item) =>
+        isRecord(item) ? Object.values(item).filter(Boolean).join(' / ') : String(item),
+      )
+      .join(' → ');
   }
   if (isRecord(value)) {
     return Object.entries(value)
       .map(([key, field]) => `${key}: ${String(field)}`)
       .join(', ');
   }
-  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    ? String(value)
+    : '';
 }
 
 const CURRENT_CALLS = '호칭(current only; previous terms are context)';
@@ -144,7 +167,10 @@ export function renderLoreForRefiner(entries: LoreEntry[]): string {
         return `[${entry.type}] ${entry.name}: ${entry.inject.full}${entry.state ? ` (${entry.state})` : ''}${call}${latest}${entry.cond ? ` | 조건: ${entry.cond}` : ''}`;
       }
       // The userscript prints a summary kept in three lengths as "[object Object]"; this takes its longest.
-      const summary = typeof entry.summary === 'object' ? entry.summary.full || entry.summary.compact || entry.summary.micro || '' : entry.summary || '';
+      const summary =
+        typeof entry.summary === 'object'
+          ? entry.summary.full || entry.summary.compact || entry.summary.micro || ''
+          : entry.summary || '';
       let line = `[${entry.type || 'entity'}] ${entry.name}: ${summary}`;
       for (const [key, value] of Object.entries(entry.detail || {})) {
         const shown = detailText(value);
@@ -156,8 +182,15 @@ export function renderLoreForRefiner(entries: LoreEntry[]): string {
 }
 
 /** The entries with a trigger whose every "&&" part is in the reply or the recent messages. */
-export function matchEntriesByTrigger(entries: LoreEntry[], recentMsgs: ChatMessage[], text: string): LoreEntry[] {
-  const pool = [text.toLowerCase(), ...recentMsgs.map((message) => message.message.toLowerCase())].join(' ');
+export function matchEntriesByTrigger(
+  entries: LoreEntry[],
+  recentMsgs: ChatMessage[],
+  text: string,
+): LoreEntry[] {
+  const pool = [
+    text.toLowerCase(),
+    ...recentMsgs.map((message) => message.message.toLowerCase()),
+  ].join(' ');
   return entries.filter((entry) =>
     (entry.triggers || []).some(
       (trigger) =>
@@ -172,7 +205,17 @@ export function matchEntriesByTrigger(entries: LoreEntry[], recentMsgs: ChatMess
 
 /** A note that old nicknames are context, with the last messages, when any lore says how characters address each other. */
 export function buildCallChangeContext(entries: LoreEntry[], recentMsgs: ChatMessage[]): string {
-  if (!entries.some((entry) => entry.call || entry.callState || entry.detail?.nicknames || entry.detail?.callState || entry.callHistory?.length)) return '';
+  if (
+    !entries.some(
+      (entry) =>
+        entry.call ||
+        entry.callState ||
+        entry.detail?.nicknames ||
+        entry.detail?.callState ||
+        entry.callHistory?.length,
+    )
+  )
+    return '';
   const recent = recentMsgs
     .slice(-4)
     .map((message) => `${message.role}: ${message.message}`)
@@ -198,10 +241,14 @@ function withoutInjectedNotes(message: string): string {
 export function buildRefineContext(logs: ChatMessage[], reply: string, turns: number): string {
   let context = logs;
   const last = context.length ? context[context.length - 1] : null;
-  if (last?.role === 'assistant' && reply && last.message.slice(0, 100) === reply.slice(0, 100)) context = context.slice(0, -1);
+  if (last?.role === 'assistant' && reply && last.message.slice(0, 100) === reply.slice(0, 100))
+    context = context.slice(0, -1);
   return context
     .slice(-(2 * turns + 1))
-    .map((message) => `${message.role}: ${message.role === 'user' ? withoutInjectedNotes(message.message) : message.message}`)
+    .map(
+      (message) =>
+        `${message.role}: ${message.role === 'user' ? withoutInjectedNotes(message.message) : message.message}`,
+    )
     .join('\n\n');
 }
 
@@ -239,8 +286,16 @@ export interface RefinePromptParts {
  * reply may be corrected. Each placeholder is filled where it first stands, and what is filled in
  * is never read as a placeholder itself, so lore that says "{message}" stays as it is.
  */
-export function buildRefinePrompt(template: string, parts: RefinePromptParts, deepSeek: boolean): string {
-  return fill(template, { ...parts }) + prompts.REFINER_TARGET_BOUNDARY + (deepSeek ? prompts.REFINER_DEEPSEEK_OUTPUT : '');
+export function buildRefinePrompt(
+  template: string,
+  parts: RefinePromptParts,
+  deepSeek: boolean,
+): string {
+  return (
+    fill(template, { ...parts }) +
+    prompts.REFINER_TARGET_BOUNDARY +
+    (deepSeek ? prompts.REFINER_DEEPSEEK_OUTPUT : '')
+  );
 }
 
 /** Text as the refiner compares it: without differences in whitespace. */
@@ -257,7 +312,8 @@ export function echoesUserMessage(corrected: string, recentMsgs: ChatMessage[]):
     const said = normalizeRefinerText(message.message);
     if (!said) return false;
     if (candidate === said) return true;
-    const alike = Math.min(candidate.length, said.length) / Math.max(candidate.length, said.length) >= 0.92;
+    const alike =
+      Math.min(candidate.length, said.length) / Math.max(candidate.length, said.length) >= 0.92;
     return alike && (candidate.includes(said) || said.includes(candidate));
   });
 }
