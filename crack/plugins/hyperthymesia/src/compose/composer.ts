@@ -8,7 +8,7 @@
 import type { Entry, RoomView } from '../store/view.ts';
 import { type Mention, mentionAt, withoutMention } from './mention.ts';
 import { type Pick, type Preview, preview } from './preview.ts';
-import { type ChatContext, type Near, recall, type Recalled, sameClaim, type Turn } from './recall.ts';
+import { type ChatContext, lastReply, type Near, recall, type Recalled, sameClaim, type Turn } from './recall.ts';
 import type { CheckLinks } from './relevance.ts';
 
 /** How long a draft rests before its automatic reminders are worked out again. */
@@ -72,6 +72,8 @@ export interface ComposerDeps {
   later(run: () => void, ms: number): () => void;
   /** Whether the room's linked reminders wait for the decision model. */
   checks?(chatId: string): boolean;
+  /** Whether the room also recalls by the words of the story's last reply. */
+  replies?(chatId: string): boolean;
   check?: CheckLinks;
   /**
    * The entries close to the text in meaning, nearest first, worked out on the device after the
@@ -147,6 +149,9 @@ export function createComposer(deps: ComposerDeps): Composer {
     if (!held.cancel && !held.nearing && !held.checking) held.waiters.forEach((done) => done());
   }
 
+  /** The reply recall also searches in the room: the newest of the messages, when the room recalls by it. */
+  const replyOf = (chatId: string, recent: readonly Turn[] | null): string => (deps.replies?.(chatId) ? lastReply(recent) : '');
+
   const checks = (chatId: string): boolean => deps.check !== undefined && deps.checks?.(chatId) === true;
 
   /** What the decision model said of the text's linked reminders, when it was asked about that text. */
@@ -207,7 +212,8 @@ export function createComposer(deps: ComposerDeps): Composer {
     const view = deps.view(chatId);
     if (view) {
       const words = wordsOf(held);
-      const recalled = recall(view, words, deps.context(chatId), skipping(view, held.picks, held.excluded), held.near?.words === words ? held.near.found : []);
+      const context = deps.context(chatId);
+      const recalled = recall(view, words, context, skipping(view, held.picks, held.excluded), held.near?.words === words ? held.near.found : [], replyOf(chatId, context.recent));
       check(chatId, held, words, recalled);
       held.automatic = vetted(chatId, held, words, recalled);
       held.settled = held.draft;
@@ -326,7 +332,7 @@ export function createComposer(deps: ComposerDeps): Composer {
       const view = deps.view(chatId);
       if (!view) return null;
       const picks = picked.map(({ nodeId, title }): Pick => ({ nodeId, title, revision: view.entries.find((entry) => entry.nodeId === nodeId)?.revision ?? -1 }));
-      return preview(view, text, picks, vetted(chatId, rooms.get(chatId), text, recall(view, text, { ...deps.context(chatId), recent }, skipping(view, picks, []))));
+      return preview(view, text, picks, vetted(chatId, rooms.get(chatId), text, recall(view, text, { ...deps.context(chatId), recent }, skipping(view, picks, []), [], replyOf(chatId, recent))));
     },
 
     delivered(chatId) {

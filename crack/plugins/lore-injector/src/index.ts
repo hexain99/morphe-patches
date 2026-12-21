@@ -3,6 +3,8 @@ import { useAi } from '../../ai/src/api.ts';
 import { createApp } from './app.ts';
 import { useRoomChoice } from '../../hyperthymesia/src/api.ts';
 import { installSendHook } from './hook/send.ts';
+import { featuresOf } from './providers/features.ts';
+import { PLUGIN } from './providers/generate.ts';
 import { nativeCrackRequest, nativeShowMessage } from './platform/crack.ts';
 import { keepRunning } from '../../lib/background.ts';
 import { nativeBinary } from '../../lib/binary.ts';
@@ -18,11 +20,12 @@ palace.plugin({
   name: 'Lore injector',
 
   init({ onCleanup, db, logger }) {
+    const ai = useAi();
     const app = createApp({
       db,
       binary: nativeBinary(),
       fetch,
-      ai: useAi(),
+      ai,
       rooms: useRoomChoice(),
       crack: nativeCrackRequest(),
       warn: (message) => logger.warn(message),
@@ -38,6 +41,7 @@ palace.plugin({
     onCleanup(() => {
       app.stop().catch((error) => logger.error(`Cannot save on stop: ${errorMessage(error)}`));
     });
+    onCleanup(ai.registerFeatures(PLUGIN, () => featuresOf(app.store.settings.config, ai.resolve)));
     onCleanup(installSendHook(app.hook));
     onCleanup(installInputLock(app));
     onCleanup(installSettingsUi(app));

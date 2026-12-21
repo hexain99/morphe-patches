@@ -8,10 +8,16 @@
 // by `@` only, which also compares whole text. An entry's cues count as its words for both readers,
 // and are never shown.
 //
+// Words that place a time relative to when they were said, such as "오늘", "내일도", and "아까는",
+// give no term: the "오늘" of a draft is rarely the day an entry was written about, so sharing it
+// says nothing. Neither do the words too common to say what a text is about, such as "있는",
+// "확인하자", and "무슨" (generic.ts). `@` still finds both in an entry's title and text.
+//
 // `@` also finds the entries whose title, or a word of its title or cues, starts with what was typed,
 // letter by letter: Hangul is compared as its jamo, so "ㅎ", "하", "한", and "하느" all start "하늘",
 // as they do while the keyboard is still composing it.
 import { disassemble } from 'es-hangul';
+import { isGeneric } from './generic.ts';
 import type { Entry } from './view.ts';
 
 /** How one entry matched a text: the terms they share, and how well, by BM25 over the room's entries. */
@@ -39,10 +45,16 @@ export const fold = (text: string): string => text.normalize('NFC').toLowerCase(
 const WORDS = /[\uAC00-\uD7A3]+|[a-z0-9]+/g;
 const isHangul = (word: string) => word >= '\uAC00';
 
+const RELATIVE_TIME = new Set(['오늘', '내일', '어제', '어젯', '모레', '그제', '지금', '방금', '금방', '아까', '이따', '나중', '이번', '저번', '지난', '다음', '요즘']);
+
 /** The terms of a text, one per word that gives one, in order and with repeats. */
 export function terms(text: string): string[] {
   const words = fold(text).match(WORDS) || [];
-  return words.flatMap((word) => (isHangul(word) ? (word.length >= 2 ? [word.slice(0, 2)] : []) : word.length >= 3 ? [word] : []));
+  return words.flatMap((word) => {
+    if (!isHangul(word)) return word.length >= 3 ? [word] : [];
+    const term = word.slice(0, 2);
+    return word.length >= 2 && !RELATIVE_TIME.has(term) && !isGeneric(word) ? [term] : [];
+  });
 }
 
 const K1 = 1.2;

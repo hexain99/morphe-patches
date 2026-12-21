@@ -126,7 +126,7 @@ const FEATURE_LABELS: Partial<Record<string, string>> = {
 const usd = (n: number) => `$${Math.abs(n) < 0.01 ? n.toFixed(5) : n.toFixed(4)}`;
 const tokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
-/** A row's dollars: a dash when no call has a price, and marks for calls left out or estimated. */
+/** A row's dollars: a dash when no call's cost is known, and marks for calls left out or estimated. */
 function usdCell(row: CostRow): string {
   if (row.unknown === row.calls) return '—';
   return `${usd(row.usd)}${row.unknown ? ` (+${row.unknown} 제외)` : ''}${row.estimated ? ' ~' : ''}`;
@@ -202,7 +202,7 @@ function Costs(props: { ui: Ui }) {
       ? { usd: cumulative.usd, calls: cumulative.count, unknown: cumulative.unknownCount, estimated: cumulative.estimatedCount }
       : { usd: shown.usd, calls: shown.calls, unknown: shown.unknown, estimated: shown.estimated };
   const parts = [`${total.calls}회`];
-  if (total.unknown) parts.push(`가격 미등록 ${total.unknown}회 제외`);
+  if (total.unknown) parts.push(`비용 미상 ${total.unknown}회 제외`);
   if (total.estimated) parts.push(`추정 ${total.estimated}회`);
   const packs = app.store.settings.config.urlAutoExtPacks;
   const chatLabel = (key: string) => (key === 'global' ? '공통' : packs[key]) || (key.startsWith('chat:') ? key.slice(5, 13) : key);

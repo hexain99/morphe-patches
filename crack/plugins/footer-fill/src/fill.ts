@@ -4,10 +4,7 @@
 // judged against the endings of the replies before it. Above the chosen threshold, a text model
 // writes what comes after the reply's last character, and the reply is stored with it appended.
 import * as v from 'valibot';
-import type { Ai } from '../../ai/src/api.ts';
-import { aiHelpers } from '../../ai/src/api.ts';
-import type { Credential, Provider } from '../../ai/src/credentials.ts';
-import { decisionProviderOf } from '../../ai/src/decide.ts';
+import { type Ai, type AiChoice, type AiFeature, type AiFeatureRef, aiHelpers, type Provider } from '../../ai/src/api.ts';
 import type { CrackChat } from '../../lore-injector/src/platform/crack.ts';
 import type { ChatKind, RawChatMessage } from '../../lore-injector/src/types.ts';
 import { errorMessage, isRecord, sleep } from '../../lib/util.ts';
@@ -39,13 +36,23 @@ export type Settings = v.InferOutput<ReturnType<typeof settingsSchema>>;
 /** Stored settings, with the defaults for what is missing or invalid. */
 export const readSettings = (stored: unknown): Settings => v.parse(settingsSchema(), stored);
 
-/** Whether a connection's provider has a Decisions API. */
-export const decides = (credential: Credential): boolean => decisionProviderOf(credential.provider) !== null;
+/** Whom the settings have judge: the connection chosen for it, or the first that has a decision model while none is chosen. */
+export const judgeChoice = (settings: Settings): AiChoice => (settings.decisionCredential ? { kind: 'explicit', id: settings.decisionCredential } : { kind: 'automatic' });
 
-/** The connection whose decision model judges: the chosen one, or the first that has one. */
-export function decisionCredential(credentials: readonly Credential[], id: string): Credential | undefined {
-  const able = credentials.filter(decides);
-  return able.find((credential) => credential.id === id) ?? able[0];
+/** Whom the settings have write: the connection chosen for it, or the provider's first while none is chosen. */
+export const writerChoice = (settings: Settings): AiChoice => (settings.credential ? { kind: 'explicit', id: settings.credential, provider: settings.provider } : { kind: 'automatic', provider: settings.provider });
+
+export const PLUGIN = { id: 'footer-fill', name: '잘린 하단 채우기' };
+const JUDGE: AiFeatureRef = { plugin: PLUGIN.id, feature: 'judge' };
+const WRITER: AiFeatureRef = { plugin: PLUGIN.id, feature: 'write' };
+
+/** What the settings have the plugin ask of which connection, for the ai plugin's list of the features that use each. */
+export function featuresOf(settings: Settings): AiFeature[] {
+  const shared = { chats: { enabled: settings.chats.length }, settings: { place: '채팅 설정 > 하단 채우기 설정' } };
+  return [
+    { ...shared, id: JUDGE.feature, label: '하단이 잘렸는지 판단', operation: 'decide', choice: judgeChoice(settings), sends: ['앞선 응답 3개의 끝부분', '새 응답의 끝부분'] },
+    { ...shared, id: WRITER.feature, label: '잘린 하단 작성', operation: 'generate', choice: writerChoice(settings), model: settings.model, sends: ['앞선 응답 3개의 끝부분', '새 응답 전체'] },
+  ];
 }
 
 /** How much of each earlier reply's end the models read. Footers are at the end. */
@@ -89,7 +96,7 @@ export interface Outcome {
 }
 
 export interface FillerDeps {
-  ai: Pick<Ai, 'credentials' | 'generate' | 'decide'>;
+  ai: Pick<Ai, 'resolve' | 'generate' | 'decide'>;
   chat: Pick<CrackChat, 'noteKind' | 'fetchLogs' | 'patchMessage'>;
   /** Shows a message's new text in the chat on screen. */
   show: (messageId: string, content: string) => void;
@@ -123,18 +130,18 @@ export function createFiller(deps: FillerDeps): Filler {
 
   /** The probability, in percent, that the footer is cut off, or null when the decision model cannot say. */
   async function cutOffOdds(settings: Settings, earlier: string[], reply: string): Promise<number | null> {
-    const credential = decisionCredential(ai.credentials(), settings.decisionCredential);
-    if (!credential) return null;
+    const judge = ai.resolve('decide', judgeChoice(settings));
+    if (!judge.ok) return null;
     const answer = await ai.decide(
       { earlier_reply_endings: earlier.map((text) => tail(text, EARLIER_TAIL)), new_reply_ending: tail(reply, NEW_TAIL) },
       { footer_cut_off: FOOTER_QUESTION },
-      { credential: credential.id },
+      { credential: judge.connection.id, feature: JUDGE },
     );
-    if ('error' in answer) {
-      warn(`The decision model failed, so the writing model decides: ${answer.error}`);
+    if (!answer.ok) {
+      warn(`The decision model failed, so the writing model decides: ${answer.error.message}`);
       return null;
     }
-    return Math.round(answer.nouls.footer_cut_off * 100);
+    return Math.round(answer.value.probabilities.footer_cut_off * 100);
   }
 
   async function fill(chatId: string, kind: ChatKind, reply: RawChatMessage, report: (text: string, tone?: Tone) => void): Promise<void> {
@@ -147,16 +154,19 @@ export function createFiller(deps: FillerDeps): Filler {
       .map((message) => message.content);
     if (!earlier.length) return report('앞선 응답이 없어 비교할 하단이 없음');
 
+    // Without a connection to write with, the reply is not sent to be judged either.
+    const writer = () => ai.resolve('generate', writerChoice(settings));
+    const unable = writer();
+    if (!unable.ok) return report(`작성 모델을 부를 수 없음: ${unable.reason}`, 'error');
     const odds = await cutOffOdds(settings, earlier, reply.content);
     if (odds !== null && odds < settings.threshold) return report(`하단이 잘렸을 확률 ${odds}%: 그대로 둠`);
 
-    const { chooseCredential, missingCredential } = aiHelpers();
-    const credential = chooseCredential(ai.credentials(), settings.provider, settings.credential);
-    const missing = missingCredential(credential, settings.provider);
-    if (!credential || missing) return report(`작성 모델을 부를 수 없음: ${missing}`, 'error');
-    const answer = await ai.generate(writerPrompt(earlier, reply.content), { credential: credential.id, model: settings.model || undefined, maxRetries: 1, timeoutMs: 90000 });
-    if (answer.text == null) return report(`작성 모델 실패: ${answer.error || '응답 없음'}`, 'error');
-    const continuation = continuationOf(reply.content, answer.text);
+    // The user may have removed the connection while the decision model answered.
+    const chosen = writer();
+    if (!chosen.ok) return report(`작성 모델을 부를 수 없음: ${chosen.reason}`, 'error');
+    const answer = await ai.generate(writerPrompt(earlier, reply.content), { credential: chosen.connection.id, model: settings.model || undefined, maxRetries: 1, timeoutMs: 90000, feature: WRITER });
+    if (!answer.ok) return report(`작성 모델 실패: ${answer.error.message}`, 'error');
+    const continuation = continuationOf(reply.content, answer.value.text);
     const judged = odds === null ? '' : `잘렸을 확률 ${odds}%, `;
     if (!continuation) return report(`${judged}작성 모델이 채울 내용이 없다고 답함`);
 

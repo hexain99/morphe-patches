@@ -4,7 +4,7 @@
 import type { Config, NumberSetting, TextSetting, ToggleSetting } from '../defaults.ts';
 import type { Option, OptionGroup } from '../providers/models.ts';
 import { crack } from '../../../lib/crack.ts';
-import { Fragment, h } from '../../../lib/react.ts';
+import { Fragment, h, type Node } from '../../../lib/react.ts';
 import { Note, NumberRow, Section, SelectRow, TextRow } from '../../../lib/kit.tsx';
 import type { Ui } from './ui.ts';
 
@@ -33,7 +33,9 @@ export type Field =
       get(config: Config): string;
       set(config: Config, value: string): void;
     }
-  | { kind: 'note'; text: string };
+  | { kind: 'note'; text: string }
+  /** A row the screen draws itself, such as one of the ai plugin's picker. `key` tells it from the section's other rows. */
+  | { kind: 'custom'; key: string; render(ui: Ui): Node };
 
 export interface FieldSection {
   title?: string;
@@ -60,6 +62,8 @@ export function text(label: string, key: TextSetting, extra: { desc?: string; pl
 }
 
 export const note = (message: string): Field => ({ kind: 'note', text: message });
+
+export const custom = (key: string, render: (ui: Ui) => Node): Field => ({ kind: 'custom', key, render });
 
 function FieldRow(props: { ui: Ui; field: Field }) {
   const { ui, field } = props;
@@ -99,6 +103,8 @@ function FieldRow(props: { ui: Ui; field: Field }) {
       );
     case 'note':
       return <Note text={field.text} />;
+    case 'custom':
+      return <Fragment>{field.render(ui)}</Fragment>;
   }
 }
 
@@ -108,7 +114,7 @@ export function Fields(props: { ui: Ui; sections: FieldSection[] }) {
       {props.sections.map((section, sectionIndex) => (
         <Section key={section.title || sectionIndex} title={section.title}>
           {section.fields.map((field, index) => (
-            <FieldRow key={`${field.kind}:${'label' in field && field.label ? field.label : index}`} ui={props.ui} field={field} />
+            <FieldRow key={`${field.kind}:${field.kind === 'custom' ? field.key : 'label' in field && field.label ? field.label : index}`} ui={props.ui} field={field} />
           ))}
         </Section>
       ))}

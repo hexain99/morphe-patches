@@ -1,6 +1,7 @@
 // 로어 추출/변환: where, when, and what the injector extracts from a chat, and the button that does it now.
 import type { App } from '../../app.ts';
 import type { ExtractTopic } from '../../defaults.ts';
+import { type ConvertReport, convertReportLine } from '../../lore/convert.ts';
 import type { BatchOptions, BatchReport, ExtractProgress } from '../../lore/extract.ts';
 import { listPacks } from '../../lore/library.ts';
 import { type ChatRef, chatKeyOf } from '../../types.ts';
@@ -184,6 +185,98 @@ function BatchExtract(props: { ui: Ui; running: boolean; onDone(): void }) {
   );
 }
 
+/** One way into 지식 변환: a field for the source, the pack's name, and the button that converts. */
+function ConvertForm(props: {
+  ui: Ui;
+  source: { label: string; placeholder: string; multiline?: boolean; missing: string };
+  button: string;
+  busy: boolean;
+  onBusy(busy: boolean): void;
+  convert(source: string, packName: string, onProgress: (step: string) => void): Promise<ConvertReport>;
+}) {
+  const { ui, busy } = props;
+  const { Button } = crack();
+  const [source, setSource] = useState('');
+  const [packName, setPackName] = useState('');
+  const [running, setRunning] = useState<{ step: string; startedAt: number } | null>(null);
+  const [status, setStatus] = useState<{ text: string; ok: boolean } | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!running) return undefined;
+    const timer = setTimeout(() => setTick(tick + 1), 1000);
+    return () => clearTimeout(timer);
+  }, [running, tick]);
+
+  async function run() {
+    if (!source.trim() || !packName.trim()) {
+      ui.alert(props.source.missing);
+      return;
+    }
+    const startedAt = Date.now();
+    props.onBusy(true);
+    setStatus(null);
+    setRunning({ step: '준비 중', startedAt });
+    try {
+      const report = await props.convert(source.trim(), packName.trim(), (step) => setRunning({ step, startedAt }));
+      setStatus({ text: convertReportLine(report), ok: report.added > 0 && !(report.embed && 'failed' in report.embed) });
+    } catch (error) {
+      setStatus({ text: errorMessage(error), ok: false });
+    }
+    setRunning(null);
+    props.onBusy(false);
+  }
+
+  return (
+    <Fragment>
+      <TextRow label={props.source.label} placeholder={props.source.placeholder} multiline={props.source.multiline} value={source} onChange={setSource} />
+      <TextRow label="저장할 로어팩 이름" placeholder="팩 이름" value={packName} onChange={setPackName} />
+      <Button variant="primary" size="default" fullWidth label={running ? '변환중...' : props.button} disabled={busy} onPress={() => void run()} />
+      {running ? (
+        <Note text={`에리가 ${running.step} (${Math.max(0, Math.floor((Date.now() - running.startedAt) / 1000))}초)`} />
+      ) : status ? (
+        <Note text={status.text} tone={status.ok ? 'ok' : 'error'} />
+      ) : null}
+    </Fragment>
+  );
+}
+
+/** 지식 변환: a web page or pasted text, turned into a new lore pack that goes on for this chat. */
+function Convert(props: { ui: Ui; onDone(): void }) {
+  const { ui } = props;
+  const { app } = ui;
+  const chatKey = chatKeyOf(ui.chat.chatId);
+  const [busy, setBusy] = useState(app.converter.running());
+  const onBusy = (next: boolean) => {
+    setBusy(next);
+    if (!next) props.onDone();
+  };
+  return (
+    <Fragment>
+      <Section title="지식 변환 (URL/텍스트 → 로어)">
+        <Note text="웹 페이지나 설정, 소설 텍스트를 AI로 로어로 바꿔 새 로어팩에 저장하고 이 채팅에서 켬. 3,000자마다 생성 API를 한 번 이상 호출하며, 한 구간이라도 실패하면 아무것도 저장하지 않음." />
+        <ConvertForm
+          ui={ui}
+          source={{ label: 'URL', placeholder: 'URL 입력', missing: 'URL과 저장할 로어팩 이름을 입력해 주세요.' }}
+          button="URL 변환"
+          busy={busy}
+          onBusy={onBusy}
+          convert={(url, packName, onProgress) => app.converter.fromUrl(url, packName, chatKey, onProgress)}
+        />
+      </Section>
+      <Section title="텍스트 → 로어 팩">
+        <ConvertForm
+          ui={ui}
+          source={{ label: '변환할 텍스트', placeholder: '설정, 소설 텍스트 등', multiline: true, missing: '변환할 텍스트와 저장할 로어팩 이름을 입력해 주세요.' }}
+          button="텍스트 변환"
+          busy={busy}
+          onBusy={onBusy}
+          convert={(text, packName, onProgress) => app.converter.fromText(text, packName, chatKey, onProgress)}
+        />
+      </Section>
+    </Fragment>
+  );
+}
+
 /**
  * The screen. The pack this chat's extraction writes to comes first, since automatic and manual
  * extraction both save there: a dropdown of the existing packs, with a name field under it while
@@ -319,6 +412,7 @@ function Extract(props: { ui: Ui }) {
         {progress ? <Note text={extractProgressLine(progress, Date.now())} /> : status ? <Note text={status.text} tone={status.ok ? 'ok' : 'error'} /> : null}
       </Section>
       <BatchExtract ui={ui} running={running} onDone={() => void reloadPacks()} />
+      <Convert ui={ui} onDone={() => void reloadPacks()} />
       <Fields ui={ui} sections={sections.rest} />
     </Fragment>
   );

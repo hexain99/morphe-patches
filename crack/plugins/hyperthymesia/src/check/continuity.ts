@@ -9,8 +9,7 @@
 // It sends sentences of the reply, the player's message before it, and the memories they are
 // checked against, so only rooms whose player turned it on ask.
 import type { AbortSignalLike } from '@azure/abort-controller';
-import type { Ai } from '../../../ai/src/api.ts';
-import type { NoulQuestion } from '../../../ai/src/decide.ts';
+import type { Ai, NoulQuestion } from '../../../ai/src/api.ts';
 import { statement } from '../compose/recall.ts';
 import type { Entry, RoomView } from '../store/view.ts';
 import { candidates, type Pair, sentences, unmatched } from './candidates.ts';
@@ -132,9 +131,9 @@ export function createContinuity(deps: ContinuityDeps): Continuity {
     const answer = await deps.ai.decide({ player_message: held.asked }, questions, { credential, timeoutMs: TIMEOUT_MS, signal });
     if (stopped()) return;
     held.cancel = undefined;
-    if ('error' in answer) return deps.warn(`Cannot check the reply ${messageId} of chat ${chatId} against its memories, so it is left alone: ${answer.error}`);
-    deps.log(`Continuity check for chat ${chatId}: ${pairs.length} pairs, ${answer.inTok} in, ${answer.outTok} out`);
-    const scored = pairs.map((pair, index) => ({ pair, probability: answer.nouls[`pair_${index}`] })).filter((each) => each.probability >= CONTRADICTS);
+    if (!answer.ok) return deps.warn(`Cannot check the reply ${messageId} of chat ${chatId} against its memories, so it is left alone: ${answer.error.message}`);
+    for (const usage of answer.usage) deps.log(`Continuity check for chat ${chatId}: ${pairs.length} pairs, ${usage.inTok} in, ${usage.outTok} out`);
+    const scored = pairs.map((pair, index) => ({ pair, probability: answer.value.probabilities[`pair_${index}`] })).filter((each) => each.probability >= CONTRADICTS);
     if (!scored.length) return;
     const { pair, probability } = scored.reduce((surest, each) => (each.probability > surest.probability ? each : surest));
     held.flag = { messageId, reply, passage: pair.passage, entry: pair.entry, probability };

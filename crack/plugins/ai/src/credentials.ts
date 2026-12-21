@@ -3,8 +3,8 @@
 // stores which one it uses, by ID. Which model a feature asks, and how hard the model should think,
 // are that feature's own settings as well.
 import * as v from 'valibot';
-import type { OptionGroup } from '../../lib/kit.tsx';
 import { isRecord } from '../../lib/util.ts';
+import { SETTINGS_PLACE, SETTINGS_TITLE } from './place.ts';
 import { lineField, listById, record, textField } from './util.ts';
 
 export const PROVIDERS = ['gemini', 'deepseek', 'anthropic', 'openrouter', 'openai', 'firebase', 'codex', 'antigravity'] as const;
@@ -133,24 +133,6 @@ export function credentialLabel(credential: Credential): string {
   return credential.name.trim() || providerLabel(credential.provider);
 }
 
-/**
- * Every credential, under its provider's name, for a choice among all of them. A plugin that
- * offers it takes the provider to call from the credential chosen.
- */
-export function credentialGroups(credentials: readonly Credential[]): OptionGroup[] {
-  return PROVIDER_OPTIONS.map(([label, provider]): OptionGroup => [label, credentials.filter((credential) => credential.provider === provider).map((credential) => [credentialLabel(credential), credential.id])]).filter(([, options]) => options.length);
-}
-
-/**
- * The credential a plugin's stored choice stands for: the provider's credential with that ID, or
- * the provider's first when there is none, as before the user chose or after the chosen one was
- * removed. Undefined when the provider has no credentials.
- */
-export function chooseCredential(credentials: readonly Credential[], provider: Provider, id: string | undefined): Credential | undefined {
-  const ofProvider = credentials.filter((credential) => credential.provider === provider);
-  return ofProvider.find((credential) => credential.id === id) ?? ofProvider[0];
-}
-
 /** The firebaseConfig object that the Firebase console shows, pasted as JSON or as JavaScript. */
 export function parseFirebaseConfig(input: string): Record<string, unknown> {
   const raw = input
@@ -179,14 +161,11 @@ export function firebaseApp(firebaseConfig: string): { apiKey: string; projectId
   return { apiKey: line(config.apiKey), projectId: line(config.projectId), appId: line(config.appId) };
 }
 
-/** The title of the screen that edits the credentials. */
-export const SETTINGS_TITLE = 'AI 연결 설정';
-/** Where that screen is, for messages that send the user there. */
-export const SETTINGS_PLACE = `앱 설정 > ${SETTINGS_TITLE}`;
+export { SETTINGS_PLACE, SETTINGS_TITLE };
 
 /**
- * Why a provider cannot be called with the credential chosen for it (chooseCredential), for the
- * user to read, or '' when it can.
+ * Why a provider cannot be asked to write with a credential, for the user to read, or '' when it
+ * can. Without a credential, where to add one.
  */
 export function missingCredential(credential: Credential | undefined, provider: Provider): string {
   if (!credential) return `${providerLabel(provider)} 연결 없음. ${SETTINGS_PLACE}에서 추가할 것.`;

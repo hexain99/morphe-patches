@@ -5,17 +5,20 @@ import { keepRunning } from '../../lib/background.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
 import { migrations } from './migrations.texts.ts';
 import { createAi } from './ai.ts';
-import { thinkingLevel } from './antigravity.ts';
 import type { Ai } from './api.ts';
-import { chooseCredential, credentialGroups, credentialLabel, isProvider, missingCredential } from './credentials.ts';
+import { connectionGroups } from './connections.ts';
+import { isProvider } from './credentials.ts';
+import { decisionModels, decisionProviderOf, defaultDecisionModel } from './decide.ts';
 import { defaultModel, providerModelIds, providerModels } from './models.ts';
+import { createPicker } from './picker.tsx';
+import { effectiveReasoning } from './reasoning.ts';
 import { installSettingsUi } from './ui.tsx';
 
 palace.plugin({
   id: 'ai',
   name: 'AI connections',
 
-  init({ db, expose, logger }) {
+  init({ db, expose, logger, onCleanup }) {
     const ai = createAi({
       documents: pluginDocuments(db, migrations),
       fetch,
@@ -25,27 +28,40 @@ palace.plugin({
       },
       warn: (message) => logger.warn(message),
     });
-    // Other plugins get the credentials, the requester, and the helpers, not the means to change the credentials.
+    const settings = installSettingsUi(ai);
+    // Other plugins get the connections, the requester, and the helpers: not the credentials, and not the means to change them.
     const api: Ai = {
       ready: ai.ready,
-      credentials: ai.credentials,
-      // A model call keeps the app running, so leaving the app does not cut off the answer.
-      generate(prompt, opts) {
+      connections: ai.connections,
+      resolve: ai.resolve,
+      models: ai.models,
+      describeModel: ai.describeModel,
+      offeredModel: ai.offeredModel,
+      ...createPicker(ai, settings.open),
+      onChange: ai.onChange,
+      registerFeatures: ai.registerFeatures,
+      // A model call keeps the app running, so leaving the app does not cut off the answer. However the call ends, it lets go.
+      async generate(prompt, opts) {
         const hold = keepRunning('AI 응답을 기다리는 중');
-        return ai.generate(prompt, opts).finally(hold.release);
+        try {
+          return await ai.generate(prompt, opts);
+        } finally {
+          hold.release();
+        }
       },
       decide: ai.decide,
-      providerModels: (provider, credential) => providerModels(provider, credential, ai.customModels()),
+      embed: ai.embed,
+      providerModels: (provider) => providerModels(provider, undefined, ai.customModels()),
       providerModelIds: (provider) => providerModelIds(provider, ai.customModels()),
       defaultModel,
-      thinkingLevel,
-      chooseCredential,
-      credentialGroups,
-      credentialLabel,
-      missingCredential,
+      reasoningOf: effectiveReasoning,
       isProvider,
+      connectionGroups,
+      decisionProviderOf,
+      defaultDecisionModel,
+      decisionModels,
     };
     expose(api);
-    return installSettingsUi(ai);
+    onCleanup(settings.remove);
   },
 });

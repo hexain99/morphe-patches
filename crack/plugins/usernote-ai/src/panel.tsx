@@ -2,23 +2,24 @@
 // fold open, the result, and the review. The note itself is the prompt to compress. Labels are upstream's.
 // The settings are this plugin's own: which provider to ask, with which of the ai plugin's
 // credentials, and the models. The credentials themselves are entered in the ai plugin's screen.
-import { type Ai, aiHelpers } from '../../ai/src/api.ts';
-import { type Provider, SETTINGS_PLACE } from '../../ai/src/credentials.ts';
-import type { OptionGroup } from '../../lib/kit.tsx';
+import { type Ai, SETTINGS_PLACE } from '../../ai/src/api.ts';
+import { type Option, SelectRow } from '../../lib/kit.tsx';
 import { Fragment, h, type Node, useState } from '../../lib/react.ts';
 import {
   applyToNote,
   buildPrompt,
   buildReviewPrompt,
   cleanupOutput,
+  connectionChoice,
   formatCount,
   generate,
   LEVEL_LABELS,
   type Level,
-  modelOptions,
   modelSetting,
+  offeredModels,
   type Purpose,
   REASONING_LABELS,
+  RECOMMENDED,
   ratioText,
   type Settings,
 } from './ai.ts';
@@ -42,15 +43,14 @@ export interface PanelProps {
   note: NoteField;
 }
 
-type Option = [label: string, value: string];
-
 const LEVEL_OPTIONS: Option[] = (['low', 'medium', 'high', 'maximum'] as const).map((level) => [LEVEL_LABELS[level], level]);
 const REASONING_OPTIONS: Option[] = (['low', 'medium', 'high'] as const).map((level) => [REASONING_LABELS[level], level]);
 
+/** A row's title, as the rows of the picker and of the other settings screens have it. */
 function Label(props: { text: string }) {
   const { Typo } = crack();
   return (
-    <Typo size="xs" weight="semibold" fontColor="lineGray2" leading="none" mt={8}>
+    <Typo size="sm" weight="medium">
       {props.text}
     </Typo>
   );
@@ -63,55 +63,6 @@ function Help(props: { text: string; error?: boolean }) {
       {props.text}
     </Typo>
   ) : null;
-}
-
-function SelectRow(props: { label: string; value: string; options?: Option[]; groups?: OptionGroup[]; onChange: (value: string) => void }) {
-  const { Select, Typo, View } = crack();
-  const groups: OptionGroup[] = props.groups || [['', props.options || []]];
-  const current = groups.flatMap(([, options]) => options).find(([, value]) => value === props.value);
-  return (
-    <View gap={8}>
-      <Label text={props.label} />
-      <Select.Root currentOption={{ value: props.value, label: current ? current[0] : props.value }} onChange={(option) => props.onChange(option.value)}>
-        <Select.Trigger />
-        <Select.Content>
-          {groups.map(([heading, options]) => (
-            <Fragment key={heading}>
-              {heading ? (
-                <Typo size="xs" fontColor="mutedForeground" ph={12} pt={8}>
-                  {heading}
-                </Typo>
-              ) : null}
-              {options.map(([label, value]) => (
-                <Select.Item key={value} value={value} label={label}>
-                  <Select.ItemText>{label}</Select.ItemText>
-                  <Select.ItemIndicator />
-                </Select.Item>
-              ))}
-            </Fragment>
-          ))}
-        </Select.Content>
-      </Select.Root>
-    </View>
-  );
-}
-
-function LineRow(props: { label: string; value: string; onChange: (value: string) => void; placeholder?: string; secret?: boolean }) {
-  const { Input, View } = crack();
-  return (
-    <View gap={8}>
-      <Label text={props.label} />
-      <Input
-        accessibilityLabel={props.label}
-        value={props.value}
-        placeholder={props.placeholder}
-        secureTextEntry={props.secret}
-        autoCapitalize="none"
-        autoCorrect={false}
-        onChangeText={props.onChange}
-      />
-    </View>
-  );
 }
 
 function AreaRow(props: { label: string; value: string; onChange: (value: string) => void; placeholder: string; minHeight: number }) {
@@ -153,79 +104,48 @@ function Stats(props: { left: string; right?: string }) {
   );
 }
 
-const CUSTOM_MODEL = '_custom';
-const OTHER_MODELS: OptionGroup = ['기타', [['모델명 직접 입력', CUSTOM_MODEL]]];
-
-/** The model and reasoning choices of one purpose, for the provider chosen. */
+/** The model and reasoning choices of one purpose, among the models of the connection chosen. */
 function ModelRows(props: { draft: Settings; ai: Ai; purpose: Purpose; edit: (change: Partial<Settings>) => void }) {
-  const { draft, purpose, edit } = props;
+  const { draft, ai, purpose, edit } = props;
   const review = purpose === 'review';
   const modelKey = modelSetting(draft.provider, purpose);
   const reasoningKey = review ? 'reviewReasoningLevel' : 'reasoningLevel';
-  const label = review ? '검토 AI 모델' : '작성/압축 AI 모델';
-  const options = modelOptions(draft.provider, purpose, aiHelpers().chooseCredential(props.ai.credentials(), draft.provider, draft.credential));
-  const [customProvider, setCustomProvider] = useState<Provider | null>(null);
-  const allowsCustom = draft.provider === 'openrouter' || draft.provider === 'openai';
-  const listed = options.some(([, group]) => group.some(([, id]) => id === draft[modelKey]));
-  const custom = allowsCustom && (customProvider === draft.provider || !listed);
   return (
     <Fragment>
-      {options.length ? (
-        <Fragment>
-          <SelectRow
-            label={label}
-            value={custom ? CUSTOM_MODEL : draft[modelKey]}
-            groups={allowsCustom ? options.concat([OTHER_MODELS]) : options}
-            onChange={(value) => {
-              if (value === CUSTOM_MODEL) {
-                setCustomProvider(draft.provider);
-                edit({ [modelKey]: '' });
-              } else {
-                setCustomProvider(null);
-                edit({ [modelKey]: value });
-              }
-            }}
-          />
-          {custom ? (
-            <LineRow
-              label={`${label} (직접 입력)`}
-              value={draft[modelKey]}
-              placeholder={review ? '비워두면 작성/압축 AI 모델 사용' : draft.provider === 'openrouter' ? '예: openai/gpt-6.2-sol' : '모델명 직접 입력'}
-              onChange={(value) => edit({ [modelKey]: value })}
-            />
-          ) : null}
-        </Fragment>
-      ) : (
-        <LineRow label={label} value={draft[modelKey]} placeholder={review ? '비워두면 작성/압축 AI 모델 사용' : '모델명 직접 입력'} onChange={(value) => edit({ [modelKey]: value })} />
-      )}
+      <ai.AiModelRow
+        operation="generate"
+        connection={connectionChoice(draft)}
+        model={draft[modelKey]}
+        label={review ? '검토 AI 모델' : '작성/압축 AI 모델'}
+        recommended={RECOMMENDED[purpose]}
+        // OpenRouter serves any model slug. The other providers' settings hold only a model they list.
+        typed={draft.provider === 'openrouter' || draft.provider === 'openai'}
+        placeholder={review ? '비워두면 작성/압축 AI 모델 사용' : draft.provider === 'openrouter' ? '예: openai/gpt-6.2-sol' : '모델명 직접 입력'}
+        onChange={(model) => edit({ [modelKey]: model })}
+      />
       <SelectRow label={review ? '검토 추론 강도' : '작성/압축 추론 강도'} value={draft[reasoningKey]} options={REASONING_OPTIONS} onChange={(value) => edit({ [reasoningKey]: value })} />
     </Fragment>
   );
 }
 
 /**
- * Which credential to call with, among every provider's. The provider is the credential's. The one
- * a call would use shows: the provider's first while none is chosen.
+ * Which connection to call, among every provider's. The provider is the connection's. The one a
+ * call would use shows: the provider's first while none is chosen. A chosen one that was removed
+ * stays chosen, shown as removed, and no call is made until the user chooses another.
  */
 function ProviderRows(props: { draft: Settings; ai: Ai; edit: (change: Partial<Settings>) => void }) {
-  const { draft, edit } = props;
-  const { chooseCredential, credentialGroups, missingCredential } = aiHelpers();
-  const credentials = props.ai.credentials();
-  const chosen = chooseCredential(credentials, draft.provider, draft.credential);
+  const { draft, ai, edit } = props;
   return (
     <Fragment>
-      {credentials.length ? (
-        <SelectRow
-          label="사용할 연결"
-          value={chosen?.id ?? ''}
-          groups={credentialGroups(credentials)}
-          onChange={(value) => {
-            const credential = credentials.find(({ id }) => id === value);
-            if (credential) edit({ provider: credential.provider, credential: credential.id });
-          }}
-        />
-      ) : null}
-      <Help text={missingCredential(chosen, draft.provider)} error />
+      <ai.AiConnectionRow
+        operation="generate"
+        choice={connectionChoice(draft)}
+        label="사용할 연결"
+        onChange={(_choice, connection) => {
+          // A model the newly chosen connection's account does not offer gives way to one it does.
+          if (connection) edit({ provider: connection.provider, credential: connection.id, ...offeredModels(draft, connection) });
+        }}
+      />
       <Help text={`API 키 등 연결 정보는 ${SETTINGS_PLACE}에서 등록하며, 로어 인젝터 등 AI를 쓰는 다른 기능과 함께 사용합니다.`} />
     </Fragment>
   );

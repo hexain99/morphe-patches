@@ -75,7 +75,8 @@ interface ReactNative {
   /** Android's back button. A handler that returns true takes the press; the one added last asks first. */
   BackHandler: { addEventListener(type: 'hardwareBackPress', handler: () => boolean): { remove(): void } };
   StatusBar: { currentHeight?: number };
-  Linking: { openURL(url: string): Promise<void> };
+  /** `openSettings` opens the app's page in Android's settings. */
+  Linking: { openURL(url: string): Promise<void>; openSettings(): Promise<void> };
   /** A native module by name, or null when the app has none. Its methods are the module's own. */
   TurboModuleRegistry: { get(name: string): unknown };
   /** On Android the state is 'active' in the foreground and 'background' otherwise. */

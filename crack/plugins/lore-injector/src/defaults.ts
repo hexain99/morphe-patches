@@ -124,9 +124,9 @@ export function defaultSettings() {
     autoExtPack: '자동추출',
     autoExtMaxRetries: 2,
     autoExtApiType: 'key',
-    /** The ID of the ai plugin's credential that generation uses, among those of the API type. Empty or unknown: the first. */
+    /** The ID of the ai plugin's connection that generation uses, among those of the API type. Empty: the first. One that is gone is not replaced: nothing is generated until the user chooses again. */
     autoExtCredential: '',
-    /** Likewise for embeddings, among the Gemini credentials. */
+    /** Likewise for embeddings, among the Gemini connections. */
     embeddingCredential: '',
     autoExtDeepSeekThinking: false,
     autoExtDeepSeekReasoning: 'high',
@@ -273,8 +273,13 @@ export function defaultSettings() {
     refinerUseDynamic: true,
     refinerTopics: allRefinerTopics(),
     refinerPromptVersion: prompts.REFINER_PROMPT_VERSION,
-    /** Asks a decision model first, and checks only the replies it doubts. Which Decisions API follows the API connection (decide.ts). */
+    /** Asks a decision model first, and checks only the replies it doubts. */
     refinerDecisionEnabled: false,
+    /**
+     * The ID of the ai plugin's credential whose decision model is asked. Empty: the API connection's,
+     * when its provider has a Decisions API. Otherwise none is asked until one is chosen (decide.ts).
+     */
+    refinerDecisionCredential: '',
     /** The model on OpenRouter's Decisions API. */
     refinerDecisionModel: '~typesafe/jev-latest',
     /** The model on Gemini's Decisions API. OpenAI's serves only gpt-6-luna. */
@@ -329,6 +334,9 @@ const OPTIONAL_SETTINGS = {
   batchExtTurnsPerBatch: 'number',
   batchExtOverlap: 'number',
   batchExtMaxAttempts: 'number',
+  // Text and URL conversion's prompt and schema, as the userscript's prompt editor saves them.
+  importPrompt: 'string',
+  importSchema: 'string',
 } as const;
 
 interface Kinds {

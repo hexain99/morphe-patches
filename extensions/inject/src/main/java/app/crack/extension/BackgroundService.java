@@ -6,6 +6,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
@@ -16,6 +17,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 
 import com.facebook.react.ReactApplication;
@@ -135,6 +137,40 @@ public final class BackgroundService extends Service {
         if (running == null) return;
         if (tasks.isEmpty()) running.finish();
         else running.show();
+    }
+
+    /**
+     * Whether Android exempts the app from battery optimization. Without the exemption, Doze and the
+     * phone maker's own battery savers may still stop the app while the service runs.
+     */
+    static boolean ignoresBatteryOptimizations() {
+        Context context = ScriptLoader.context();
+        PowerManager power = (PowerManager) context.getSystemService(POWER_SERVICE);
+        return power.isIgnoringBatteryOptimizations(context.getPackageName());
+    }
+
+    /**
+     * Opens Android's dialog that asks the user to exempt the app, which needs the permission
+     * REQUEST_IGNORE_BATTERY_OPTIMIZATIONS the patch declares. A phone without that dialog gets the
+     * list of exempt apps, and one without either the app's own settings.
+     */
+    @SuppressLint("BatteryLife")
+    static void requestIgnoreBatteryOptimizations() {
+        Context context = ScriptLoader.context();
+        Uri app = Uri.parse("package:" + context.getPackageName());
+        Intent[] intents = {
+                new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app),
+                new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app),
+        };
+        for (int i = 0; ; i++) {
+            try {
+                context.startActivity(intents[i].addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return;
+            } catch (ActivityNotFoundException e) {
+                if (i == intents.length - 1) throw e;
+            }
+        }
     }
 
     /** Runs the headless task while any task holds the service, on the main thread as React Native requires. */

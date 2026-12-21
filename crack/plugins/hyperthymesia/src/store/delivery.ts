@@ -9,7 +9,7 @@ import type { Orm } from '../../../lib/database.ts';
 import { errorMessage, isRecord } from '../../../lib/util.ts';
 
 /** Why an automatic reminder was recalled, as a record keeps it: a linking entry by its title. */
-export type Reason = { by: 'words'; words: readonly string[] } | { by: 'link'; from: { title: string } } | { by: 'meaning' };
+export type Reason = { by: 'words' | 'reply'; words: readonly string[] } | { by: 'link'; from: { title: string } } | { by: 'meaning' };
 
 /**
  * A reminder a message went out with: its entry, and whether the player picked it. Records older
@@ -28,7 +28,7 @@ export interface Reminder {
 function parseReason(value: unknown): Reason | undefined {
   if (!isRecord(value)) return undefined;
   if (value.by === 'meaning') return { by: 'meaning' };
-  if (value.by === 'words' && Array.isArray(value.words)) return { by: 'words', words: value.words.filter((word): word is string => typeof word === 'string') };
+  if ((value.by === 'words' || value.by === 'reply') && Array.isArray(value.words)) return { by: value.by, words: value.words.filter((word): word is string => typeof word === 'string') };
   if (value.by === 'link' && isRecord(value.from) && typeof value.from.title === 'string') return { by: 'link', from: { title: value.from.title } };
   return undefined;
 }

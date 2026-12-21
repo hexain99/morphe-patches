@@ -28,6 +28,11 @@ export const recallCheck = sqliteTable('recall_check', {
   chatId: text('chat_id').primaryKey(),
 });
 
+/** The rooms whose player lets automatic recall also search the story's last reply, below the draft's own words. */
+export const replyRecall = sqliteTable('reply_recall', {
+  chatId: text('chat_id').primaryKey(),
+});
+
 /** The rooms whose player lets a decision model check each finished reply against the memories it speaks of. */
 export const replyCheck = sqliteTable('reply_check', {
   chatId: text('chat_id').primaryKey(),
@@ -56,9 +61,10 @@ export const delivery = sqliteTable(
 /**
  * What wrote a room's checkpoint: a batch learned on a wake or by 지금 배우기, the player's edit, delete,
  * or 되돌리기 of an entry, a collection turned on, off, or to another release, a rewind after the
- * chat was rewritten, or taking out what messages the player deleted supported.
+ * chat was rewritten, taking out what messages the player deleted supported, or the player's reset
+ * of everything the room remembered.
  */
-export type CheckpointCause = 'learn' | 'learn_now' | 'edit' | 'delete' | 'restore' | 'pin' | 'rewind' | 'forget';
+export type CheckpointCause = 'learn' | 'learn_now' | 'edit' | 'delete' | 'restore' | 'pin' | 'rewind' | 'forget' | 'reset';
 
 /**
  * A checkpoint has one predecessor, except a root. A room's chain has no collection; a collection's

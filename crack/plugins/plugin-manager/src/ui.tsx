@@ -12,6 +12,8 @@ import type { Installed, Manager, Offer } from './manager.ts';
 import { hostOf } from './manifest.ts';
 
 export const TITLE = '플러그인 관리';
+/** The ai plugin's row; this row goes after it, or first without that plugin. */
+const AFTER = 'AI 연결 설정';
 
 const WARNING =
   '플러그인은 이 앱이 할 수 있는 모든 것을 할 수 있음: 로그인된 계정으로 대화하고 크래커를 쓰며, 앱에 저장된 API 키와 파일을 읽을 수 있음. 앱을 설치하는 것과 같으니 만든 사람을 믿을 수 있을 때만 설치할 것.';
@@ -145,7 +147,7 @@ function ManagerScreen(props: { manager: Manager; navigation: Navigation }) {
 export function installSettingsUi(manager: Manager): () => void {
   const screen = defineScreen('plugin-manager/plugins', (props) => <ManagerScreen manager={manager} navigation={props.navigation} />);
   const unregister = screen.register();
-  const unwrap = registerSettingRow(TITLE, () => screen.open());
+  const unwrap = registerSettingRow(TITLE, () => screen.open(), AFTER);
   return () => {
     unwrap();
     unregister();

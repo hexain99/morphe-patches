@@ -97,3 +97,41 @@ export function normalizeLoreEntry<T extends Entry>(entry: T, opts: { turn?: num
   }
   return e;
 }
+
+const union = (...lists: (string[] | undefined)[]) => Array.from(new Set(lists.flatMap((list) => list || []).filter(Boolean)));
+
+/**
+ * Joins the entries a conversion's pieces gave that are one entity: the same name and kind, with
+ * "relationship" and "rel", "promise" and "prom" counted as one. Lists are joined, summaries
+ * merged level by level, the later piece's state wins, and each score is the higher one.
+ * Entries without a name are dropped. As mergeImportedEntries in the userscript's importer.
+ */
+export function mergeImportedEntries(entries: Entry[]): Entry[] {
+  const merged = new Map<string, Entry>();
+  for (const raw of entries) {
+    if (!raw.name) continue;
+    const type = (raw.type || 'concept').toLowerCase();
+    const key = `${type === 'relationship' ? 'rel' : type === 'promise' ? 'prom' : type}|${raw.name.trim().toLowerCase()}`;
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, cloneJson(raw));
+      continue;
+    }
+    const state = raw.state || existing.state;
+    existing.triggers = union(existing.triggers, raw.triggers);
+    existing.entities = union(existing.entities, raw.entities);
+    const signature = (event: { summary: string }) => event.summary.trim().toLowerCase();
+    existing.eventHistory = [...(existing.eventHistory || []), ...(raw.eventHistory || [])].filter(
+      (event, index, all) => !!signature(event) && all.findIndex((other) => signature(other) === signature(event)) === index,
+    );
+    existing.summary = mergeLoreSummary(existing.summary, raw.summary, existing.name, state);
+    existing.inject = mergeLoreSummary(existing.inject, raw.inject || raw.summary, existing.name, state);
+    existing.embed_text = mergeText(existing.embed_text || '', raw.embed_text || '', 500);
+    existing.state = state;
+    existing.detail = { ...existing.detail, ...raw.detail };
+    existing.callState = { ...existing.callState, ...raw.callState };
+    existing.timeline = { ...existing.timeline, ...raw.timeline };
+    for (const score of ['imp', 'sur', 'emo'] as const) existing[score] = Math.max(existing[score] || 0, raw[score] || 0);
+  }
+  return Array.from(merged.values());
+}

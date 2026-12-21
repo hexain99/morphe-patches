@@ -43,6 +43,8 @@ export interface ChatContext {
 const WORDS_NEEDED = 2;
 /** The most reminders one draft gets by links alone. */
 const LINKED = 3;
+/** The most reminders one draft gets by the words of the reply it answers. */
+const REPLIED = 2;
 
 /** The sentence an entry adds to a message: its text on one line. */
 export const statement = (entry: Pick<Entry, 'body'>): string => entry.body.replace(/\s*\n\s*/g, ' ').trim();
@@ -55,19 +57,22 @@ export const sameClaim = (a: Pick<Entry, 'body'>, b: Pick<Entry, 'body'>): boole
 
 /**
  * Whether the next reply already has the entry's statement, so repeating it adds nothing: the
- * player wrote it in the draft, the last exchange holds it, or one of Crack's memories that go
- * with every reply does. Only the statement itself counts, never a shared name or similar wording.
- * A long-term memory may not reach the reply, so it covers nothing, and neither does anything that
+ * player wrote it in the draft, the last exchange or the reply recall searched holds it, or one of
+ * Crack's memories that go with every reply does. Only the statement itself counts, never a shared
+ * name or similar wording. A long-term memory may not reach the reply, so it covers nothing, and neither does anything that
  * was not read.
  */
-export function isCovered(entry: Pick<Entry, 'body'>, draft: string, context: ChatContext): boolean {
+export function isCovered(entry: Pick<Entry, 'body'>, draft: string, context: ChatContext, reply = ''): boolean {
   const said = claim(entry);
   if (!said) return true;
   const lastUser = context.recent ? context.recent.map((turn) => turn.role).lastIndexOf('user') : -1;
   const lastExchange = context.recent ? context.recent.slice(Math.max(lastUser, 0)) : [];
   const fresh = context.memory ? [...context.memory.shortTerm, ...context.memory.relationship, ...context.memory.goal] : [];
-  return [draft, ...lastExchange.map((turn) => turn.content), ...fresh].some((text) => fold(text).includes(said));
+  return [draft, reply, ...lastExchange.map((turn) => turn.content), ...fresh].some((text) => fold(text).includes(said));
 }
+
+/** The text of the story's newest reply among the messages, or '' when they hold none. */
+export const lastReply = (recent: readonly Turn[] | null): string => (recent || []).filter((turn) => turn.role === 'assistant').pop()?.content || '';
 
 const shares = (a: Match, b: Match) => a.terms.some((term) => b.terms.includes(term));
 
@@ -78,9 +83,10 @@ export interface Near {
 
 /**
  * Why an entry was recalled without being picked: the words of the draft it shares, as the player
- * wrote them, the entry the draft's words recalled that the graph links it to, or how close it is in meaning.
+ * wrote them, the words of the story's last reply it shares, the entry the draft's words recalled
+ * that the graph links it to, or how close it is in meaning.
  */
-export type Why = { by: 'words'; words: readonly string[] } | { by: 'link'; from: Entry } | { by: 'meaning' };
+export type Why = { by: 'words'; words: readonly string[] } | { by: 'reply'; words: readonly string[] } | { by: 'link'; from: Entry } | { by: 'meaning' };
 
 /** An entry recalled without being picked, with why. */
 export interface Recalled {
@@ -115,6 +121,20 @@ function linkedTo(view: RoomView, spoken: readonly Entry[], matches: readonly Ma
 }
 
 /**
+ * Of the matches that share enough words with a text, the entries the text speaks of: the best of
+ * those that answer to the same words, none where two are equally good, and none for the words
+ * already `answered`, which it adds the words it answers to.
+ */
+function spokenOf(qualified: readonly Match[], answered: Set<string>, unsure: ReadonlySet<number>): Entry[] {
+  return qualified.flatMap((match) => {
+    if (match.terms.some((term) => answered.has(term))) return [];
+    match.terms.forEach((term) => answered.add(term));
+    const tied = qualified.some((other) => other !== match && other.score === match.score && shares(other, match));
+    return tied || unsure.has(match.entry.revision) ? [] : [match.entry];
+  });
+}
+
+/**
  * The entries the draft recalls, best first: the ones its words recall, then at most `LINKED` of
  * the ones linked to what its words speak of. `skip` says which entries are out: those the player
  * picked or removed. Such an entry, or one already said, still brings what is linked to it, since
@@ -126,29 +146,38 @@ function linkedTo(view: RoomView, spoken: readonly Entry[], matches: readonly Ma
  * entries that answer to the same words is, and it passes the same checks. Both searches count by
  * rank alone, never by comparing their scores: an entry found both ways is first, and otherwise the
  * nearest entry stands next to the best match by words, before what is linked.
+ *
+ * `reply` is the story's last reply, in a room that also recalls by it, so a draft that only answers
+ * it ("of course") gets what the reply asked about. Its words recall as the draft's do, except for
+ * words the draft's own reminders answer to, and at most `REPLIED` such entries go after everything
+ * the draft recalls. They bring nothing linked, which only the draft's own words do.
  */
-export function recall(view: RoomView, draft: string, context: ChatContext, skip: (entry: Entry) => boolean, near: readonly Near[] = []): Recalled[] {
+export function recall(view: RoomView, draft: string, context: ChatContext, skip: (entry: Entry) => boolean, near: readonly Near[] = [], reply = ''): Recalled[] {
   const matches = view.matches(draft);
   const qualified = matches.filter((match) => match.terms.length >= WORDS_NEEDED);
   // What a message not learned from yet speaks of may have changed with it, so an entry that later turns can change waits.
   const unsure = new Set((context.tail || []).flatMap((text) => view.matches(text).flatMap((match) => (match.entry.mutable && match.terms.length >= WORDS_NEEDED ? [match.entry.revision] : []))));
-  const passes = (entry: Entry) => !unsure.has(entry.revision) && !skip(entry) && !isCovered(entry, draft, context);
+  const passes = (entry: Entry) => !unsure.has(entry.revision) && !skip(entry) && !isCovered(entry, draft, context, reply);
   const answered = new Set<string>();
-  const spoken = qualified.flatMap((match) => {
-    if (match.terms.some((term) => answered.has(term))) return [];
-    match.terms.forEach((term) => answered.add(term));
-    const tied = qualified.some((other) => other !== match && other.score === match.score && shares(other, match));
-    return tied || unsure.has(match.entry.revision) ? [] : [match.entry];
-  });
+  const spoken = spokenOf(qualified, answered, unsure);
   // An entity and what is linked to it do not compete: the draft speaks of the entity also when one of those answered its words.
   const behind = qualified.flatMap((match) => (match.entry.kind === 'entity' && !spoken.includes(match.entry) && spoken.some((entry) => view.linked(entry).includes(match.entry)) ? [match.entry] : []));
   const byWords = qualified.flatMap((match): Recalled[] => (spoken.includes(match.entry) && passes(match.entry) ? [{ entry: match.entry, why: { by: 'words', words: wordsGiving(draft, match.terms) } }] : []));
   const linked = linkedTo(view, spoken.concat(behind), matches).filter((found) => passes(found.entry));
   const nearest = near.length ? view.entries.find((entry) => entry.revision === near[0].revision) : undefined;
-  if (!nearest || !passes(nearest)) return byWords.concat(linked.slice(0, LINKED));
-  const both = byWords.find((found) => found.entry === nearest);
-  const others = byWords.filter((found) => found.entry !== nearest && !sameClaim(found.entry, nearest));
-  const meant: Recalled = both || { entry: nearest, why: { by: 'meaning' } };
-  const result = both ? [meant, ...others] : [...others.slice(0, 1), meant, ...others.slice(1)];
-  return result.concat(linked.filter((found) => !result.some((each) => each.entry === found.entry) && !sameClaim(found.entry, nearest)).slice(0, LINKED));
+  const own = ((): Recalled[] => {
+    if (!nearest || !passes(nearest)) return byWords.concat(linked.slice(0, LINKED));
+    const both = byWords.find((found) => found.entry === nearest);
+    const others = byWords.filter((found) => found.entry !== nearest && !sameClaim(found.entry, nearest));
+    const meant: Recalled = both || { entry: nearest, why: { by: 'meaning' } };
+    const result = both ? [meant, ...others] : [...others.slice(0, 1), meant, ...others.slice(1)];
+    return result.concat(linked.filter((found) => !result.some((each) => each.entry === found.entry) && !sameClaim(found.entry, nearest)).slice(0, LINKED));
+  })();
+  if (!reply.trim()) return own;
+  const heard = view.matches(reply).filter((match) => match.terms.length >= WORDS_NEEDED);
+  const replied = spokenOf(heard, answered, unsure);
+  const byReply = heard.flatMap((match): Recalled[] =>
+    replied.includes(match.entry) && passes(match.entry) && !own.some((found) => found.entry === match.entry || sameClaim(found.entry, match.entry)) ? [{ entry: match.entry, why: { by: 'reply', words: wordsGiving(reply, match.terms) } }] : [],
+  );
+  return own.concat(byReply.slice(0, REPLIED));
 }

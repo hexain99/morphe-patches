@@ -14,7 +14,7 @@ import app.morphe.patcher.patch.patch
 @Suppress("unused")
 val chatTurnNumbersPatch = patch(
     name = "Number chat turns",
-    description = "Shows the turn number above each reply in story chats.",
+    description = "Shows the turn number at the bottom of each reply in story chats.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)

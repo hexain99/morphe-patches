@@ -3,10 +3,7 @@
 // with which of its credentials, and each purpose's model are settings here. The credentials
 // themselves and the request are the ai plugin's, shared with the other plugins.
 import * as v from 'valibot';
-import { type Ai, aiHelpers } from '../../ai/src/api.ts';
-import type { Credential, Provider } from '../../ai/src/credentials.ts';
-import type { GenerateOptions } from '../../ai/src/generate.ts';
-import type { OptionGroup } from '../../lib/kit.tsx';
+import { type Ai, type AiChoice, type AiConnection, type AiError, type AiFeature, aiHelpers, type AiModel, type GenerateOptions, type Provider, useAi } from '../../ai/src/api.ts';
 import { isRecord } from '../../lib/util.ts';
 import { COMMON_COMPRESSION_PROMPT, CONTROLLED_COMPRESSION_PROMPT, REVIEW_PROMPT } from './prompts.texts.ts';
 
@@ -38,7 +35,7 @@ export type ModelSetting = (typeof MODEL_SETTINGS)[Provider][Purpose];
 const DEFAULT_GEMINI_MODEL: Record<Purpose, string> = { generate: 'gemini-3.7-flash', review: 'gemini-3.1-pro-preview' };
 const DEFAULT_DEEPSEEK_MODEL: Record<Purpose, string> = { generate: 'deepseek-v4-flash', review: 'deepseek-v4-pro' };
 /** The models this feature recommends for a purpose, which their labels say. */
-const RECOMMENDED: Record<Purpose, string[]> = {
+export const RECOMMENDED: Record<Purpose, string[]> = {
   generate: ['gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'],
   review: ['gemini-3.1-pro-preview', 'gemini-2.5-pro'],
 };
@@ -46,19 +43,9 @@ const RECOMMENDED: Record<Purpose, string[]> = {
 /** The setting that holds a purpose's model for a provider. */
 export const modelSetting = (provider: Provider, purpose: Purpose): ModelSetting => MODEL_SETTINGS[provider][purpose];
 
-/**
- * The model choices of a provider for a purpose: the list the ai plugin holds for the provider and
- * the chosen credential, with the recommended ones marked. Empty for an OpenAI-compatible server,
- * which takes a typed name.
- */
-export function modelOptions(provider: Provider, purpose: Purpose, credential?: Credential | null): OptionGroup[] {
-  return aiHelpers().providerModels(provider, credential).map(([heading, options]) => [heading, options.map(([label, id]) => [label + (RECOMMENDED[purpose].includes(id) ? ' (권장)' : ''), id])]);
-}
-
 export const LEVEL_LABELS: Record<Level, string> = { low: '하', medium: '중', high: '상', maximum: '최상' };
 export const REASONING_LABELS: Record<Reasoning, string> = { low: '하', medium: '중', high: '상' };
 
-const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 /** A text, or '' when it is missing or not one. */
 const anyText = v.fallback(v.string(), '');
@@ -90,7 +77,7 @@ function settingsSchema() {
     v.fallback(v.custom<Record<string, unknown>>(isRecord), {}),
     v.object({
       provider: v.fallback(v.custom<Provider>(isProvider), 'gemini'),
-      /** The ID of the ai plugin's credential to use, among the provider's. Empty or unknown: the first. */
+      /** The ID of the ai plugin's connection to use, among the provider's. Empty: the first. */
       credential: anyText,
       compressionLevel: v.fallback(v.nullable(v.picklist(LEVELS)), null),
       /** Upstream's switch before its levels: on was the strongest level. */
@@ -129,6 +116,9 @@ export type Settings = v.InferOutput<ReturnType<typeof settingsSchema>>;
 /** Stored settings, with upstream's defaults for what is missing or invalid. */
 export const readSettings = (stored: unknown): Settings => v.parse(settingsSchema(), stored);
 
+/** Whom the settings have answer: the connection chosen, or the provider's first while none is chosen. */
+export const connectionChoice = (settings: Pick<Settings, 'provider' | 'credential'>): AiChoice => (settings.credential ? { kind: 'explicit', id: settings.credential, provider: settings.provider } : { kind: 'automatic', provider: settings.provider });
+
 /** The prompt for the writing model (buildPrompt). */
 export function buildPrompt(source: string, additionalPrompt: string, level: Level): string {
   const extra = additionalPrompt.trim() ? `\n\n[사용자 추가 지침]\n${additionalPrompt.trim()}` : '';
@@ -150,18 +140,28 @@ const TIMEOUT_MS = 120000;
 /** Each provider as error messages name it. */
 const PROVIDER_NAMES: Record<Provider, string> = { gemini: 'Gemini', firebase: 'Firebase AI Logic', deepseek: 'DeepSeek', anthropic: 'Anthropic', openrouter: 'OpenRouter', openai: 'OpenAI 호환', codex: 'ChatGPT (Codex)', antigravity: 'Google Antigravity' };
 
-/** Gemini's options for a reasoning level, as upstream sets them (buildGenerationConfig). */
-function geminiOptions(model: string, level: Reasoning): Pick<GenerateOptions, 'temperature' | 'thinkingConfig'> {
-  const name = model.trim().replace(/^models\//, '');
-  if (/^gemini-(?:(?:[3-9]|\d{2,})(?:\.|-)|[a-z]+$)/i.test(name)) return { thinkingConfig: { thinkingLevel: level } };
-  if (/^gemini-2\.5-/i.test(name)) return { temperature: 0.2, thinkingConfig: { thinkingBudget: { low: 1024, medium: 8192, high: 24576 }[level] } };
-  return { temperature: 0.2 };
+/** The thinking tokens upstream gives a model that takes a budget, for each level (buildGenerationConfig). */
+const BUDGETS: Record<Reasoning, number> = { low: 1024, medium: 8192, high: 24576 };
+/** Where each level falls among the values of a model that lacks one of the three: the weakest, the middle one, and the strongest. */
+const POSITION: Record<Reasoning, number> = { low: 0, medium: 0.5, high: 1 };
+
+/**
+ * A level as the model takes it, by what the ai plugin says of the model. A model with a thinking
+ * budget gets upstream's budget and temperature. A model that lacks one of the three levels has them spread
+ * over its own values, so DeepSeek, which thinks at "high" or "max" or not at all, has its thinking
+ * off for 하, "high" for 중, and "max" for 상.
+ */
+function reasoningOptions(model: AiModel | undefined, level: Reasoning): Pick<GenerateOptions, 'temperature' | 'reasoning' | 'reasoningBudget'> {
+  if (!model) return {};
+  if (model.budget) return { temperature: 0.2, reasoning: 'budget', reasoningBudget: Math.min(BUDGETS[level], model.budget.max) };
+  const values = model.reasoning.map(([, value]) => value).filter((value) => value !== 'default');
+  if (REASONINGS.every((each) => values.includes(each))) return { reasoning: level };
+  return values.length ? { reasoning: values[Math.round((values.length - 1) * POSITION[level])] } : {};
 }
 
 /**
  * What a purpose asks of the provider, apart from the credential to call with: its model, and its
- * reasoning level in that provider's terms. DeepSeek thinks at "high" or "max" or not at all, so 하
- * turns its thinking off.
+ * reasoning level as that model takes it.
  */
 export function requestOptions(settings: Settings, purpose: Purpose): Omit<GenerateOptions, 'credential'> {
   const { provider } = settings;
@@ -169,54 +169,65 @@ export function requestOptions(settings: Settings, purpose: Purpose): Omit<Gener
   const level = review ? settings.reviewReasoningLevel : settings.reasoningLevel;
   const model = settings[modelSetting(provider, purpose)].trim() || (review ? settings[modelSetting(provider, 'generate')].trim() : '');
   // As upstream calls: at once, one time, and with Gemini's own content filter.
-  const options = { model, timeoutMs: TIMEOUT_MS, maxRetries: 0 };
-  switch (provider) {
-    case 'deepseek':
-      return { ...options, deepSeekThinking: level !== 'low', deepSeekReasoning: level === 'high' ? 'max' : 'high' };
-    case 'anthropic':
-    case 'openrouter':
-    case 'openai':
-    case 'codex':
-    // Antigravity calls the model's tier of that name.
-    case 'antigravity':
-      return { ...options, openAIReasoning: level };
-    case 'gemini':
-    case 'firebase':
-      return { ...options, ...geminiOptions(model, level) };
+  return { model, timeoutMs: TIMEOUT_MS, maxRetries: 0, ...reasoningOptions(useAi().describeModel('generate', { provider }, model), level) };
+}
+
+/**
+ * The models to store when `connection` is chosen: each purpose's model that the connection cannot
+ * be asked for, as when a sign-in's account lacks it, gives way to the one the ai plugin offers in
+ * its place. A typed name stays.
+ */
+export function offeredModels(settings: Settings, connection: Pick<AiConnection, 'id' | 'provider'>): Partial<Settings> {
+  const ai = useAi();
+  const change: Partial<Settings> = {};
+  for (const purpose of ['generate', 'review'] as const) {
+    const key = modelSetting(connection.provider, purpose);
+    const model = ai.offeredModel('generate', connection.id, settings[key]);
+    if (model !== settings[key]) change[key] = model;
   }
+  return change;
+}
+
+export const PLUGIN = { id: 'usernote-ai', name: '유저노트 AI' };
+const FEATURES: Record<Purpose, { label: string; sends: string[] }> = {
+  generate: { label: '유저노트 작성·압축', sends: ['유저노트', '추가 지침'] },
+  review: { label: '유저노트 검토', sends: ['작성·압축 결과'] },
+};
+
+/** What the settings have each purpose ask of which connection, for the ai plugin's list of the features that use each. Both ask only when the user presses their button. */
+export function featuresOf(settings: Settings): AiFeature[] {
+  return (['generate', 'review'] as const).map((purpose) => ({
+    id: purpose,
+    label: FEATURES[purpose].label,
+    operation: 'generate',
+    choice: connectionChoice(settings),
+    model: requestOptions(settings, purpose).model,
+    sends: FEATURES[purpose].sends,
+    settings: { place: '유저노트 편집 화면 > AI 작성·압축·검토' },
+  }));
 }
 
 /** Sends the prompt and resolves to the model's answer, or rejects with a message for the user. */
-export async function generate(ai: Pick<Ai, 'credentials' | 'generate'>, prompt: string, settings: Settings, purpose: Purpose): Promise<string> {
+export async function generate(ai: Pick<Ai, 'resolve' | 'generate'>, prompt: string, settings: Settings, purpose: Purpose): Promise<string> {
   if (!prompt.trim()) throw new Error('AI에 보낼 내용이 비어 있음');
-  const { chooseCredential, missingCredential } = aiHelpers();
-  const credential = chooseCredential(ai.credentials(), settings.provider, settings.credential);
-  const missing = missingCredential(credential, settings.provider);
-  if (!credential || missing) throw new Error(missing);
-  const result = await ai.generate(prompt, { ...requestOptions(settings, purpose), credential: credential.id });
-  const answer = (result.text || '').trim();
-  if (answer) return answer;
-  // An HTTP error reads as upstream words it. Anything else is the requester's own account of it.
-  if (result.status >= 400) throw apiError(PROVIDER_NAMES[settings.provider], result.status, readJson(result.body || ''));
-  throw new Error(result.error || 'AI 응답에서 텍스트를 찾지 못함');
+  const chosen = ai.resolve('generate', connectionChoice(settings));
+  if (!chosen.ok) throw new Error(chosen.reason);
+  const result = await ai.generate(prompt, { ...requestOptions(settings, purpose), credential: chosen.connection.id, feature: { plugin: PLUGIN.id, feature: purpose } });
+  if (!result.ok) throw new Error(failure(PROVIDER_NAMES[settings.provider], result.error));
+  const answer = result.value.text.trim();
+  if (!answer) throw new Error('AI 응답에서 텍스트를 찾지 못함');
+  return answer;
 }
 
-function readJson(raw: string): unknown {
-  if (!raw) return {};
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return { raw };
-  }
-}
-
-function apiError(name: string, status: number, data: unknown): Error {
-  const record = isRecord(data) ? data : {};
-  const error = isRecord(record.error) ? record.error : {};
-  const message = text(error.message) || text(record.message) || text(record.raw) || `HTTP ${status}`;
-  if (status === 401 || status === 403) return new Error(`${name} 인증 실패: ${message}`);
-  if (status === 429) return new Error(`${name} 사용량/요청 한도 초과: ${message}`);
-  return new Error(`${name} API 오류 (${status}): ${message}`);
+/**
+ * Why a call failed, for the user: upstream's wording for what a provider refused, by the ai
+ * plugin's code for it, and the ai plugin's own account of anything else.
+ */
+function failure(name: string, error: AiError): string {
+  if (error.code === 'authentication' && error.status) return `${name} 인증 실패 (HTTP ${error.status})`;
+  if (error.code === 'rate-limit') return `${name} 사용량/요청 한도 초과${error.status ? ` (HTTP ${error.status})` : ''}`;
+  if (error.code === 'provider' && error.status) return `${name} API 오류 (${error.status}): ${error.message}`;
+  return error.message;
 }
 
 /** Drops the code fence a model may wrap its answer in. */

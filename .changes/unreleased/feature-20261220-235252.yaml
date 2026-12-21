@@ -1,0 +1,3 @@
+kind: feature
+body: '**Crack:** List the features that use each connection in AI 연결 설정, warn before a removal about the features that will ask nobody, and show this run''s usage by connection and model'
+time: 2026-12-20T23:52:52.541802909Z

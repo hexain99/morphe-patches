@@ -11,6 +11,7 @@ const API_KEYS = [
   'autoExtApiType',
   'autoExtCredential',
   'embeddingCredential',
+  'refinerDecisionCredential',
   'autoExtKey',
   'autoExtVertexJson',
   'autoExtVertexLocation',

@@ -1,24 +1,20 @@
 // The lore injector's model calls: the generation options its settings call for, and the cost of
-// each call. The provider, which of its credentials to use, and each feature's model are the
-// injector's own settings. The credentials themselves are the ai plugin's, and so is the requester
+// each call. The provider, which of its connections to use, and each feature's model are the
+// injector's own settings. The connections themselves are the ai plugin's, and so is the requester
 // the calls go through. That requester sends every call at once, so the injector's calls wait for
 // each other here, as the userscript's do (callGeminiApi).
-import { type Ai, aiHelpers } from '../../../ai/src/api.ts';
-import type { Credential, Provider } from '../../../ai/src/credentials.ts';
-import type { GenerateOptions, ThinkingConfig, Usage } from '../../../ai/src/generate.ts';
+import { type Ai, type AiChoice, type AiErrorCode, type AiFeatureRef, aiHelpers, type GenerateOptions, type Provider, type Usage } from '../../../ai/src/api.ts';
 import type { Config, ThinkingFeature } from '../defaults.ts';
 import { serial } from '../util.ts';
 import { sleep } from '../../../lib/util.ts';
 import type { CallCost } from '../types.ts';
 import type { CostContext, CostLog } from './cost.ts';
 
-export type { ThinkingConfig };
-
-/** The ai plugin's options, with the provider and credential as the injector's settings name them, and where the cost goes. */
+/** The ai plugin's options, reasoning as `reasoning` and `reasoningBudget`, with the provider and credential as the injector's settings name them, and where the cost goes. */
 export interface GenerationOpts extends Omit<GenerateOptions, 'credential' | 'unfiltered' | 'scope'> {
   /** The provider, as the userscript names it: "key", the default, is Gemini. */
   apiType?: string;
-  /** The ID of the provider's credential to call with. The provider's first is used when it has none with this ID. */
+  /** The ID of the provider's connection to call. Empty: the provider's first. One that is gone is not replaced, and the call is not made. */
   credential?: string;
   deepSeekPromptOverridesEnabled?: boolean;
   costContext?: CostContext | null;
@@ -26,10 +22,15 @@ export interface GenerationOpts extends Omit<GenerateOptions, 'credential' | 'un
   skipGenerationQueue?: boolean;
 }
 
+/** What a call resolves to, as the injector's features and its logs have it: the ai plugin's result with the cost of the answer. */
 export interface GenerationResult {
+  /** The model's answer, or null with `error` saying why there is none. */
   text: string | null;
+  /** The HTTP status of the last answer, or 0 when there was none. */
   status: number;
   error: string | null;
+  /** Why there is no answer, as the ai plugin's stable code, for a feature to branch on. */
+  code?: AiErrorCode;
   retries: number;
   cost?: CallCost | null;
   finishReason?: string;
@@ -49,9 +50,23 @@ export function apiTypeOf(provider: Provider): string {
   return provider === 'gemini' ? 'key' : provider;
 }
 
+/**
+ * Whom settings have answer a provider: the connection with the stored ID, or the provider's first
+ * while the ID is empty, as it is until the user chooses. The stored ID is never changed here.
+ */
+export const connectionChoice = (provider: Provider, id: string | undefined): AiChoice => (id ? { kind: 'explicit', id, provider } : { kind: 'automatic', provider });
+
+export const PLUGIN = { id: 'lore-injector', name: '로어 인젝터' };
+
+/** The features the injector registers with the ai plugin, by what the cost log calls a call's feature. Every other writing call is the extraction's. */
+const REGISTERED: Partial<Record<string, string>> = { rerank: 'rerank', judge: 'judge', refine: 'refine', refineDecision: 'refine-decision', decide: 'refine-decision', embed: 'embed', importEmbed: 'embed', serverRestoreEmbed: 'embed' };
+
+/** The registered feature a call is made for, which the ai plugin's usage counts its answers under. */
+export const featureRef = (context: CostContext | null | undefined, fallback: string): AiFeatureRef => ({ plugin: PLUGIN.id, feature: REGISTERED[context?.feature ?? ''] ?? fallback });
+
 const UNSUPPORTED_API = '앱 버전은 Vertex 모드를 지원하지 않음. API 설정에서 Gemini API 키, DeepSeek, Anthropic API, OpenRouter, OpenAI 호환, Firebase AI Logic, ChatGPT (Codex), Google Antigravity 중 하나를 선택할 것.';
 
-const unsent = (error: string): GenerationResult => ({ text: null, status: 0, error, retries: 0 });
+const unsent = (error: string, code?: AiErrorCode): GenerationResult => ({ text: null, status: 0, error, ...(code ? { code } : {}), retries: 0 });
 
 /** How long after one queued call ends the next one starts, as in the userscript. */
 const GENERATION_GAP_MS = 250;
@@ -60,14 +75,15 @@ const GENERATION_GAP_MS = 250;
  * The ai plugin's requester as the injector calls it: unfiltered, and with every answer in the cost
  * log. Calls run one at a time, `gapMs` apart, except those that skip the queue.
  */
-export function createGenerate(ai: Pick<Ai, 'credentials' | 'generate'>, costs: CostLog, gapMs = GENERATION_GAP_MS): Generate {
+export function createGenerate(ai: Pick<Ai, 'resolve' | 'generate'>, costs: CostLog, gapMs = GENERATION_GAP_MS): Generate {
   const queue = serial();
   let lastEndedAt = 0;
 
   function record(usage: Usage, context: CostContext | null | undefined): CallCost | null {
     try {
       const ctx = context || { feature: 'unknown', chatKey: 'global' };
-      return costs.record({ chatKey: ctx.chatKey, feature: ctx.feature, ...usage });
+      const { tokens, ...counts } = usage;
+      return costs.record({ chatKey: ctx.chatKey, feature: ctx.feature, ...counts, estimated: tokens === 'estimated', uncounted: tokens === 'unknown' });
     } catch {
       return null;
     }
@@ -78,17 +94,13 @@ export function createGenerate(ai: Pick<Ai, 'credentials' | 'generate'>, costs: 
     const provider = providerOf(apiType);
     // A backup from the userscript can name its Vertex mode.
     if (!provider) return unsent(UNSUPPORTED_API);
-    const { chooseCredential, missingCredential } = aiHelpers();
-    const credential = chooseCredential(ai.credentials(), provider, chosen);
-    if (!credential) return unsent(missingCredential(credential, provider));
-    const answer = await ai.generate(prompt, { ...options, credential: credential.id, unfiltered: true, scope: costContext?.chatKey });
+    // Asked when the call leaves the queue, so a connection removed while it waited is not called, and no other is.
+    const connection = ai.resolve('generate', connectionChoice(provider, chosen));
+    if (!connection.ok) return unsent(connection.reason);
+    const answer = await ai.generate(prompt, { ...options, credential: connection.connection.id, unfiltered: true, scope: costContext?.chatKey, feature: featureRef(costContext, 'extract') });
     const logged = answer.usage.map((usage) => record(usage, costContext));
-    const result: GenerationResult = { text: answer.text, status: answer.status, error: answer.error, retries: answer.retries };
-    if (answer.text != null) {
-      result.cost = logged[logged.length - 1];
-      result.finishReason = answer.finishReason;
-    }
-    return result;
+    if (!answer.ok) return { text: null, status: answer.error.status ?? 0, error: answer.error.message, code: answer.error.code, retries: answer.retries };
+    return { text: answer.value.text, status: 200, error: null, retries: answer.retries, cost: logged[logged.length - 1], finishReason: answer.value.finishReason };
   }
 
   return (prompt, opts = {}) => {
@@ -96,7 +108,7 @@ export function createGenerate(ai: Pick<Ai, 'credentials' | 'generate'>, costs: 
     return queue(async () => {
       const waitMs = lastEndedAt + gapMs - Date.now();
       if (waitMs > 0) await sleep(waitMs);
-      if (opts.signal?.aborted) return unsent('aborted');
+      if (opts.signal?.aborted) return unsent('취소됨', 'cancelled');
       try {
         return await callNow(prompt, opts);
       } finally {
@@ -140,36 +152,6 @@ function featureThinkingKey(feature: string | undefined): ThinkingFeature {
   return 'autoExt';
 }
 
-export function geminiThinkingConfigForModel(model: string, mode: string, budget: number): ThinkingConfig {
-  const m = model.toLowerCase();
-  const raw = (mode || 'default').toLowerCase();
-  if (!raw || raw === 'default') return {};
-  const isGemini3 = /^gemini-(([3-9]|\d{2,})(\.|-)|[a-z]+$)/.test(m);
-  const isGemini25 = m.includes('gemini-2.5');
-  const isThinking20 = m.includes('gemini-2.0-flash-thinking');
-  if (isGemini3 || isThinking20) {
-    if (raw === 'budget') {
-      const b = Math.max(0, budget);
-      return { thinkingLevel: b >= 4096 ? 'high' : b >= 2048 ? 'medium' : b >= 1024 ? 'low' : 'minimal' };
-    }
-    if (raw === 'off') return { thinkingLevel: 'minimal' };
-    return ['minimal', 'low', 'medium', 'high'].includes(raw) ? { thinkingLevel: raw } : {};
-  }
-  if (isGemini25) {
-    if (raw === 'off') return m.includes('pro') ? {} : { thinkingBudget: 0 };
-    if (raw === 'budget') return { thinkingBudget: Math.max(-1, budget) };
-    const budgets = new Map([
-      ['minimal', 512],
-      ['low', 1024],
-      ['medium', 2048],
-      ['high', 4096],
-    ]);
-    const thinkingBudget = budgets.get(raw);
-    if (thinkingBudget !== undefined) return { thinkingBudget };
-  }
-  return {};
-}
-
 /**
  * A feature's reasoning setting for an OpenAI-compatible API. A feature without one of its own
  * uses the extraction's. The settings screen shows this value, and requests are built from it.
@@ -188,63 +170,97 @@ export function geminiBudgetSetting(config: Config, feature: ThinkingFeature): n
   return config[`${feature}Budget`] || config.autoExtBudget || 2048;
 }
 
-function openAIReasoningForFeature(config: Config, feature: string | undefined): string {
-  const selected = openAIReasoningSetting(config, featureThinkingKey(feature));
-  if (selected === 'default' || selected === 'budget' || selected === 'off') return 'off';
-  return selected;
+/**
+ * The settings that hold a feature's reasoning for each provider, which the userscript keeps apart:
+ * Gemini's with a budget, DeepSeek's, and one for every provider that takes an effort.
+ */
+const REASONING_SETTINGS: Record<Provider, 'Reasoning' | 'DeepSeekReasoning' | 'OpenAIReasoning'> = {
+  gemini: 'Reasoning',
+  firebase: 'Reasoning',
+  deepseek: 'DeepSeekReasoning',
+  anthropic: 'OpenAIReasoning',
+  openrouter: 'OpenAIReasoning',
+  openai: 'OpenAIReasoning',
+  codex: 'OpenAIReasoning',
+  antigravity: 'OpenAIReasoning',
+};
+
+/** DeepSeek's reasoning for every feature without a choice of its own: the switch and the strength of the API connection. */
+const deepSeekMainReasoning = (config: Config): string => (config.autoExtDeepSeekThinking ? config.autoExtDeepSeekReasoning || 'high' : 'off');
+
+/** A feature's stored reasoning for the provider in use. */
+export interface SavedReasoning {
+  /** What requests name, with what the feature inherits worked out. The ai plugin puts it in the provider's terms. */
+  reasoning: string;
+  /** The thinking tokens for "budget", where the provider's setting has them. */
+  budget?: number;
+  /** What the settings screen shows as chosen. */
+  shown: string;
+  /** Stores a choice the settings screen made. */
+  set: (target: Config, value: string) => void;
 }
 
-function deepSeekReasoningForFeature(config: Config, feature: string | undefined): { thinking: boolean; reasoning: string } {
-  const key = featureThinkingKey(feature);
-  const globalThinking = config.autoExtDeepSeekThinking;
-  const globalReasoning = config.autoExtDeepSeekReasoning || 'high';
-  const selected = (key === 'autoExt' ? (globalThinking ? globalReasoning : 'off') : (config[`${key}DeepSeekReasoning`] || 'default').trim()) || 'default';
-  if (selected === 'off') return { thinking: false, reasoning: globalReasoning };
-  if (['high', 'max'].includes(selected)) return { thinking: true, reasoning: selected };
-  return { thinking: globalThinking, reasoning: globalReasoning };
+/** A feature's reasoning as the settings hold it for the provider in use. An API type this plugin cannot call reads Gemini's. */
+export function savedReasoning(config: Config, feature: ThinkingFeature): SavedReasoning {
+  const family = REASONING_SETTINGS[providerOf(config.autoExtApiType) ?? 'gemini'];
+  if (family === 'OpenAIReasoning') {
+    const reasoning = openAIReasoningSetting(config, feature);
+    return { reasoning, shown: reasoning, set: (target, value) => void (target[`${feature}OpenAIReasoning`] = value) };
+  }
+  if (family === 'Reasoning') {
+    const reasoning = geminiReasoningSetting(config, feature);
+    return { reasoning, budget: geminiBudgetSetting(config, feature), shown: reasoning, set: (target, value) => void (target[`${feature}Reasoning`] = value) };
+  }
+  const main = deepSeekMainReasoning(config);
+  if (feature === 'autoExt') {
+    return {
+      reasoning: main,
+      shown: main,
+      set(target, value) {
+        target.autoExtDeepSeekThinking = value !== 'off';
+        if (value === 'high' || value === 'max') target.autoExtDeepSeekReasoning = value;
+      },
+    };
+  }
+  const own = (config[`${feature}DeepSeekReasoning`] || 'default').trim() || 'default';
+  return { reasoning: ['off', 'high', 'max'].includes(own) ? own : main, shown: own, set: (target, value) => void (target[`${feature}DeepSeekReasoning`] = value) };
 }
 
 /** The generation options the settings call for, for one feature. */
 export function buildGenerationOpts(config: Config, overrides: GenerationOpts = {}, costContext: CostContext | null = null): GenerationOpts {
   const feature = costContext?.feature;
-  const deepSeek = deepSeekReasoningForFeature(config, feature);
-  const opts: GenerationOpts = {
+  const saved = savedReasoning(config, featureThinkingKey(feature));
+  return {
     apiType: config.autoExtApiType || 'key',
     credential: config.autoExtCredential,
-    deepSeekThinking: deepSeek.thinking,
-    deepSeekReasoning: deepSeek.reasoning,
+    reasoning: saved.reasoning,
+    ...(saved.budget === undefined ? {} : { reasoningBudget: saved.budget }),
     deepSeekJsonSystemPrompt: config.deepSeekJsonSystemPrompt || '',
     deepSeekPromptOverridesEnabled: config.deepSeekPromptOverridesEnabled,
-    openAIReasoning: openAIReasoningForFeature(config, feature),
     model: configuredModel(config, 'autoExtModel') || generationFallbackModel(config),
     maxRetries: config.autoExtMaxRetries || 1,
     responseMimeType: 'application/json',
     costContext,
     ...overrides,
   };
-  // Gemini's thinking options, for Gemini through either API and for an API type this plugin cannot call.
-  if (!['deepseek', 'anthropic', 'openrouter', 'openai', 'codex', 'antigravity'].includes(opts.apiType || 'key')) {
-    const key = featureThinkingKey(feature);
-    const model = opts.model || '';
-    const thinkingConfig = { ...opts.thinkingConfig, ...geminiThinkingConfigForModel(model, geminiReasoningSetting(config, key), geminiBudgetSetting(config, key)) };
-    if (model.includes('pro') && thinkingConfig.thinkingLevel === 'minimal') thinkingConfig.thinkingLevel = 'low';
-    if (Object.keys(thinkingConfig).length) opts.thinkingConfig = thinkingConfig;
-    else delete opts.thinkingConfig;
-  }
-  return opts;
 }
 
+/** Whom the settings have embed: a Gemini connection, whichever provider generates. */
+export const embeddingChoice = (config: Config): AiChoice => connectionChoice('gemini', config.embeddingCredential);
+
 /**
- * Why the API the settings choose cannot be called with the ai plugin's credentials, or '' when it
- * can. Embeddings are Gemini's whichever provider generates, so they need a Gemini credential.
+ * Why the API the settings choose cannot be called on the ai plugin's connections, or '' when it
+ * can. Embeddings are Gemini's whichever provider generates, so they need a Gemini connection.
  */
-export function apiMissingReason(config: Config, credentials: readonly Credential[], purpose: 'generate' | 'embed' = 'generate'): string {
-  const { chooseCredential, missingCredential } = aiHelpers();
-  if (purpose === 'embed') return missingCredential(chooseCredential(credentials, 'gemini', config.embeddingCredential), 'gemini');
+export function apiMissingReason(config: Config, resolve: Ai['resolve'], purpose: 'generate' | 'embed' = 'generate'): string {
+  if (purpose === 'embed') {
+    const embedder = resolve('embed', embeddingChoice(config));
+    return embedder.ok ? '' : embedder.reason;
+  }
   const provider = providerOf(config.autoExtApiType);
   if (!provider) return UNSUPPORTED_API;
-  const missing = missingCredential(chooseCredential(credentials, provider, config.autoExtCredential), provider);
-  if (missing) return missing;
+  const writer = resolve('generate', connectionChoice(provider, config.autoExtCredential));
+  if (!writer.ok) return writer.reason;
   return provider === 'openai' && !configuredModel(config, 'autoExtModel') ? 'OpenAI 호환 모델명 필요.' : '';
 }
 

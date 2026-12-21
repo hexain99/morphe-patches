@@ -2,20 +2,17 @@
 // the chosen models valid when the provider changes. Each provider's models are the ai plugin's
 // (ai/src/models.ts). The userscript's Vertex provider is left out; its Firebase mode is the ai
 // plugin's Firebase AI Logic here.
-import { aiHelpers } from '../../../ai/src/api.ts';
-import type { Credential } from '../../../ai/src/credentials.ts';
+import { type AiBudget, type AiConnection, aiHelpers, useAi } from '../../../ai/src/api.ts';
 import type { Option, OptionGroup } from '../../../lib/kit.tsx';
 import type { Config, ThinkingFeature } from '../defaults.ts';
 import {
   configuredModel,
   CUSTOM_MODEL_SETTING,
   generationFallbackModel,
-  geminiBudgetSetting,
-  geminiReasoningSetting,
   MODEL_SETTINGS,
   type ModelSetting,
-  openAIReasoningSetting,
   providerOf,
+  savedReasoning,
 } from './generate.ts';
 
 export type { Option, OptionGroup };
@@ -40,22 +37,8 @@ export function apiTypeLabel(apiType: string): string {
   return apiType === 'vertex' ? 'Vertex JSON' : apiType;
 }
 
-export const EMBEDDING_MODELS: Option[] = [
-  ['gemini-embedding-001', 'gemini-embedding-001'],
-  ['gemini-embedding-2', 'gemini-embedding-2'],
-];
-
-const OTHER: OptionGroup = ['기타', [['모델명 직접 입력', CUSTOM_MODEL]]];
-
-/**
- * The models a feature's picker offers: the list the ai plugin holds for the provider and the
- * chosen credential, and a typed name. DeepSeek takes only its own models. Empty for an
- * OpenAI-compatible server, where every model is a typed name.
- */
-export function modelGroups(apiType: string, credential?: Credential | null): OptionGroup[] {
-  const groups = aiHelpers().providerModels(providerOf(apiType) ?? 'gemini', credential);
-  return !groups.length || apiType === 'deepseek' ? groups : groups.concat([OTHER]);
-}
+/** The embedding models the ai plugin lists for Gemini, whose connections embed whichever provider generates. */
+export const embeddingModels = (): Option[] => useAi().models('embed', { provider: 'gemini' }).map((model) => [model.label, model.id]);
 
 /** The features that call a model, as [label, settings prefix], for the per-feature reasoning choice. */
 export const REASONING_FEATURES: [label: string, feature: ThinkingFeature][] = [
@@ -69,108 +52,28 @@ export const REASONING_FEATURES: [label: string, feature: ThinkingFeature][] = [
 /** The features with a model of their own. The others use the extraction model. */
 const FEATURE_MODEL: Partial<Record<ThinkingFeature, ModelSetting>> = { rerank: 'rerankModel', temporalRecallJudge: 'temporalRecallJudgeModel', refiner: 'refinerModel' };
 
-function featureUsesGemini25(config: Config, feature: ThinkingFeature): boolean {
-  const model = configuredModel(config, FEATURE_MODEL[feature] ?? 'autoExtModel') || config.autoExtModel;
-  return model.toLowerCase().includes('gemini-2.5');
-}
-
 export interface ReasoningChoice {
   options: Option[];
   value: string;
-  /** Whether the thinking budget applies: a Gemini 2.5 model set to "budget". */
-  budget: boolean;
+  /** The limits of the thinking budget, when the choice is "budget". */
+  budget: AiBudget | undefined;
   set(config: Config, value: string): void;
 }
 
 /**
- * One feature's reasoning choice for the provider in use: its options, its value, and how to store
- * one. The value is the setting requests are built from, so a feature without a setting of its own
- * shows the one it inherits.
+ * One feature's reasoning choice: the values its model takes, as the ai plugin describes the model,
+ * the one in use, and how to store one. The value is what a request with the stored setting acts as,
+ * so a feature without a setting of its own shows the one it inherits, and a stored value the model
+ * does not take shows as the one it is called with.
  */
 export function reasoningChoice(config: Config, feature: ThinkingFeature): ReasoningChoice {
-  const apiType = config.autoExtApiType || 'key';
-  // Codex and OpenRouter take a reasoning effort, as OpenAI-compatible servers do. Claude keeps
-  // the same setting as its effort, and Antigravity as the model's thinking tier.
-  if (apiType === 'openai' || apiType === 'openrouter' || apiType === 'codex' || apiType === 'anthropic' || apiType === 'antigravity') {
-    const key = `${feature}OpenAIReasoning` as const;
-    const setting = openAIReasoningSetting(config, feature);
-    return {
-      options:
-        apiType === 'antigravity'
-          ? [
-              ['기본값 (모델 기본)', 'default'],
-              ['Low', 'low'],
-              ['Medium', 'medium'],
-              ['High', 'high'],
-              ['XHigh (Neon, Hydrogen)', 'xhigh'],
-            ]
-          : apiType === 'anthropic'
-            ? [
-                ['기본값 (모델 기본)', 'default'],
-                ['Low', 'low'],
-                ['Medium', 'medium'],
-                ['High', 'high'],
-                ['XHigh', 'xhigh'],
-                ['Max', 'max'],
-              ]
-            : [
-              ['기본값', 'default'],
-              ['보내지 않음', 'off'],
-              ['None', 'none'],
-              ['Minimal', 'minimal'],
-              ['Low', 'low'],
-              ['Medium', 'medium'],
-              ['High', 'high'],
-              ['XHigh', 'xhigh'],
-              ['Max', 'max'],
-            ],
-      // Antigravity has fewer levels than the setting has values: the level a call is made at shows.
-      value: apiType === 'antigravity' ? (aiHelpers().thinkingLevel(setting) ?? 'default') : setting,
-      budget: false,
-      set: (target, value) => void (target[key] = value),
-    };
-  }
-  if (apiType === 'deepseek') {
-    const key = `${feature}DeepSeekReasoning` as const;
-    const main = feature === 'autoExt';
-    return {
-      options: [
-        ['기본값', 'default'],
-        ['끄기', 'off'],
-        ['High', 'high'],
-        ['Max', 'max'],
-      ],
-      value: main ? (config.autoExtDeepSeekThinking ? config.autoExtDeepSeekReasoning || 'high' : 'off') : config[key] || 'default',
-      budget: false,
-      set(target, value) {
-        if (!main) {
-          target[key] = value;
-          return;
-        }
-        target.autoExtDeepSeekThinking = value !== 'off';
-        if (value === 'high' || value === 'max') target.autoExtDeepSeekReasoning = value;
-      },
-    };
-  }
-  const key = `${feature}Reasoning` as const;
-  const gemini25 = featureUsesGemini25(config, feature);
-  let value = geminiReasoningSetting(config, feature);
-  if (!gemini25 && value === 'budget') {
-    const budget = geminiBudgetSetting(config, feature);
-    value = budget >= 4096 ? 'high' : budget >= 2048 ? 'medium' : budget >= 1024 ? 'low' : 'minimal';
-  }
-  const levels: Option[] = [
-    ['최소', 'minimal'],
-    ['낮음', 'low'],
-    ['보통', 'medium'],
-    ['높음', 'high'],
-  ];
-  return {
-    options: gemini25 ? ([['기본값', 'default'], ['끄기(2.5)', 'off']] as Option[]).concat(levels, [['예산', 'budget']]) : ([['기본값', 'default']] as Option[]).concat(levels),
-    value,
-    budget: gemini25 && value === 'budget',
-    set: (target, next) => void (target[key] = next),
-  };
+  const ai = useAi();
+  const name = configuredModel(config, FEATURE_MODEL[feature] ?? 'autoExtModel') || config.autoExtModel;
+  const model = ai.describeModel('generate', { provider: providerOf(config.autoExtApiType) ?? 'gemini' }, name);
+  const saved = savedReasoning(config, feature);
+  if (!model) return { options: [], value: saved.shown, budget: undefined, set: saved.set };
+  const value = ai.reasoningOf(model, saved.shown, saved.budget);
+  return { options: model.reasoning, value, budget: value === 'budget' ? model.budget : undefined, set: saved.set };
 }
 
 /** The API type whose model list a model is from, or '' for a name the user typed. Gemini's list ("key") is Firebase's too. */
@@ -214,6 +117,20 @@ const RETIRED_MODELS: Partial<Record<string, string>> = {
   'gemini-2.0-flash-001': 'gemini-3.5-flash',
   'gemini-2.0-flash-lite': 'gemini-3.1-flash-lite',
 };
+
+/**
+ * Makes each feature's model one the chosen connection can be asked: a model it cannot be asked
+ * for, as when a sign-in's account lacks it, gives way to the one the ai plugin offers in its
+ * place. A typed name stays. Changes the config in place.
+ */
+export function keepOfferedModels(config: Config, connection: Pick<AiConnection, 'id'>): void {
+  const ai = useAi();
+  for (const key of MODEL_SETTINGS) {
+    const model = configuredModel(config, key);
+    const offered = ai.offeredModel('generate', connection.id, model);
+    if (offered !== model) config[key] = offered;
+  }
+}
 
 /**
  * Makes each feature's model one the provider in use can serve: after the provider changes, and for

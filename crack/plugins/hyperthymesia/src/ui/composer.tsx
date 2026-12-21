@@ -90,6 +90,8 @@ function reasonOf(reminder: Pick<Reminder, 'origin' | 'why'>, writing: string): 
   switch (why.by) {
     case 'words':
       return `${writing}의 ${why.words.map((word) => `‘${word}’`).join(', ')}에 맞아 자동으로 떠올렸습니다.`;
+    case 'reply':
+      return `AI 답변 속 ${why.words.map((word) => `‘${word}’`).join(', ')}에 맞아 자동으로 떠올렸습니다.`;
     case 'link':
       return `떠올린 기억 ‘${why.from.title}’에 이어져 있어 함께 떠올렸습니다.`;
     case 'meaning':

@@ -2,8 +2,8 @@
 // drafts, memories, and replies, worked out from the stored choices the way the features work them
 // out, for the player to read in one place. A feature sends only from the chats that turned it on,
 // and everything else stays on the device.
-import type { Credential } from '../../../ai/src/credentials.ts';
-import { decisionModels, decisionProviderOf, defaultDecisionModel } from '../../../ai/src/decide.ts';
+import { type AiChoice, type AiConnection, type AiFeature, type AiFeatureRef, aiHelpers } from '../../../ai/src/api.ts';
+import { packConnection, packFeatureRef, PLUGIN, usable } from '../embed/cloud.ts';
 import type { SemanticState } from '../embed/semantic.ts';
 import type { LearnModel } from './learning.ts';
 
@@ -15,7 +15,7 @@ export type Feature = 'learn' | 'links' | 'replies' | 'checks' | 'semantic';
 
 export interface Destination {
   feature: Feature;
-  credential: Credential;
+  credential: AiConnection;
   /** The model asked, or '' for the connection's default. */
   model: string;
   /** For a check the learning connection answers: only the chats that learn ask it. */
@@ -40,23 +40,33 @@ export interface Destinations {
 }
 
 /** The connection with the ID, when its provider has decision models and it has a key. */
-export function decidable(credentials: readonly Credential[], id: string | undefined): Credential | undefined {
-  return id ? credentials.find((each) => each.id === id && decisionProviderOf(each.provider) && each.key) : undefined;
+export function decidable(credentials: readonly AiConnection[], id: string | undefined): AiConnection | undefined {
+  return id ? credentials.find((each) => each.id === id && !each.availability.decide) : undefined;
 }
 
-export function destinationsOf(chosen: { credentials: readonly Credential[]; learn: LearnModel | undefined; decider: string; decisionModel: string; semantic: SemanticState | undefined }): Destinations {
+/** The stored choices the destinations are worked out from. */
+export interface Chosen {
+  credentials: readonly AiConnection[];
+  learn: LearnModel | undefined;
+  decider: string;
+  decisionModel: string;
+  semantic: SemanticState | undefined;
+}
+
+export function destinationsOf(chosen: Chosen): Destinations {
   const { credentials, learn } = chosen;
   const learner = learn && credentials.find((each) => each.id === learn.credential);
   const learning: Destination[] = learn && learner ? [{ feature: 'learn', credential: learner, model: learn.model }] : [];
   const decider = decidable(credentials, chosen.decider || learn?.credential);
-  const provider = decider && decisionProviderOf(decider.provider);
-  const offered = provider && decisionModels(provider).some(([, options]) => options.some(([, id]) => id === chosen.decisionModel));
-  const check = (feature: Feature): Destination[] => (decider && provider ? [{ feature, credential: decider, model: offered ? chosen.decisionModel : defaultDecisionModel(provider), ...(chosen.decider ? {} : { learnersOnly: true }) }] : []);
+  const provider = decider && aiHelpers().decisionProviderOf(decider.provider);
+  const offered = provider && aiHelpers().decisionModels(provider).some(([, options]) => options.some(([, id]) => id === chosen.decisionModel));
+  const check = (feature: Feature): Destination[] => (decider && provider ? [{ feature, credential: decider, model: offered ? chosen.decisionModel : aiHelpers().defaultDecisionModel(provider), ...(chosen.decider ? {} : { learnersOnly: true }) }] : []);
   const rooms = [...(chosen.semantic?.chosen.values() || [])];
   const cloud = (chosen.semantic?.packs || []).flatMap(({ pack, installed, credential: id }): Destination[] => {
-    const credential = credentials.find((each) => each.id === id);
+    // What the encoder asks: the pack's chosen connection, and only while it can be asked.
+    const credential = pack.cloud && packConnection(credentials, pack.cloud, id);
     const users = rooms.filter((packId) => packId === pack.id).length;
-    return pack.cloud && installed && credential && users ? [{ feature: 'semantic', credential, model: pack.cloud.model, pack: { title: pack.title, rooms: users } }] : [];
+    return pack.cloud && installed && credential && usable(credential) && users ? [{ feature: 'semantic', credential, model: pack.cloud.model, pack: { title: pack.title, rooms: users } }] : [];
   });
   return {
     turns: learning,
@@ -66,4 +76,57 @@ export function destinationsOf(chosen: { credentials: readonly Credential[]; lea
     learnerGone: !!learn && !learner,
     deciderGone: !!chosen.decider && !decider,
   };
+}
+
+/** The feature a call is made for, as the ai plugin's usage counts it: one of those `featuresOf` registers. */
+export const featureRef = (feature: 'learn' | 'links' | 'replies'): AiFeatureRef => ({ plugin: PLUGIN.id, feature });
+
+const KINDS = ['turns', 'drafts', 'memories', 'replies'] as const;
+
+/** The names the player knows the features and what they send by, and the option a check reads while it asks the learning connection. */
+export interface FeatureWords {
+  features: Record<Feature, string>;
+  data: Record<(typeof KINDS)[number], string>;
+  sameAsLearning: string;
+}
+
+/**
+ * The features as the ai plugin lists them under the connections they use: whom each chooses now,
+ * and what it sends there, which is what `destinationsOf` says it sends. A feature whose connection
+ * is gone or not chosen sends nothing. Every one of them sends only from the chats that turned it on.
+ */
+export function featuresOf(chosen: Chosen, words: FeatureWords, settings: AiFeature['settings']): AiFeature[] {
+  const sent = destinationsOf(chosen);
+  const sends = (to: (destination: Destination) => boolean) => KINDS.filter((kind) => sent[kind].some(to)).map((kind) => words.data[kind]);
+  const modelOf = (feature: Feature) => KINDS.flatMap((kind) => sent[kind]).find((each) => each.feature === feature)?.model;
+  const explicit = (id: string | undefined): AiChoice => (id ? { kind: 'explicit', id } : { kind: 'unselected' });
+  const check = (feature: 'links' | 'replies'): AiFeature => ({
+    id: feature,
+    label: words.features[feature],
+    operation: 'decide',
+    choice: explicit(chosen.decider || chosen.learn?.credential),
+    ...(!chosen.decider && chosen.learn ? { inherited: words.sameAsLearning } : {}),
+    model: modelOf(feature) ?? chosen.decisionModel,
+    sends: sends((each) => each.feature === feature || each.feature === 'checks'),
+    chats: {},
+    settings,
+  });
+  const rooms = [...(chosen.semantic?.chosen.values() || [])];
+  const packs = (chosen.semantic?.packs || []).flatMap(({ pack, installed, credential }): AiFeature[] => {
+    const { cloud } = pack;
+    if (!cloud || !installed) return [];
+    return [
+      {
+        id: packFeatureRef(cloud).feature,
+        label: `${words.features.semantic} · ${pack.title}`,
+        operation: 'embed',
+        choice: credential ? { kind: 'explicit', id: credential, provider: cloud.provider } : { kind: 'unselected' },
+        model: cloud.model,
+        sends: sends((each) => each.feature === 'semantic' && each.pack?.title === pack.title),
+        chats: { enabled: rooms.filter((id) => id === pack.id).length },
+        settings,
+      },
+    ];
+  });
+  return [{ id: 'learn', label: words.features.learn, operation: 'generate', choice: explicit(chosen.learn?.credential), model: chosen.learn?.model, sends: sends((each) => each.feature === 'learn'), chats: {}, settings }, check('links'), check('replies'), ...packs];
 }

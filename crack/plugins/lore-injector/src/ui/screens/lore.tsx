@@ -34,14 +34,14 @@ function entryScreen(entryId: number): Screen {
     }
 
     async function embed(target: LoreEntry) {
-      const missing = apiMissingReason(store.settings.config, app.ai.credentials(), 'embed');
+      const missing = apiMissingReason(store.settings.config, app.ai.resolve, 'embed');
       if (missing) {
         ui.alert(`검색 준비 실패: ${missing}`);
         return;
       }
       setBusy(true);
       try {
-        await app.embeddings.ensure(target, buildEmbeddingOpts(store.settings.config, app.ai.credentials(), { model: embeddingModel(ui) }, { feature: 'embed', chatKey: 'global' }));
+        await app.embeddings.ensure(target, buildEmbeddingOpts(store.settings.config, app.ai.resolve, { model: embeddingModel(ui) }, { feature: 'embed', chatKey: 'global' }));
       } catch (error) {
         ui.alert(`검색 준비 실패: ${errorMessage(error)}`);
       }

@@ -9,6 +9,7 @@ import { isRecord } from './util.ts';
 export type Color =
   | 'background'
   | 'border'
+  | 'brandForeground'
   | 'brandStroke'
   | 'card'
   | 'destructive'
@@ -231,6 +232,8 @@ interface DialogOptions {
   /** A button shows only when it has a label. */
   primaryLabel?: string;
   secondaryLabel?: string;
+  /** Whether tapping outside the dialog dismisses it. Default true. */
+  backdropDismiss?: boolean;
 }
 
 interface DesignSystem {
@@ -259,6 +262,8 @@ interface DesignSystem {
   RadioItem?: Component<RadioItemProps>;
   IconButton?: Component<IconButtonProps>;
   InputBar?: Component<InputBarProps>;
+  /** A 6 high track in `secondary` whose bar, in `brand`, animates to `value`, from 0 to 100. */
+  Progress?: Component<{ value: number }>;
 }
 
 const SELECT_PARTS = ['Root', 'Trigger', 'Content', 'Item', 'ItemText', 'ItemIndicator'] as const;

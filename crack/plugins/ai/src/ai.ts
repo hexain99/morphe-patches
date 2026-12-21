@@ -3,12 +3,17 @@
 import { uid } from 'uid/single';
 import { AbortError, type AbortSignalLike } from '@azure/abort-controller';
 import { type Authorization, authorize, completeLogin, type Crypto, fetchAntigravityQuota, type QuotaReading, refreshAntigravityTokens } from './antigravity.ts';
-import type { Ai, AiHelpers } from './api.ts';
+import type { Ai, AiHelpers, AiPicker } from './api.ts';
+import { type AiConnection, connectionOf, modelOf, modelsOf, offeredModel, resolveConnection } from './connections.ts';
 import { createDecide } from './decide.ts';
+import { createEmbed } from './embed.ts';
+import { type AiFeatureRef, createFeatures, type RegisteredFeature } from './features.ts';
 import { completeDeviceLogin, type DeviceCode, requestDeviceCode } from './codex.ts';
-import { type Credential, credentialOf, CREDENTIALS_DOCUMENT, type Provider, providerLabel, readCredentials } from './credentials.ts';
+import { type Credential, credentialLabel, credentialOf, CREDENTIALS_DOCUMENT, type Provider, providerLabel, readCredentials } from './credentials.ts';
 import { createGenerate, RENEW_MARGIN_MS } from './generate.ts';
 import { type CustomModel, customModelOf, CUSTOM_MODELS_DOCUMENT, readCustomModels } from './models.ts';
+import type { AiResult } from './result.ts';
+import { createUsageSummary, type UsageRow } from './usage.ts';
 import { exchangeOpenRouterCode, type OpenRouterAuthorization, openRouterAuthorize } from './openrouter.ts';
 import type { Documents } from '../../lib/documents.ts';
 import { errorMessage, sleep } from '../../lib/util.ts';
@@ -26,13 +31,19 @@ export interface AiPlatform {
   backoffMs?: number;
 }
 
-/** What other plugins get (Ai) apart from the helpers, and what this plugin's own settings screen changes the credentials with. */
-export interface AiStore extends Omit<Ai, keyof AiHelpers> {
+/** What other plugins get (Ai) apart from the helpers, and what only this plugin's own settings screen gets: the credentials and the means to change them. */
+export interface AiStore extends Omit<Ai, keyof AiHelpers | keyof AiPicker> {
+  /** The credentials as they are now, with what a request is made with. Other plugins get `connections()`. */
+  credentials(): readonly Credential[];
   /** Adds an empty credential for the provider, named after it, and returns it. */
   add(provider: Provider): Credential;
   /** Stores a changed credential in place of the one with its ID. */
   change(credential: Credential): void;
   remove(id: string): void;
+  /** The features the running plugins registered, each as its plugin describes it now. */
+  features(): RegisteredFeature[];
+  /** What the answers since the plugin started took, by connection, model, and feature. */
+  usage(): readonly UsageRow[];
   /** The user-defined custom models as they are now. */
   customModels(): readonly CustomModel[];
   /** Adds an empty custom model definition for the provider and returns it. */
@@ -64,8 +75,6 @@ export interface AiStore extends Omit<Ai, keyof AiHelpers> {
    * gives as the credential's key. Rejects with a message for the user, or "aborted".
    */
   openRouterLogin(id: string, authorization: OpenRouterAuthorization, pasted: string, signal: AbortSignalLike): Promise<void>;
-  /** Calls back when the credentials change, also once when the stored ones have loaded. Returns the undo. */
-  onChange(listener: () => void): () => void;
 }
 
 export function createAi(platform: AiPlatform): AiStore {
@@ -77,8 +86,16 @@ export function createAi(platform: AiPlatform): AiStore {
   let savedModels = false;
   let writing: Promise<unknown> = Promise.resolve();
   const listeners = new Set<() => void>();
+  /** The credentials as other plugins see them, made when first asked for after a change. */
+  let connections: readonly AiConnection[] | undefined;
+
+  function currentConnections(): readonly AiConnection[] {
+    connections ??= Object.freeze(credentials.map((credential) => connectionOf(credential, customModels)));
+    return connections;
+  }
 
   function changed(): void {
+    connections = undefined;
     listeners.forEach((listener) => {
       try {
         listener();
@@ -157,9 +174,32 @@ export function createAi(platform: AiPlatform): AiStore {
     }
   }
 
+  const stored = (id: string) => credentials.find((credential) => credential.id === id);
+  const features = createFeatures(warn);
+  const usage = createUsageSummary();
+
+  /**
+   * A call as plugins make it: the answers the provider billed are counted, under the connection as
+   * it is when the call starts and the feature the call names.
+   */
+  function counted<Args extends unknown[], Options extends { credential: string; feature?: AiFeatureRef }, Value>(call: (...args: [...Args, Options]) => Promise<AiResult<Value>>): (...args: [...Args, Options]) => Promise<AiResult<Value>> {
+    return async (...args) => {
+      const options = args[args.length - 1] as Options;
+      const credential = stored(options.credential);
+      const result = await call(...args);
+      if (credential) usage.record({ id: credential.id, name: credentialLabel(credential) }, options.feature, result.usage);
+      return result;
+    };
+  }
+
   return {
     ready: Promise.all([load(), loadCustomModels()]).then(() => {}),
     credentials: () => credentials,
+    connections: (operation) => (operation ? currentConnections().filter((connection) => connection.supports.includes(operation)) : currentConnections()),
+    resolve: (operation, choice) => resolveConnection(currentConnections(), operation, choice),
+    models: (operation, of) => modelsOf(currentConnections(), customModels, operation, of),
+    describeModel: (operation, of, id) => modelOf(currentConnections(), customModels, operation, of, id),
+    offeredModel: (operation, connection, model, from) => offeredModel(currentConnections(), customModels, operation, connection, model, from),
     add(provider) {
       const credential = credentialOf(uniqueId(credentials), provider, { name: newName(provider) });
       save(credentials.concat(credential));
@@ -178,7 +218,7 @@ export function createAi(platform: AiPlatform): AiStore {
       return entry;
     },
     changeModel(next) {
-      const normalized = customModelOf(next.id, next.provider, { model: next.model, label: next.label });
+      const normalized = customModelOf(next.id, next.provider, { model: next.model, label: next.label, reasoning: next.reasoning });
       saveModels(customModels.map((entry) => (entry.id === next.id ? normalized : entry)));
     },
     removeModel(id) {
@@ -217,7 +257,11 @@ export function createAi(platform: AiPlatform): AiStore {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    generate: createGenerate(fetch, (id) => credentials.find((credential) => credential.id === id), { renewed: signedIn, backoffMs: platform.backoffMs }),
-    decide: createDecide(fetch, (id) => credentials.find((credential) => credential.id === id)),
+    registerFeatures: features.register,
+    features: features.all,
+    usage: usage.rows,
+    generate: counted(createGenerate(fetch, stored, { renewed: signedIn, backoffMs: platform.backoffMs, customModels: () => customModels, warn })),
+    decide: counted(createDecide(fetch, stored, { warn })),
+    embed: counted(createEmbed(fetch, stored, { backoffMs: platform.backoffMs, warn })),
   };
 }

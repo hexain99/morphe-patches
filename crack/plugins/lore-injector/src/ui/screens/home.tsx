@@ -3,7 +3,7 @@ import type { App } from '../../app.ts';
 import type { Config } from '../../defaults.ts';
 import { applyPreset, PRESETS, resetSettings } from '../../lore/presets.ts';
 import { apiMissingReason } from '../../providers/generate.ts';
-import { EMBEDDING_MODELS } from '../../providers/models.ts';
+import { embeddingModels } from '../../providers/models.ts';
 import { chatKeyOf, type ChatRef } from '../../types.ts';
 import { OOC_FORMATS } from '../../upstream/prompts.texts.ts';
 import { type FieldSection, Fields, number, select, toggle } from '../fields.tsx';
@@ -24,7 +24,7 @@ export function homeStatus(app: App, chat: ChatRef): StatusChip[] {
   const { settings, db } = app.store;
   const config = settings.config;
   const chips: StatusChip[] = [];
-  const apiReady = !apiMissingReason(config, app.ai.credentials(), 'generate');
+  const apiReady = !apiMissingReason(config, app.ai.resolve, 'generate');
   chips.push({ label: 'API', value: apiReady ? '설정됨' : '미설정', ok: apiReady });
 
   const interval = Math.max(1, config.autoExtTurns || 8);
@@ -59,7 +59,7 @@ export function homeSections(config: Config): FieldSection[] {
       title: '검색 & 감지',
       fields: [
         toggle('의미로 찾기', '단어가 달라도 관련 로어 찾음. API/검색 준비 필요.', 'embeddingEnabled'),
-        select('의미 검색 모델', 'embeddingModel', 'gemini-embedding-001', EMBEDDING_MODELS, {
+        select('의미 검색 모델', 'embeddingModel', 'gemini-embedding-001', embeddingModels(), {
           notice: '의미 검색 모델을 변경했습니다. 기존 로어팩의 검색 준비를 다시 실행해 주세요.',
         }),
         toggle('추출 후 검색 준비', '새 로어를 의미 검색용으로 자동 준비함.', 'autoEmbedOnExtract'),

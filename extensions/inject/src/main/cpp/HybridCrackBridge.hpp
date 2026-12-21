@@ -60,6 +60,8 @@ class HybridCrackBridge : public HybridCrackBridgeSpec {
   std::shared_ptr<Promise<void>> setBackgroundProgress(const std::string& id, const std::string& text, double done, double total) override;
   std::shared_ptr<Promise<void>> setBackgroundLink(const std::string& id, const std::string& link) override;
   std::shared_ptr<Promise<void>> releaseBackground(const std::string& id) override;
+  bool ignoresBatteryOptimizations() override;
+  void requestIgnoreBatteryOptimizations() override;
   std::shared_ptr<Promise<bool>> embedAvailable() override;
   std::shared_ptr<Promise<std::unordered_map<std::string, double>>> embedFiles(const std::string& pack) override;
   std::shared_ptr<Promise<void>> embedDownload(const std::string& url, const std::string& pack, const std::string& file, const std::string& sha256) override;
