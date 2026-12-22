@@ -102,15 +102,23 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" changie
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
-      # The release notes come from change fragments, so a model writes them from the upstream commits' messages.
+      - name: Install uv
+        if: steps.merge.outputs.merged == 'true'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      # The release notes come from change fragments, so a model adds or rewrites them from the upstream
+      # commits' messages and the synced files.
       # A sync without its fragments is not pushed: the run fails, and the next run tries again.
       - name: Write change fragments
         if: steps.merge.outputs.merged == 'true'
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           RANGE: ${{ steps.merge.outputs.range }}
+          PYDANTIC_AI_NO_BANNER: 1
         run: |
-          .github/scripts/crack-change-fragments "$RANGE"
+          .github/scripts/crack-change-fragments.py "$RANGE"
           git add .changes/unreleased
           if ! git diff --cached --quiet; then
             git commit -m "chore(Crack): Describe the merged changes for the release notes"
@@ -192,6 +200,6 @@ jobs:
               --title "chore(Crack): Sync patch changes from upstream" \
               --body "Brings what the Crack patches gained upstream. Each sync commit lists the upstream commits it brings, and later syncs add commits here until this is merged.
 
-          A model wrote the change fragments in .changes/unreleased from the upstream commit messages, without reading the code. Check them before merging: edit or delete any on this branch."
+          A model wrote the change fragments in .changes/unreleased from the upstream commit messages, reading the code only where a message was unclear. Check them before merging: edit or delete any on this branch. A later sync can rewrite a fragment that its commits change further."
           fi
           gh workflow run release.yml --ref "$SYNC_BRANCH"
