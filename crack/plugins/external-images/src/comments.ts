@@ -1,5 +1,5 @@
-// The replies a story's author left under their pinned comment, or under their most liked comment
-// when they pinned none, where authors list their image addresses. Read with Crack's own API
+// A story author's pinned comment, or their most liked one when they pinned none, and the replies
+// they left under it, where authors list their image addresses. Read with Crack's own API
 // client, as its comment screens do in Crack 2.2.12:
 //   - GET /stories/<storyId>/comments/pinned answers the pinned comment (module 3698).
 //   - GET /stories/<storyId>/comments with { sort: 'likeCount.desc', limit } answers
@@ -10,17 +10,21 @@
 //   - A comment has _id, content, writer.nickname, isBlind, and isMaker, which is true for the
 //     story's author (modules 3705 and 4800).
 import { cursorTrail, isRecord } from '../../lib/util.ts';
+import { importSiranLink, isSiranLink } from './template.ts';
+import type { Setup } from './template.ts';
 
 /** Crack's API client: a GET that resolves to the response's body. */
 export type CrackGet = (path: string, params?: Record<string, unknown>) => Promise<unknown>;
 
-export interface AuthorReplies {
-  /** The author's comment the replies are under, and whether it is the story's pinned one. */
+export interface AuthorNotes {
+  /** The author's comment, and whether it is the story's pinned one. */
   comment: { nickname: string; content: string; pinned: boolean };
-  /** The texts of the author's replies, oldest first. */
+  /** The texts of the author's replies to it, oldest first. */
   replies: Array<string>;
-  /** The image addresses in those replies, each once, in order. */
+  /** The image addresses in the comment and those replies, each once, in order. */
   urls: Array<string>;
+  /** The setups that preview links in the comment and those replies stand for. */
+  linked: Array<Setup>;
   /** Whether the comment has more replies than were read. */
   truncated: boolean;
 }
@@ -76,6 +80,19 @@ export function urlsIn(text: string): Array<string> {
   return urls;
 }
 
+/** An address with the quotes and closed parentheses a query may hold unencoded. */
+const LINK_IN_TEXT = /https?:\/\/(?:[^\s<>"`()[\]|\\^]|\([^\s<>"`()[\]|\\^]*\))+/g;
+
+/**
+ * The setups that preview links in a text stand for. A link's last code may end in "_" or ")", so
+ * only what a sentence, a quote, or bold text puts after a link is left out.
+ */
+function linkedSetups(text: string): Array<Setup> {
+  return (text.match(LINK_IN_TEXT) ?? [])
+    .map((link) => importSiranLink(link.replace(/[.,;:!?'*]+$/, '')))
+    .filter((setup) => setup !== null);
+}
+
 /**
  * The author's comment the story pinned, or else their most liked one on the first page of the
  * story's comments, or null.
@@ -95,13 +112,10 @@ async function authorsComment(
 }
 
 /**
- * The author's replies under the story's pinned comment of theirs, or else under their most liked
- * comment on the first page, or null when neither is found. Rejects when Crack's API fails.
+ * The story's pinned comment of the author's, or else their most liked comment on the first page,
+ * with their replies under it, or null when neither is found. Rejects when Crack's API fails.
  */
-export async function readAuthorReplies(
-  get: CrackGet,
-  storyId: string,
-): Promise<AuthorReplies | null> {
+export async function readAuthorNotes(get: CrackGet, storyId: string): Promise<AuthorNotes | null> {
   const base = `/stories/${storyId}/comments`;
   const found = await authorsComment(get, base);
   if (!found) {
@@ -143,6 +157,7 @@ export async function readAuthorReplies(
   }
 
   const writer = found.comment.writer;
+  const text = [found.comment.content, ...replies].join('\n');
   return {
     comment: {
       nickname: isRecord(writer) && typeof writer.nickname === 'string' ? writer.nickname : '',
@@ -150,7 +165,8 @@ export async function readAuthorReplies(
       pinned: found.pinned,
     },
     replies,
-    urls: urlsIn(replies.join('\n')),
+    urls: urlsIn(text).filter((url) => !isSiranLink(url)),
+    linked: linkedSetups(text),
     truncated,
   };
 }

@@ -29,6 +29,7 @@ import {
   geminiRequest,
   openAIChatRequest,
   openAIMessagesRequest,
+  openAIRequest,
   openAIResponsesRequest,
   openRouterRequest,
 } from './request.ts';
@@ -41,6 +42,7 @@ const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const FIREBASE_BASE = 'https://firebasevertexai.googleapis.com/v1beta';
 const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
+const OPENAI_URL = 'https://api.openai.com/v1/responses';
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const CODEX_URL = 'https://chatgpt.com/backend-api/codex/responses';
 const ANTHROPIC_VERSION = '2023-06-01';
@@ -284,6 +286,16 @@ export function providerModel(call: ModelCall): ProviderModel | AiError {
         url: ANTHROPIC_URL,
         headers: { 'x-api-key': credential.key, 'anthropic-version': ANTHROPIC_VERSION },
         request: (opts) => anthropicRequest(opts, reasoning),
+      });
+    case 'openai-api':
+      if (!credential.key) {
+        return unsigned('OpenAI API 키 누락');
+      }
+      return made({
+        format: 'responses',
+        url: OPENAI_URL,
+        headers: bearer(credential.key),
+        request: (opts) => openAIRequest(opts, OPENAI_URL, model, reasoning),
       });
     case 'openrouter':
       if (!credential.key) {

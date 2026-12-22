@@ -90,7 +90,7 @@ export function EditorScreen(props: {
   const { chat, store } = props;
   /** The setup being edited, or null until the room's saved one has been read. */
   const [setup, setSetup] = useState<Setup | null>(null);
-  const [fromAi, setFromAi] = useState(false);
+  const [drafted, setDrafted] = useState(false);
   /** Why the room's saved setup could not be read. Nothing is edited then, so it is not replaced. */
   const [unread, setUnread] = useState<string | null>(null);
   const [reads, setReads] = useState(0);
@@ -119,7 +119,7 @@ export function EditorScreen(props: {
     }
     setSetup(draft);
     setBadNames({});
-    setFromAi(true);
+    setDrafted(true);
   }, [visits]);
 
   if (!setup) {
@@ -173,13 +173,13 @@ export function EditorScreen(props: {
         {storyId ? (
           <LinkRow
             label={AI_TITLE}
-            desc="제작자가 고정 댓글(없으면 좋아요 많은 댓글)에 단 답글과 스토리 정보에서 이미지 주소 규칙을 찾습니다."
+            desc="제작자의 고정 댓글(없으면 좋아요 많은 댓글)과 그 답글, 스토리 정보에서 이미지 주소 규칙을 찾습니다."
             onPress={() => props.openDraft(storyId)}
           />
         ) : null}
         <TextRow
           label="템플릿 URL"
-          desc="값이 바뀌는 자리를 {이름}으로 적습니다. 시란 미리보기 링크를 붙여넣으면 변수로 바뀝니다."
+          desc="값이 바뀌는 자리를 {이름}으로 적습니다."
           value={setup.template}
           placeholder="https://…/{캐릭터}_{컷}.webp"
           onChange={(text) => edit(importSiranLink(text) ?? withTemplate(setup, text))}
@@ -195,7 +195,7 @@ export function EditorScreen(props: {
       </Section>
       {setup.params.length ? (
         <Section title="변수">
-          {fromAi ? <Note text="AI가 만든 초안입니다. 아직 저장되지 않았습니다." /> : null}
+          {drafted ? <Note text="초안입니다. 아직 저장되지 않았습니다." /> : null}
           {setup.params.map((param, at) => (
             // By position, so a card keeps its text boxes while its parameter is renamed.
             <ParamCard
@@ -259,7 +259,7 @@ export function EditorScreen(props: {
                   () => {
                     setSetup(EMPTY);
                     setBadNames({});
-                    setFromAi(false);
+                    setDrafted(false);
                     showToast(`이 ${scope}의 외부 이미지 설정을 지웠습니다`, 'ok');
                   },
                   (error: unknown) =>
@@ -283,7 +283,7 @@ export function EditorScreen(props: {
                 .save(chat, { ...setup, template: setup.template.trim() })
                 .then(
                   () => {
-                    setFromAi(false);
+                    setDrafted(false);
                     props.openGallery();
                   },
                   (error: unknown) =>

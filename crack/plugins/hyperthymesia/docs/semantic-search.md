@@ -79,7 +79,7 @@ Tract's Q8_0 format stores 32 signed weights with one half-precision scale. The 
 Cloud packs send data off the device instead of downloading files (see [Data sent to cloud models](data-sent.md)):
 
 - **Gemini Embedding 2 (`gemini-embedding-2`, 768 dimensions, cutoff 0.80):** sends entries' titles and bodies (32 per call, up to four calls at once), drafts rested 800 ms, (when enabled) replies or reply sentences, and the completed turns a learning chat with more than 120 known rows reads, through the Gemini connection picked for the pack.
-- **OpenAI `text-embedding-3-small` (768 dimensions, cutoff 0.39):** sent the same way through the OpenAI-compatible connection picked for it. `text-embedding-3-large` is not offered.
+- **OpenAI `text-embedding-3-small` (768 dimensions, cutoff 0.39):** sent the same way through the OpenAI API or OpenAI-compatible connection picked for it. `text-embedding-3-large` is not offered.
 
 Until a connection is picked for a cloud pack, or after it is removed, nothing is sent; no other connection stands in.
 

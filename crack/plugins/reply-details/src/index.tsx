@@ -37,10 +37,13 @@ import type { Component, Node } from '../../lib/react.ts';
 import { registerChatSettingRow, STORY_ADVANCED_SETTINGS_TITLE } from '../../lib/chat-screen.ts';
 import { crackIcon } from '../../lib/crack.ts';
 import { createCrackChat, nativeCrackRequest } from '../../lib/crack-chat.ts';
+import { openDatabase } from '../../lib/database.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
 import { cursorTrail, errorMessage, formatCount, isFunction, isRecord } from '../../lib/util.ts';
 import { costFinder, pricedReplies, startedAt, usageHistory } from './costs.ts';
 import { migrations } from './migrations.ts';
+import { replyCost } from './schema.ts';
+import { eq } from 'drizzle-orm/sql';
 
 const TITLE = '답변 정보';
 const SWITCH = '이 채팅에서 답변 정보 보기';
@@ -167,16 +170,6 @@ function readOff(text: string | null): Array<string> {
 }
 
 /** The costs a chat's stored document holds, by reply ID. */
-function readCosts(text: string | null): Map<string, number | null> {
-  const stored: unknown = text === null ? null : JSON.parse(text);
-  return new Map(
-    Object.entries(isRecord(stored) ? stored : {}).filter(
-      (entry): entry is [string, number | null] =>
-        entry[1] === null || typeof entry[1] === 'number',
-    ),
-  );
-}
-
 function errorText(error: unknown): string {
   const stack: unknown =
     typeof error === 'object' && error !== null ? (error as { stack?: unknown }).stack : undefined;
@@ -231,6 +224,7 @@ palace.plugin({
     const chats = new Map<string, ChatState>();
 
     const documents = pluginDocuments(db, migrations);
+    const { orm, ready } = openDatabase(db, migrations);
     // The chats the label is turned off in. Undefined until they are read, when no chat shows it.
     let off: Set<string> | undefined;
     let writing: Promise<unknown> = Promise.resolve();
@@ -421,9 +415,14 @@ palace.plugin({
     /** The chat's stored costs, which the first call reads and shows. */
     async function settledCosts(chatId: string, chat: ChatState) {
       if (!chat.settled) {
-        chat.settled = await documents
-          .read(`costs:${chatId}`)
-          .then(readCosts)
+        chat.settled = await ready
+          .then(() =>
+            orm
+              .select({ id: replyCost.messageId, cost: replyCost.cost })
+              .from(replyCost)
+              .where(eq(replyCost.chatId, chatId)),
+          )
+          .then((rows) => new Map(rows.map(({ id, cost }) => [id, cost])))
           .catch((error: unknown) => {
             logger.error(`Cannot read the costs of chat ${chatId}: ${errorMessage(error)}`);
             return new Map<string, number | null>();
@@ -464,7 +463,8 @@ palace.plugin({
             throw new Error('the story has no name');
           }
           const found = await findCosts(wanted, chat.title);
-          const settledBefore = settled.size;
+          const newlySettled: Array<{ chatId: string; messageId: string; cost: number | null }> =
+            [];
           for (const { id, start } of wanted) {
             const cost = found.get(id);
             if (cost !== undefined) {
@@ -472,6 +472,7 @@ palace.plugin({
             }
             if (cost !== undefined || Date.now() - start > CHARGED_WITHIN_MS) {
               settled.set(id, cost ?? null);
+              newlySettled.push({ chatId, messageId: id, cost: cost ?? null });
             } else {
               chat.lookups.set(id, (chat.lookups.get(id) ?? 0) + 1);
             }
@@ -479,9 +480,11 @@ palace.plugin({
           if (found.size) {
             notify();
           }
-          if (settled.size > settledBefore) {
-            await documents
-              .write(`costs:${chatId}`, JSON.stringify(Object.fromEntries(settled)))
+          if (newlySettled.length) {
+            await orm
+              .insert(replyCost)
+              .values(newlySettled)
+              .onConflictDoNothing()
               .catch((error: unknown) =>
                 logger.error(`Cannot save the costs of chat ${chatId}: ${errorMessage(error)}`),
               );

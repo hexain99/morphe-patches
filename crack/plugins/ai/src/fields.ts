@@ -47,6 +47,9 @@ const PROVIDER_FIELDS: { [P in Provider]: Array<CredentialField<FieldKeyOf<P>>> 
       secret: true,
     },
   ],
+  'openai-api': [
+    { kind: 'text', key: 'key', label: 'OpenAI API 키', placeholder: 'sk-...', secret: true },
+  ],
   openrouter: [
     {
       kind: 'text',

@@ -131,6 +131,16 @@ export function reasoningControls(
       return { reasoning: [DEFAULT, ['끄기', 'off'], ['High', 'high'], ['Max', 'max']] };
     case 'anthropic':
       return { reasoning: [MODEL_DEFAULT, ...EFFORTS, ['XHigh', 'xhigh'], ['Max', 'max']] };
+    case 'openai-api':
+      return {
+        reasoning: [
+          MODEL_DEFAULT,
+          ['None', 'none'],
+          ...EFFORTS,
+          ['XHigh', 'xhigh'],
+          ['Max', 'max'],
+        ],
+      };
     case 'antigravity':
       return { reasoning: [MODEL_DEFAULT, ...EFFORTS, ['XHigh (Neon, Hydrogen)', 'xhigh']] };
     case 'openrouter':
@@ -239,6 +249,7 @@ interface Reasonings {
   firebase: GeminiReasoning;
   deepseek: DeepSeekReasoning;
   anthropic: EffortReasoning;
+  'openai-api': EffortReasoning;
   openrouter: EffortReasoning;
   openai: EffortReasoning;
   codex: EffortReasoning;
@@ -271,6 +282,7 @@ const PROVIDER_REASONING: { [P in Provider]: (named: NamedReasoning) => Reasonin
       ? { thinking: false }
       : { thinking: true, effort: value === 'max' || value === 'xhigh' ? 'max' : 'high' },
   anthropic: effortReasoning,
+  'openai-api': effortReasoning,
   openrouter: effortReasoning,
   openai: effortReasoning,
   codex: effortReasoning,
@@ -281,7 +293,7 @@ const PROVIDER_REASONING: { [P in Provider]: (named: NamedReasoning) => Reasonin
  * What a call's reasoning becomes for its provider's request:
  * - Gemini, also through Firebase: a thinking level or a token budget, as the model takes it.
  * - DeepSeek: thinking off, or on at "high" or "max". Any other value is asked at "high".
- * - Claude: its effort. OpenRouter, an OpenAI-compatible server, and Codex: the reasoning effort,
+ * - Claude: its effort. OpenAI, OpenRouter, an OpenAI-compatible server, and Codex: the reasoning effort,
  *   left out for "default" and "off". Antigravity: the model's thinking tier.
  * Apart from DeepSeek's, a value the model does not take asks nothing, so the model thinks as it
  * does by itself.

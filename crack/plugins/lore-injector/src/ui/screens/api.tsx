@@ -125,10 +125,11 @@ function apiSections(
   const apiType = config.autoExtApiType || 'key';
   const provider = providerOf(apiType);
   const openAI = apiType === 'openai';
-  /** Codex and OpenRouter take a reasoning effort, Claude its effort, and Antigravity its thinking tier in the same setting. */
+  /** OpenAI, Codex, and OpenRouter take a reasoning effort, Claude its effort, and Antigravity its thinking tier in the same setting. */
   const antigravity = apiType === 'antigravity';
   const openAIReasoning =
     openAI ||
+    apiType === 'openai-api' ||
     apiType === 'openrouter' ||
     apiType === 'codex' ||
     apiType === 'anthropic' ||
@@ -207,13 +208,15 @@ function apiSections(
               ? 'Antigravity 모델의 생각 단계. 기본값은 모델마다 다름 (Neon·Hydrogen High, Carbon Medium, Claude Low). XHigh는 Gemini 4 Neon과 Hydrogen만 지원하고, 다른 모델은 High로 호출함.'
               : apiType === 'anthropic'
                 ? 'Claude의 effort. 생각과 응답에 쓰는 토큰 양을 정함. 기본값은 모델마다 다름 (Opus 5.5·Haiku 5.5 Medium, 나머지 High).'
-                : apiType === 'openrouter'
-                  ? 'OpenRouter의 reasoning.effort 설정. 기본값은 추론 파라미터를 보내지 않음. 선택한 모델이 지원하지 않아 거부하면 자동으로 빼고 재시도함.'
-                  : openAIReasoning
-                    ? '기본값은 추론 파라미터를 보내지 않음. 설정을 켠 경우 호환 서버가 거부하면 자동으로 빼고 재시도함.'
-                    : deepSeek
-                      ? '기본값은 위 DeepSeek 추론 설정을 따름. 기능별로 끄거나 High/Max를 따로 지정할 수 있음.'
-                      : 'Gemini 모델별 지원값에 맞춰 적용함. 맞지 않는 모델에는 생각 설정을 보내지 않음.',
+                : apiType === 'openai-api'
+                  ? 'OpenAI의 reasoning.effort 설정. 기본값은 추론 파라미터를 보내지 않음. None은 GPT-6 Luna 등 일부 모델만 지원함. 선택한 모델이 거부하면 자동으로 빼고 재시도함.'
+                  : apiType === 'openrouter'
+                    ? 'OpenRouter의 reasoning.effort 설정. 기본값은 추론 파라미터를 보내지 않음. 선택한 모델이 지원하지 않아 거부하면 자동으로 빼고 재시도함.'
+                    : openAIReasoning
+                      ? '기본값은 추론 파라미터를 보내지 않음. 설정을 켠 경우 호환 서버가 거부하면 자동으로 빼고 재시도함.'
+                      : deepSeek
+                        ? '기본값은 위 DeepSeek 추론 설정을 따름. 기능별로 끄거나 High/Max를 따로 지정할 수 있음.'
+                        : 'Gemini 모델별 지원값에 맞춰 적용함. 맞지 않는 모델에는 생각 설정을 보내지 않음.',
           ),
           modelField(config, '로어 추출/변환 모델', 'autoExtModel', true),
           ...reasoningFields(config, '로어 추출/변환', 'autoExt'),

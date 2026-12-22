@@ -37,6 +37,7 @@ const MODEL_SETTINGS = {
   firebase: { generate: 'geminiModel', review: 'geminiReviewModel' },
   deepseek: { generate: 'deepSeekModel', review: 'deepSeekReviewModel' },
   anthropic: { generate: 'anthropicModel', review: 'anthropicReviewModel' },
+  'openai-api': { generate: 'openAIApiModel', review: 'openAIApiReviewModel' },
   openrouter: { generate: 'openRouterModel', review: 'openRouterReviewModel' },
   openai: { generate: 'openAIModel', review: 'openAIReviewModel' },
   codex: { generate: 'codexModel', review: 'codexReviewModel' },
@@ -97,6 +98,7 @@ function settingsSchema() {
   const gemini = [...new Set([...providerModelIds('gemini'), ...providerModelIds('firebase')])];
   const deepSeek = providerModelIds('deepseek');
   const anthropic = providerModelIds('anthropic');
+  const openAIApi = providerModelIds('openai-api');
   const codex = providerModelIds('codex');
   const antigravity = providerModelIds('antigravity');
   return v.pipe(
@@ -117,6 +119,8 @@ function settingsSchema() {
       deepSeekReviewModel: oneOf(deepSeek, DEFAULT_DEEPSEEK_MODEL.review),
       anthropicModel: oneOf(anthropic, defaultModel('anthropic')),
       anthropicReviewModel: oneOf(anthropic, defaultModel('anthropic')),
+      openAIApiModel: oneOf(openAIApi, defaultModel('openai-api')),
+      openAIApiReviewModel: oneOf(openAIApi, defaultModel('openai-api')),
       openRouterModel: trimmed(defaultModel('openrouter')),
       openRouterReviewModel: trimmed(defaultModel('openrouter')),
       openAIModel: trimmed(''),
@@ -182,6 +186,7 @@ const PROVIDER_NAMES: Record<Provider, string> = {
   firebase: 'Firebase AI Logic',
   deepseek: 'DeepSeek',
   anthropic: 'Anthropic',
+  'openai-api': 'OpenAI',
   openrouter: 'OpenRouter',
   openai: 'OpenAI 호환',
   codex: 'ChatGPT (Codex)',

@@ -25,6 +25,7 @@ const API_TYPES: Array<Option> = [
   ['Gemini API Key', 'key'],
   ['DeepSeek', 'deepseek'],
   ['Anthropic API', 'anthropic'],
+  ['OpenAI API', 'openai-api'],
   ['OpenRouter', 'openrouter'],
   ['OpenAI 호환', 'openai'],
   ['Firebase AI Logic', 'firebase'],
@@ -92,7 +93,16 @@ export function reasoningChoice(config: Config, feature: ThinkingFeature): Reaso
 /** The API type whose model list a model is from, or '' for a name the user typed. Gemini's list ("key") is Firebase's too. */
 function listOf(
   m: string,
-): 'key' | 'deepseek' | 'anthropic' | 'openrouter' | 'openai' | 'codex' | 'antigravity' | '' {
+):
+  | 'key'
+  | 'deepseek'
+  | 'anthropic'
+  | 'openai-api'
+  | 'openrouter'
+  | 'openai'
+  | 'codex'
+  | 'antigravity'
+  | '' {
   if (m.startsWith('antigravity-')) {
     return 'antigravity';
   }
@@ -112,6 +122,7 @@ function listOf(
   for (const [apiType, provider] of [
     ['openrouter', 'openrouter'],
     ['codex', 'codex'],
+    ['openai-api', 'openai-api'],
     ['openai', 'openai'],
     ['key', 'gemini'],
     ['deepseek', 'deepseek'],
@@ -138,15 +149,22 @@ function compatible(m: string, apiType: string): boolean {
   if (apiType === 'deepseek') {
     return list === 'deepseek';
   }
-  // An OpenAI-compatible server has no built-in list, and may well serve a model the Codex, Claude, or OpenRouter list names.
+  // An OpenAI-compatible server has no built-in list, and may well serve a model the OpenAI, Codex, Claude, or OpenRouter list names.
   if (apiType === 'openai') {
-    return list === '' || list === 'codex' || list === 'anthropic' || list === 'openrouter';
+    return (
+      list === '' ||
+      list === 'codex' ||
+      list === 'openai-api' ||
+      list === 'anthropic' ||
+      list === 'openrouter'
+    );
   }
   return (
     list === '' ||
     list ===
       (apiType === 'codex' ||
       apiType === 'anthropic' ||
+      apiType === 'openai-api' ||
       apiType === 'openrouter' ||
       apiType === 'antigravity'
         ? apiType
@@ -246,6 +264,7 @@ export function normalizeApiModelDefaults(config: Config): void {
   if (
     apiType === 'codex' ||
     apiType === 'anthropic' ||
+    apiType === 'openai-api' ||
     apiType === 'openrouter' ||
     apiType === 'antigravity'
   ) {

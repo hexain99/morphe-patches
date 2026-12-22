@@ -4,9 +4,10 @@ import type { Migration } from '../../lib/database.ts';
 export const migrations: Migration[] = [
   {
     "sql": [
-      "CREATE TABLE `documents` (\n\t`name` text PRIMARY KEY NOT NULL,\n\t`text` text NOT NULL\n);\n"
+      "CREATE TABLE IF NOT EXISTS `documents` (\n\t`name` text PRIMARY KEY NOT NULL,\n\t`text` text NOT NULL\n);\n",
+      "\nCREATE TABLE IF NOT EXISTS `reply_cost` (\n\t`chat_id` text NOT NULL,\n\t`message_id` text NOT NULL,\n\t`cost` integer,\n\tPRIMARY KEY(`chat_id`, `message_id`)\n);\n"
     ],
-    "folderMillis": 1797941184675,
-    "hash": "e2a3215f9e30d016b69a3ac41168ee91e1deead93acfacde9dacff8a89c8bfff"
+    "folderMillis": 1797950311418,
+    "hash": "a38ab8c1330c6345274fe8fc49465c68c521fe6a7328730ca5757e2ca8e8f984"
   }
 ];

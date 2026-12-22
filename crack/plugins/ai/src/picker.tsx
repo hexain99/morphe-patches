@@ -217,17 +217,14 @@ export function createPicker(ai: PickerAi, openConnections: () => void): AiPicke
     const resolution = ai.resolve(operation, choiceAsked);
     const suffix = props.consequence ? ` ${props.consequence}` : '';
     if (!listed.length && !inherited) {
-      const provider =
-        props.providers?.length === 1
-          ? props.providers[0]
-          : 'provider' in choiceAsked
-            ? choiceAsked.provider
-            : undefined;
+      const providers =
+        props.providers ??
+        ('provider' in choiceAsked && choiceAsked.provider ? [choiceAsked.provider] : undefined);
       const removed = choice.kind === 'explicit' && !resolution.ok ? `${resolution.reason} ` : '';
       return (
         <Fragment>
           <Note
-            text={`${label}: ${removed}${noneFor(operation, provider)}${suffix}`}
+            text={`${label}: ${removed}${noneFor(operation, providers)}${suffix}`}
             tone={removed ? 'error' : undefined}
           />
           <Repair />

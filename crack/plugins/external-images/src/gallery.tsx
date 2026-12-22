@@ -11,7 +11,7 @@ import { findCopy } from '../../usernote-ai/src/crack.ts';
 import { crack, crackIcon, keyboardScreenLayout, showToast } from '../../lib/crack.ts';
 import type { ScreenChat } from '../../lib/chat-screen.ts';
 import { ButtonRow, Note } from '../../lib/kit.tsx';
-import { h, native, useEffect, useState } from '../../lib/react.ts';
+import { h, native, useEffect, useMemo, useRef, useState } from '../../lib/react.ts';
 import type { Node } from '../../lib/react.ts';
 import { useVisits } from '../../lib/screen.tsx';
 import type { Navigation } from '../../lib/screen.tsx';
@@ -25,8 +25,14 @@ import type { Gallery, GalleryGroup, GalleryImage } from './template.ts';
 
 const COLUMNS = 2;
 const INITIAL_ROWS = 6;
+/** How long, in ms, the shapes of images that load together wait to be laid out in one pass. */
+const SETTLE = 100;
+/** The rows below the screen that keep their layout too, since a fling outruns the list's report of it. */
+const ROWS_AHEAD = 2;
+/** What counts as seen: any part of a row, once the user has scrolled. */
+const SEEN = { itemVisiblePercentThreshold: 0, minimumViewTime: 0, waitForInteraction: true };
 /**
- * A tile's width over its height before its image loads, the narrowest it takes, and the widest
+ * A tile's width over its height before any image loads, the narrowest it takes, and the widest
  * that still shares a row. Authors' images are mostly landscape, about 1216 by 832.
  */
 const PLACEHOLDER_RATIO = 3 / 2;
@@ -208,119 +214,219 @@ interface TileItem {
   onPress(): void;
 }
 
-/** Items in order, two to a row; a banner, wider than BANNER_RATIO, takes a row of its own. */
+interface TileRow {
+  /** Where its first item is among the list's. */
+  start: number;
+  items: Array<TileItem>;
+  /** The shape its tiles share, the mean of its images'. */
+  ratio: number;
+}
+
+/** Each image's width over its height by address, for as long as the app runs, so a gallery opened again starts laid out. */
+const shapes = new Map<string, number>();
+
+/**
+ * The items from `start` to `end` in order, two to a row; a banner, wider than BANNER_RATIO, takes
+ * a row of its own.
+ */
 function rowsOf(
   items: Array<TileItem>,
-  ratioOf: (item: TileItem) => number,
-): Array<Array<TileItem>> {
-  const rows: Array<Array<TileItem>> = [];
+  placeholder: number,
+  start: number,
+  end: number,
+): Array<TileRow> {
+  const ratioOf = (item: TileItem) => Math.max(MIN_RATIO, shapes.get(item.uri) ?? placeholder);
+  const rows: Array<TileRow> = [];
   let row: Array<TileItem> = [];
-  for (const item of items) {
-    if (ratioOf(item) > BANNER_RATIO) {
-      if (row.length) {
-        rows.push(row);
-      }
-      rows.push([item]);
+  let at = start;
+  const close = () => {
+    if (row.length) {
+      const ratio = row.reduce((sum, item) => sum + ratioOf(item), 0) / row.length;
+      rows.push({ start: at, items: row, ratio });
+      at += row.length;
       row = [];
-      continue;
+    }
+  };
+  for (const item of items.slice(start, end)) {
+    const banner = ratioOf(item) > BANNER_RATIO;
+    if (banner) {
+      close();
     }
     row.push(item);
-    if (row.length === COLUMNS) {
-      rows.push(row);
-      row = [];
+    if (banner || row.length === COLUMNS) {
+      close();
     }
   }
-  if (row.length) {
-    rows.push(row);
-  }
+  close();
   return rows;
 }
 
+const endOf = (row: TileRow) => row.start + row.items.length;
+
+interface Layout {
+  uris: string;
+  rows: Array<TileRow>;
+  /** The items on screen, from the first to before the last, once the user has scrolled. */
+  onScreen?: { start: number; end: number };
+}
+
+/**
+ * A hook: the rows of a list's items, laid out again as images load. Once the user scrolls, the
+ * rows on screen keep their layout, so nothing there moves: an image that loads into one shows
+ * whole within the tile it has. Rows below take their images' shapes at once, and rows above when
+ * the list rests, where maintainVisibleContentPosition makes up for the height they gain or lose.
+ */
+function useRows(items: Array<TileItem>) {
+  const [, setTick] = useState(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const laid = useRef<Layout>({ uris: '', rows: [] });
+  const moving = useRef(false);
+  // React Native refuses a list whose onViewableItemsChanged changes.
+  const { onRatio, listeners } = useMemo(
+    () => ({
+      onRatio: (uri: string, ratio: number) => {
+        if (shapes.get(uri) === ratio) {
+          return;
+        }
+        shapes.set(uri, ratio);
+        timer.current ??= setTimeout(() => {
+          timer.current = undefined;
+          setTick((tick) => tick + 1);
+        }, SETTLE);
+      },
+      listeners: {
+        onViewableItemsChanged: (change: { viewableItems: Array<{ item: TileRow }> }) => {
+          const rows = change.viewableItems.map(({ item }) => item);
+          if (rows.length) {
+            laid.current.onScreen = {
+              start: Math.min(...rows.map((row) => row.start)),
+              end: Math.max(...rows.map(endOf)),
+            };
+          }
+        },
+        onScrollBeginDrag: () => {
+          moving.current = true;
+        },
+        // Android sends this after every drag, with or without a fling.
+        onMomentumScrollEnd: () => {
+          moving.current = false;
+          setTick((tick) => tick + 1);
+        },
+      },
+    }),
+    [],
+  );
+  const uris = useMemo(() => items.map((item) => item.uri).join('\n'), [items]);
+  if (laid.current.uris !== uris) {
+    laid.current = { uris, rows: [] };
+  }
+  // Not a banner's shape, which would give every image a row of its own until it loads.
+  const sample = items.find((item) => (shapes.get(item.uri) ?? Infinity) <= BANNER_RATIO);
+  const placeholder = (sample && shapes.get(sample.uri)) ?? PLACEHOLDER_RATIO;
+
+  const { onScreen } = laid.current;
+  // The same images may come as new items, such as once the chat has been read for spoilers.
+  const before = laid.current.rows.map((row) => ({
+    ...row,
+    items: items.slice(row.start, endOf(row)),
+  }));
+  const passed = onScreen ? before.filter((row) => endOf(row) <= onScreen.start) : [];
+  const reached = onScreen ? before.filter((row) => row.start < onScreen.end).length : 0;
+  const kept = onScreen ? before.slice(passed.length, reached + ROWS_AHEAD) : [];
+  const above = moving.current
+    ? passed
+    : rowsOf(items, placeholder, 0, kept.length ? kept[0].start : 0);
+  const next = kept.length ? endOf(kept[kept.length - 1]) : 0;
+  laid.current.rows = [...above, ...kept, ...rowsOf(items, placeholder, next, items.length)];
+  return { rows: laid.current.rows, onRatio, listeners };
+}
+
+/** One tile. A list draws its rows again as it scrolls, so a tile whose props are the same is not. */
 function Tile(props: {
   Image: CrackImage;
   item: TileItem;
   ratio: number;
   cover: boolean;
-  onRatio(ratio: number): void;
+  onRatio: (uri: string, ratio: number) => void;
 }) {
   const { Pressable, Typo, View } = crack();
-  const { item, cover } = props;
-  return (
-    <View gap={cover ? 6 : 4} style={{ flex: 1 }}>
-      <Pressable
-        bg="secondary"
-        rounded={cover ? 10 : 8}
-        accessibilityRole="button"
-        accessibilityLabel={item.label}
-        style={{ aspectRatio: props.ratio, overflow: 'hidden' }}
-        onPress={() => item.onPress()}
-      >
-        <Picture
-          Image={props.Image}
-          uri={item.uri}
-          blurred={item.blurred}
-          onRatio={(ratio) => props.onRatio(ratio)}
-        />
-      </Pressable>
-      {item.label ? (
-        <Typo size={cover ? 'sm' : 'xs'} weight="medium" leading="none" numberOfLines={1}>
-          {item.label}
-        </Typo>
-      ) : null}
-      {item.count !== undefined ? (
-        <Typo size="xs" fontColor="mutedForeground" leading="none">
-          {`이미지 ${item.count.toLocaleString()}장`}
-        </Typo>
-      ) : null}
-    </View>
+  const { Image, item, ratio, cover, onRatio } = props;
+  return useMemo(
+    () => (
+      <View gap={cover ? 6 : 4} style={{ flex: 1 }}>
+        <Pressable
+          bg="secondary"
+          rounded={cover ? 10 : 8}
+          accessibilityRole="button"
+          accessibilityLabel={item.label}
+          style={{ aspectRatio: ratio, overflow: 'hidden' }}
+          onPress={() => item.onPress()}
+        >
+          <Picture
+            Image={Image}
+            uri={item.uri}
+            blurred={item.blurred}
+            onRatio={(measured) => onRatio(item.uri, measured)}
+          />
+        </Pressable>
+        {item.label ? (
+          <Typo size={cover ? 'sm' : 'xs'} weight="medium" leading="none" numberOfLines={1}>
+            {item.label}
+          </Typo>
+        ) : null}
+        {item.count !== undefined ? (
+          <Typo size="xs" fontColor="mutedForeground" leading="none">
+            {`이미지 ${item.count.toLocaleString()}장`}
+          </Typo>
+        ) : null}
+      </View>
+    ),
+    [Image, item, ratio, cover, onRatio],
   );
 }
 
 /**
  * Tiles in template order, two to a row, each showing its whole image: a row is as tall as the
- * mean shape of its images, and a banner spans the row alone so it stays legible.
+ * mean shape of its images, and a banner spans the row alone so it stays legible. An image still
+ * loading takes the shape of one that loaded, since a gallery's images mostly share one.
  */
 function Tiles(props: { header: Node; summary: string; items: Array<TileItem>; cover?: boolean }) {
   const { FlatList } = native();
   const { Typo, View } = crack();
   const Image = useCrackImage();
-  const [ratios, setRatios] = useState<Record<string, number>>({});
+  const { rows, onRatio, listeners } = useRows(props.items);
   if (!Image) {
     return <Message text={UNSUPPORTED} />;
   }
   const cover = props.cover ?? false;
-  const ratioOf = (item: TileItem) => Math.max(MIN_RATIO, ratios[item.uri] ?? PLACEHOLDER_RATIO);
-  const rows = rowsOf(props.items, ratioOf);
   return (
     <FlatList
       data={rows}
-      extraData={ratios}
       initialNumToRender={INITIAL_ROWS}
       windowSize={5}
-      keyExtractor={(row) => row[0].uri}
-      renderItem={({ item: row }) => {
-        const ratio = row.reduce((sum, item) => sum + ratioOf(item), 0) / row.length;
-        const wide = row.length === 1 && ratioOf(row[0]) > BANNER_RATIO;
-        return (
-          <View row items="start" gap={cover ? 10 : 8} style={{ marginBottom: cover ? 16 : 12 }}>
-            {row.map((item) => (
-              <Tile
-                key={item.uri}
-                Image={Image}
-                item={item}
-                ratio={ratio}
-                cover={cover}
-                onRatio={(measured) =>
-                  setRatios((known) =>
-                    known[item.uri] === measured ? known : { ...known, [item.uri]: measured },
-                  )
-                }
-              />
-            ))}
-            {!wide && row.length < COLUMNS ? <View style={{ flex: COLUMNS - row.length }} /> : null}
-          </View>
-        );
-      }}
+      keyExtractor={(row) => row.items[0].uri}
+      viewabilityConfig={SEEN}
+      {...listeners}
+      // Holds the rows on screen in place when what is above them changes height.
+      maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+      renderItem={({ item: { items, ratio } }) => (
+        <View row items="start" gap={cover ? 10 : 8} style={{ marginBottom: cover ? 16 : 12 }}>
+          {items.map((item) => (
+            <Tile
+              key={item.uri}
+              Image={Image}
+              item={item}
+              ratio={ratio}
+              cover={cover}
+              onRatio={onRatio}
+            />
+          ))}
+          {ratio <= BANNER_RATIO && items.length < COLUMNS ? (
+            <View style={{ flex: COLUMNS - items.length }} />
+          ) : null}
+        </View>
+      )}
       contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 36 }}
       ListHeaderComponent={
         <View pt={16} pb={12} gap={16}>

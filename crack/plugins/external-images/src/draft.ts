@@ -1,7 +1,9 @@
-// A template drafted by a writing model from the author's replies and the story's pages, and the
-// check of it that needs no model: which of the addresses in the replies and the openings the
-// draft makes, which it makes that the replies do not hold, and which codes it took from nowhere.
-import { AGENT_INSTRUCTION, DRAFT_INSTRUCTION } from './prompts.ts';
+// A template drafted by a writing model from the author's notes, their comment and the replies they
+// left under it, and the story's pages, or taken from a preview link in the notes. And the check of
+// it that needs no model: which of the addresses in the notes and the openings the draft makes,
+// which it makes that the notes do not hold, and which codes it took from nowhere.
+import type { AuthorNotes } from './comments.ts';
+import { DRAFT_INSTRUCTION } from './prompts.ts';
 import type { StoryInfo } from './story.ts';
 import { expand, readSetup, syncParams } from './template.ts';
 import type { Param, Setup } from './template.ts';
@@ -21,34 +23,33 @@ export function storyParts(story: StoryInfo): Array<[name: string, text: string]
 }
 
 /**
- * What the model is sent: the instruction, the author's replies, the addresses found in them, and
- * the story's description, openings, and wiki main page. A model with tools (agent.ts) gets only
- * the names of those pages, which it reads with a tool. Nothing of the chat.
+ * What the model is sent: the instruction, the author's comment and replies, the addresses found in
+ * them, and the names of the story's pages, which it reads with a tool (agent.ts). Nothing of the
+ * chat.
  */
 export function draftPrompt(
-  replies: ReadonlyArray<string>,
-  urls: ReadonlyArray<string>,
+  { comment, replies, urls }: Pick<AuthorNotes, 'comment' | 'replies' | 'urls'>,
   story: StoryInfo | null,
-  tools = false,
 ): string {
-  const notes = replies.map((reply, at) => `--- reply ${at + 1} ---\n${reply}`).join('\n\n');
+  const notes = [
+    `--- comment ---\n${comment.content}`,
+    ...replies.map((reply, at) => `--- reply ${at + 1} ---\n${reply}`),
+  ].join('\n\n');
   const parts = [
-    tools ? AGENT_INSTRUCTION : DRAFT_INSTRUCTION,
+    DRAFT_INSTRUCTION,
     `AUTHOR'S NOTES\n\n${notes}`,
     `IMAGE ADDRESSES\n\n${urls.join('\n') || '(none found)'}`,
   ];
   if (story) {
-    const pages = storyParts(story);
-    const shown = tools
-      ? pages.length &&
-        `Not included here. The story tool reads: ${pages.map(([name]) => name).join(', ')}.`
-      : pages.map(([, text]) => text).join('\n\n');
-    parts.push(`STORY INFORMATION\n\n${shown || '(none)'}`);
+    const names = storyParts(story).map(([name]) => name);
+    parts.push(
+      `STORY INFORMATION\n\n${names.length ? `Not included here. The story tool reads: ${names.join(', ')}.` : '(none)'}`,
+    );
   }
   return parts.join('\n\n');
 }
 
-/** What a draft is checked against besides the replies' addresses. */
+/** What a draft is checked against besides the notes' addresses. */
 export interface DraftSources {
   /** Every text a code may come from. */
   text: string;
@@ -57,12 +58,16 @@ export interface DraftSources {
 }
 
 export const sourcesOf = (
-  replies: ReadonlyArray<string>,
+  { comment, replies, linked }: AuthorNotes,
   story: StoryInfo | null,
 ): DraftSources => ({
-  text: [...replies, ...(story ? [story.description, ...story.openings, story.wiki] : [])].join(
-    '\n',
-  ),
+  text: [
+    comment.content,
+    ...replies,
+    // A preview link holds its codes percent-encoded.
+    ...linked.flatMap((setup) => setup.params.map((param) => param.values)),
+    ...(story ? [story.description, ...story.openings, story.wiki] : []),
+  ].join('\n'),
   examples: story?.examples ?? [],
 });
 
@@ -89,22 +94,6 @@ function valuesText(values: unknown): string | null {
   return null;
 }
 
-/** The setup in a model's answer, which may put a code fence or words around the JSON, or null when it holds none. */
-export function parseDraft(answer: string): Setup | null {
-  const start = answer.indexOf('{');
-  const end = answer.lastIndexOf('}');
-  if (start < 0 || end < start) {
-    return null;
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(answer.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-  return draftOf(parsed);
-}
-
 /** The setup in a value a model gave, or null when it is none. */
 export function draftOf(parsed: unknown): Setup | null {
   if (!isRecord(parsed) || !Array.isArray(parsed.params)) {
@@ -116,23 +105,23 @@ export function draftOf(parsed: unknown): Setup | null {
   return readSetup({ template: parsed.template, params });
 }
 
-/** How a draft compares with the addresses in the replies. */
+/** How a draft compares with the addresses in the notes. */
 export interface DraftCheck {
   setup: Setup;
   unfilled: Array<string>;
   /** How many images the draft makes. */
   count: number;
-  /** How many of the replies' addresses it makes. */
+  /** How many of the notes' addresses it makes. */
   reproduced: number;
-  /** The replies' addresses it does not make. */
+  /** The notes' addresses it does not make. */
   missing: Array<string>;
-  /** The addresses it makes that the replies do not hold. */
+  /** The addresses it makes that the notes do not hold. */
   extra: Array<string>;
   /** The openings' addresses under the template's fixed start, which it should make. */
   examples: Array<string>;
   /** Those it does not make. */
   examplesMissing: Array<string>;
-  /** List codes that neither the replies nor the story's pages contain, which the model made up. */
+  /** List codes that neither the notes nor the story's pages contain, which the model made up. */
   unsourced: Array<string>;
   /**
    * List codes with a space in them though no opening's address has one: names written out in full
@@ -147,7 +136,7 @@ export const isClean = (check: DraftCheck): boolean =>
     (faults) => faults.length === 0,
   );
 
-/** Checks a draft against the replies' addresses and the story's pages, or says why it cannot be used at all. */
+/** Checks a draft against the notes' addresses and the story's pages, or says why it cannot be used at all. */
 export function checkDraft(
   setup: Setup,
   urls: ReadonlyArray<string>,
@@ -208,8 +197,20 @@ export function checkDraft(
   };
 }
 
+/** The check of the preview link in the notes that makes the most images, or null when none makes any. */
+export function linkedDraft(notes: AuthorNotes, story: StoryInfo | null): DraftCheck | null {
+  let best: DraftCheck | null = null;
+  for (const setup of notes.linked) {
+    const checked = checkDraft(setup, notes.urls, sourcesOf(notes, story));
+    if (checked.ok && checked.check.count > (best?.count ?? 0)) {
+      best = checked.check;
+    }
+  }
+  return best;
+}
+
 /**
- * The replies' addresses as a plain list, for addresses that follow no pattern: what they all start
+ * The notes' addresses as a plain list, for addresses that follow no pattern: what they all start
  * with as the template, and the rest of each as a code. Null unless they are HTTPS addresses on one
  * host whose remainders can be list codes.
  */

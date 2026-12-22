@@ -25,10 +25,14 @@ import { revision, setting, sharedVector, vectorRef } from '../schema.ts';
 import type { Entry } from '../store/view.ts';
 import { isRateLimited } from './cloud.ts';
 import type { CloudEncoder, Side } from './cloud.ts';
+import { createDrafts } from './drafts.ts';
+import { createIndexNotice } from './notice.ts';
+import { createPace } from './pace.ts';
+import type { Pace } from './pace.ts';
+import { createRuntime } from './runtime.ts';
 import { PACKS, passage, spaceOf } from './packs.ts';
 import type { Pack } from './packs.ts';
 import { digest, dot, pack as packVector, unit, unpack } from './vector.ts';
-import type { BackgroundHold } from '../../../lib/background.ts';
 import type { Orm } from '../../../lib/database.ts';
 import type { ChatNotice } from '../platform/crack.ts';
 import { errorMessage } from '../../../lib/util.ts';
@@ -240,18 +244,11 @@ const CLOUD_BATCH = 32;
  * to a host at a time, and the fifth stays free for a draft.
  */
 const CLOUD_PARALLEL = 4;
-/**
- * How long encoding waits after each refusal in a row for the provider's rate limit. Together they
- * outlast a limit counted by the minute; a refusal after the last is a failure.
- */
-const RATE_WAITS_MS: ReadonlyArray<number> = [5000, 10_000, 20_000, 40_000];
 /** The most revisions one statement reads the vectors of. */
 const READ_BATCH = 500;
 /** The `setting` that holds the AI connection a cloud pack is sent on, after the pack's ID. */
 const CONNECTION = 'embed.credential.';
 const ENCODER = 'encoder';
-/** The title of the notification Android shows while a room's entries are encoded. */
-const NOTICE_TITLE = '의미 검색 준비 중';
 
 export function createSemantic(deps: SemanticDeps): Semantic {
   const { orm, host } = deps;
@@ -266,36 +263,38 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     indexing: new Map(),
     indexed: new Map(),
   };
-  /** The pack the runtime holds. */
-  let held: string | null = null;
-  /** The packs whose download the player stopped, which is not a failure to report. */
-  const cancelled = new Set<string>();
-  /** What the runtime was asked to do, in order: it holds one pack, so a load must not come between another pack's texts. */
-  let line: Promise<unknown> = Promise.resolve();
+  const runtime = createRuntime(host);
+  /** The downloads under way, by pack ID, and whether the player stopped each, which is not a failure to report. */
+  const downloads = new Map<string, { stopped: boolean }>();
   /** The vectors in memory, by space and revision. */
   const vectors = new Map<string, Map<number, Float32Array>>();
   /** The entries of the rooms that are open. */
   const rooms = new Map<string, ReadonlyArray<Entry>>();
   /** The room the player is in, whose entries are encoded first. */
   let focus: string | null = null;
-  let working = false;
-  /** Ends encoding's `pause`, to look again at what is to be encoded. */
-  let wake = () => {};
+  /** Encoding is idle, or works through the rooms: `wake` ends its `pause`, to look again at what is to be encoded. */
+  let indexer: { kind: 'idle' } | { kind: 'working'; wake: () => void } = { kind: 'idle' };
   const pause = (ms: number) =>
     new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, ms);
-      wake = () => {
-        clearTimeout(timer);
-        resolve();
+      indexer = {
+        kind: 'working',
+        wake() {
+          clearTimeout(timer);
+          resolve();
+        },
       };
     });
+  const wake = () => {
+    if (indexer.kind === 'working') {
+      indexer.wake();
+    }
+  };
   /** The packs that failed to encode: their rooms wait for the next view, choice, or retry. */
   const failed = new Set<string>();
-  /** The newest text asked about while another is being encoded. */
-  let waiting: { run: () => void; drop: () => void } | null = null;
-  let asking = false;
-  /** The draft a cloud pack is waiting to send, while it rests: drops it, or sends it now. */
-  let resting: { drop: () => void; send: () => void } | null = null;
+  /** The drafts asked about: the one resting, the one being encoded, and the one waiting for it. */
+  const drafts = createDrafts<Array<SemanticMatch>>();
+  const notice = createIndexNotice(deps.notice);
   /** The AI connection the player chose for each cloud pack, by pack ID. */
   let connections = new Map<string, string>();
 
@@ -313,7 +312,7 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     state.packs.find((each) => each.installed && each.pack.id === state.chosen)?.pack;
   const progress = (chatId: string, next: IndexProgress | null) => {
     if (next) {
-      notify(chatId, next);
+      notice.show(chatId, next.done, next.total);
     }
     const indexing = new Map(state.indexing);
     if (next) {
@@ -340,38 +339,6 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     publish({ indexed });
   };
 
-  /** Holds the app running while `work` encodes, and what its notification shows. */
-  let hold: BackgroundHold | null = null;
-  let shown: { chatId: string; done: number; total: number } | null = null;
-  const names = new Map<string, string>();
-
-  /** Shows the room being encoded: its name and how many of its entries have vectors, as text and a bar. A tap opens its chat. */
-  function notify(chatId: string, { done, total }: { done: number; total: number }): void {
-    const { notice } = deps;
-    if (!notice) {
-      return;
-    }
-    hold ??= notice.keepRunning(NOTICE_TITLE);
-    if (shown?.chatId !== chatId) {
-      const current = hold;
-      void notice.link(chatId).then((url) => {
-        if (url && hold === current && shown?.chatId === chatId) {
-          current.link(url);
-        }
-      });
-    }
-    shown = { chatId, done, total };
-    if (!names.has(chatId)) {
-      names.set(chatId, '');
-      void notice.title(chatId).then((name) => {
-        names.set(chatId, name);
-        if (hold && shown?.chatId === chatId) {
-          notify(chatId, shown);
-        }
-      });
-    }
-    hold.progress(`${names.get(chatId) || '채팅'} · ${done}/${total}`, done, total);
-  }
   const spaceVectors = (space: string) => {
     const inSpace = vectors.get(space) ?? new Map<number, Float32Array>();
     vectors.set(space, inSpace);
@@ -434,13 +401,6 @@ export function createSemantic(deps: SemanticDeps): Semantic {
       [...rooms.keys()].forEach((chatId) => indexed.forEach((listener) => listener(chatId))),
     );
 
-  /** Runs `use` once the runtime has done what it was asked before. */
-  function queue<T>(use: () => Promise<T>): Promise<T> {
-    const done = line.then(use);
-    line = done.catch(() => {});
-    return done;
-  }
-
   /** Encodes texts with the pack: a cloud pack's at once and together, a device pack's one at a time behind what the runtime was asked before. */
   async function encode(
     pack: Pack,
@@ -455,20 +415,9 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     }
     const out: Array<Array<number>> = [];
     for (const text of texts) {
-      out.push(await encodeOne(pack, text));
+      out.push(await runtime.embed(pack.id, text));
     }
     return out;
-  }
-
-  function encodeOne(pack: Pack, text: string): Promise<Array<number>> {
-    return queue(async () => {
-      if (held !== pack.id) {
-        held = null;
-        await host.load(pack.id);
-        held = pack.id;
-      }
-      return host.embed(pack.id, text);
-    });
   }
 
   /** Lets go of the pack and the vectors that no open room uses. */
@@ -478,24 +427,20 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     [...vectors.keys()]
       .filter((space) => !spaces.has(space))
       .forEach((space) => vectors.delete(space));
-    void queue(async () => {
-      if (!held || [...used].some((pack) => pack.id === held)) {
-        return;
-      }
-      held = null;
-      await host.unload();
-    }).catch((error: unknown) => deps.warn(`Cannot unload the encoder: ${errorMessage(error)}`));
+    void runtime
+      .keep([...used].map((pack) => pack.id))
+      .catch((error: unknown) => deps.warn(`Cannot unload the encoder: ${errorMessage(error)}`));
   }
 
   /** Gives vectors to the entries of the open rooms that have none of their room's pack, one room at a time. */
   async function work(): Promise<void> {
-    if (working) {
+    if (indexer.kind === 'working') {
       return wake();
     }
-    working = true;
+    indexer = { kind: 'working', wake() {} };
     failed.clear();
     /** What the provider on a connection allows, which outlives the room it was learned in. */
-    let pace = { connection: '', parallel: 1, refusals: 0, until: 0 };
+    let paced: { connection: string; pace: Pace } = { connection: '', pace: createPace(1) };
     try {
       for (;;) {
         const due = [...rooms].flatMap(([chatId, entries]) => {
@@ -521,9 +466,10 @@ export function createSemantic(deps: SemanticDeps): Semantic {
         const space = spaceOf(pack);
         const credential = connections.get(pack.id);
         const connection = `${pack.id} ${credential || ''}`;
-        if (pace.connection !== connection) {
-          pace = { connection, parallel: pack.cloud ? CLOUD_PARALLEL : 1, refusals: 0, until: 0 };
+        if (paced.connection !== connection) {
+          paced = { connection, pace: createPace(pack.cloud ? CLOUD_PARALLEL : 1) };
         }
+        const { pace } = paced;
         try {
           const revisions = wanted.map((entry) => entry.revision);
           const linked = await orm
@@ -649,9 +595,7 @@ export function createSemantic(deps: SemanticDeps): Semantic {
                 batch.map(([, { text }]) => text),
                 'passage',
               );
-              if (sent >= pace.until) {
-                pace.refusals = 0;
-              }
+              pace.answered(sent);
               await share(
                 batch.map(([key, { revs }], i) => {
                   const data = packVector(encoded[i]);
@@ -664,23 +608,15 @@ export function createSemantic(deps: SemanticDeps): Semantic {
               );
               progress(chatId, { pack: pack.id, done, total });
             } catch (error) {
-              if (!isRateLimited(error)) {
+              if (!isRateLimited(error) || !pace.refused(sent, Date.now())) {
                 return void errors.push(error);
-              }
-              // Requests sent together are refused together, which counts once.
-              if (sent >= pace.until) {
-                if (pace.refusals === RATE_WAITS_MS.length) {
-                  return void errors.push(error);
-                }
-                pace.until = Date.now() + RATE_WAITS_MS[pace.refusals++];
-                pace.parallel = 1;
               }
               batches.unshift(batch);
             }
           };
           while (current() && !errors.length && (batches.length || running.size)) {
-            const wait = pace.until - Date.now();
-            const next = wait <= 0 && running.size < pace.parallel ? batches.shift() : undefined;
+            const wait = pace.wait(Date.now());
+            const next = wait <= 0 && running.size < pace.parallel() ? batches.shift() : undefined;
             if (next) {
               const request = send(next).then(() => void running.delete(request));
               running.add(request);
@@ -713,14 +649,12 @@ export function createSemantic(deps: SemanticDeps): Semantic {
         }
       }
     } finally {
-      working = false;
-      hold?.release();
-      hold = shown = null;
+      indexer = { kind: 'idle' };
+      notice.hide();
     }
   }
 
   async function nearest(
-    chatId: string,
     pack: Pack,
     entries: ReadonlyArray<Entry>,
     text: string,
@@ -798,8 +732,7 @@ export function createSemantic(deps: SemanticDeps): Semantic {
       .insert(setting)
       .values({ name: ENCODER, value: chosen })
       .onConflictDoUpdate({ target: setting.name, set: { value: chosen } });
-    waiting?.drop();
-    waiting = null;
+    drafts.dropWaiting();
     publish({ chosen });
     release();
     [...rooms.keys()].forEach((chatId) => indexed.forEach((listener) => listener(chatId)));
@@ -833,22 +766,22 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     async download(packId) {
       await started;
       const pack = find(packId);
-      const current = state.packs.find((each) => each.pack.id === packId);
-      if (!pack || pack.cloud || !current || current.downloading !== null || !deps.packsUrl) {
+      if (!pack || pack.cloud || downloads.has(packId) || !deps.packsUrl) {
         return;
       }
+      const download = { stopped: false };
+      downloads.set(packId, download);
       patch(packId, { downloading: 0, error: undefined });
-      cancelled.delete(packId);
       let before = 0;
       let file = pack.files[0];
-      let watching = true;
+      const watching = () => downloads.get(packId) === download;
       const watch = () => {
-        if (!watching) {
+        if (!watching()) {
           return;
         }
         host.progress(packId, file.name).then(
           (progress) => {
-            if (watching && progress) {
+            if (watching() && progress) {
               patch(packId, { downloading: before + progress.done });
             }
           },
@@ -873,19 +806,22 @@ export function createSemantic(deps: SemanticDeps): Semantic {
         patch(packId, { installed: await installed(pack), downloading: null });
         void work();
       } catch (error) {
-        if (cancelled.has(packId)) {
+        if (download.stopped) {
           patch(packId, { downloading: null });
         } else {
           patch(packId, { downloading: null, error: errorMessage(error).split('\n')[0] });
           deps.alert(`${pack.title} — ${errorMessage(error).split('\n')[0]}`);
         }
       } finally {
-        watching = false;
+        downloads.delete(packId);
       }
     },
 
     cancel(packId) {
-      cancelled.add(packId);
+      const download = downloads.get(packId);
+      if (download) {
+        download.stopped = true;
+      }
       find(packId)?.files.forEach((file) => void host.cancel(packId, file.name).catch(() => {}));
     },
 
@@ -897,13 +833,7 @@ export function createSemantic(deps: SemanticDeps): Semantic {
       if (state.chosen === packId) {
         await chose('');
       }
-      await queue(async () => {
-        if (held === packId) {
-          held = null;
-          await host.unload();
-        }
-        await host.remove(packId);
-      });
+      await runtime.remove(packId);
       patch(packId, { installed: false, error: undefined });
     },
 
@@ -968,31 +898,20 @@ export function createSemantic(deps: SemanticDeps): Semantic {
       release();
     },
 
-    query(chatId, entries, text) {
+    query(_chatId, entries, text) {
       const pack = packOf();
-      resting?.drop();
-      resting = null;
+      drafts.dropResting();
       if (!pack || !text.trim()) {
         return Promise.resolve(null);
       }
-      if (pack.cloud) {
-        return new Promise((resolve, reject) => {
-          const send = () => {
-            clearTimeout(id);
-            resting = null;
-            void ask(chatId, pack, entries, text).then(resolve, reject);
-          };
-          const id = setTimeout(send, CLOUD_REST_MS);
-          resting = {
-            drop: () => {
-              clearTimeout(id);
-              resolve(null);
-            },
-            send,
-          };
-        });
-      }
-      return ask(chatId, pack, entries, text);
+      return drafts.ask(
+        () =>
+          nearest(pack, entries, text).catch((error: unknown) => {
+            deps.warn(`Cannot compare a draft by semantic search: ${errorMessage(error)}`);
+            throw error;
+          }),
+        pack.cloud ? CLOUD_REST_MS : 0,
+      );
     },
 
     on: () => state.available === null || state.chosen !== '',
@@ -1062,42 +981,11 @@ export function createSemantic(deps: SemanticDeps): Semantic {
       }
     },
 
-    hurry: () => resting?.send(),
+    hurry: () => drafts.hurry(),
 
     onIndexed(listener) {
       indexed.add(listener);
       return () => indexed.delete(listener);
     },
   };
-
-  /** Compares the text with the room's entries once the runtime is free, or null when a newer text was asked about meanwhile. Rejects when the text cannot be encoded. */
-  function ask(
-    chatId: string,
-    pack: Pack,
-    entries: ReadonlyArray<Entry>,
-    text: string,
-  ): Promise<Array<SemanticMatch> | null> {
-    return new Promise((resolve, reject) => {
-      const run = () => {
-        asking = true;
-        void nearest(chatId, pack, entries, text)
-          .then(resolve, (error: unknown) => {
-            deps.warn(`Cannot compare a draft by semantic search: ${errorMessage(error)}`);
-            reject(error);
-          })
-          .then(() => {
-            asking = false;
-            const next = waiting;
-            waiting = null;
-            next?.run();
-          });
-      };
-      if (!asking) {
-        run();
-        return;
-      }
-      waiting?.drop();
-      waiting = { run, drop: () => resolve(null) };
-    });
-  }
 }

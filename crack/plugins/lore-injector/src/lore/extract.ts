@@ -563,16 +563,39 @@ const REPAIR_STEP = '답 형식 오류로 다시 요청 중';
 const DUE_RUNS = 'lore-injector-due-extractions';
 const CUT_OFF_NOTE = '앱이 백그라운드에 있는 동안 끊김. 앱으로 돌아오면 다시 추출함';
 
-/** The run in progress, as far as the app's coming and going touches it. */
+/** The run that has the worker, as far as the app's coming and going touches it. */
 interface RunControl {
   ref: ChatRef;
+  /** Whether the user started it. Only the app's runs are queued and recorded as due. */
+  manual: boolean;
   abort: () => void;
   signal: AbortSignalLike;
   /** Whether the app left the foreground at some point during the run. */
   backgrounded: boolean;
   /** Keeps the app running while the run goes. */
   hold: BackgroundHold | null;
+  /** What `progress` reports. A new object each time the step changes. */
+  progress: ExtractProgress;
 }
+
+/**
+ * Who has the worker. One extraction runs at a time, whichever chat it is for and whoever started it.
+ *
+ * - `idle`: nobody. Any run starts at once.
+ * - `running`: `run` has it until it ends. The app's runs join the queue; the user's are refused.
+ * - `delayed`: the queue has it for RERUN_DELAY_MS, after which the first chat waiting runs. The
+ *   app's runs join the queue. A run the user starts takes the worker, and the queue gets it back
+ *   when that run ends.
+ */
+type Worker = { state: 'idle' } | { state: 'running'; run: RunControl } | { state: 'delayed' };
+
+/**
+ * Why a run that fails was cut off rather than refused, or null when the failure is its result:
+ * `cancel` or `stop` ended it, or the app was in the background without being kept running.
+ */
+type CutOff = 'cancelled' | 'background' | null;
+
+const BUSY = '이미 로어 추출이 진행 중입니다. 완료 후 다시 시도해 주세요.';
 
 /**
  * The query parameter, with the value `extract`, that makes a link to a chat open 로어 추출 over it
@@ -593,8 +616,42 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
   const now = deps.now || Date.now;
   const wait = deps.wait || sleep;
   const status = deps.status || (() => {});
-  /** Starts the control of a run, which holds the app running until `release`, and whose notification opens 로어 추출 over the chat. */
-  function startControl(ref: ChatRef, title: string): RunControl {
+  /** Set by `stop`, for good: the app's runs no longer start. */
+  let stopped = false;
+  /** Whether the app is in the foreground. */
+  let foreground = true;
+  let worker: Worker = { state: 'idle' };
+  /** The app's runs waiting for the worker, by chat ID, first come first. A chat waits once, however often it came due. */
+  const queue = new Map<string, ChatRef>();
+  /**
+   * The app's runs that came due and have not ended (DUE_RUNS). A chat is due from the moment the
+   * app asks for its run until a run of it ends with a result, so it outlives the worker, the
+   * queue, and the session.
+   */
+  const due = {
+    byChat: () => store.values.get<Partial<Record<string, ChatRef>>>(DUE_RUNS, {}),
+    all: () => Object.values(due.byChat()).filter((ref) => ref !== undefined),
+    has: (chatId: string) => !!due.byChat()[chatId],
+    add(ref: ChatRef): void {
+      store.values.set(DUE_RUNS, {
+        ...due.byChat(),
+        [ref.chatId]: { chatId: ref.chatId, kind: ref.kind },
+      });
+    },
+    remove(chatId: string): void {
+      const { [chatId]: _ended, ...rest } = due.byChat();
+      store.values.set(DUE_RUNS, rest);
+    },
+    clear: () => store.values.delete(DUE_RUNS),
+  };
+
+  const running = () => (worker.state === 'running' ? worker.run : null);
+
+  /**
+   * Gives the worker to a new run: `idle` or `delayed` to `running`. The run holds the app running
+   * until `end`, and its notification opens 로어 추출 over the chat.
+   */
+  function begin(ref: ChatRef, manual: boolean, title: string): RunControl {
     const cancel = new AbortController();
     const hold = deps.keepRunning?.(title) ?? null;
     if (hold) {
@@ -602,37 +659,78 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
         .link(ref.chatId)
         .then((url) => url && hold.link(`${url}?${EXTRACT_PAGE_PARAM}=extract`));
     }
-    return { ref, signal: cancel.signal, abort: () => cancel.abort(), backgrounded: !active, hold };
+    const control: RunControl = {
+      ref,
+      manual,
+      signal: cancel.signal,
+      abort: () => cancel.abort(),
+      backgrounded: !foreground,
+      hold,
+      progress: { step: '', startedAt: now(), manual },
+    };
+    worker = { state: 'running', run: control };
+    return control;
   }
-  let current: RunControl | null = null;
-  let stopped = false;
-  let active = true;
-  let progress: ExtractProgress | null = null;
+
+  /** Takes the worker back from a run that ended: `running` to `idle`, and on to the queue, which `again` joins. */
+  function end(control: RunControl, again: ChatRef | null): void {
+    control.hold?.release();
+    // Before the status, so whoever the status wakes reads no run.
+    worker = { state: 'idle' };
+    status(null);
+    if (again) {
+      queue.set(again.chatId, again);
+    }
+    serveQueue();
+  }
+
+  /**
+   * Gives an idle worker to the queue: `idle` to `delayed`, and after the delay to `running` with
+   * the first chat waiting. Does nothing after the delay when the worker went to someone else
+   * meanwhile, who serves the queue on ending.
+   */
+  function serveQueue(): void {
+    if (stopped || worker.state !== 'idle' || !queue.size) {
+      return;
+    }
+    const delay: Worker = { state: 'delayed' };
+    worker = delay;
+    void wait(RERUN_DELAY_MS).then(() => {
+      if (worker !== delay) {
+        return;
+      }
+      worker = { state: 'idle' };
+      const next: ChatRef | undefined = queue.values().next().value;
+      if (next) {
+        queue.delete(next.chatId);
+        void run(next);
+      }
+    });
+  }
+
   /** Says which step the run in progress is on, here and in its notification, which shows `done` of `total` as a bar. */
   const step = (text: string, done?: number, total?: number) => {
-    if (progress) {
-      progress = { ...progress, step: text };
+    const control = running();
+    if (control) {
+      control.progress = { ...control.progress, step: text };
     }
     status(`에리가 ${text}`);
-    current?.hold?.progress(text, done, total);
+    control?.hold?.progress(text, done, total);
   };
-  /** Chats that came due while a run was going, by chat ID. */
-  const waiting = new Map<string, ChatRef>();
 
-  const dueRuns = () => store.values.get<Partial<Record<string, ChatRef>>>(DUE_RUNS, {});
-  /** Records whether the app's run for the chat is due. */
-  function setDue(ref: ChatRef, due: boolean): void {
-    const runs = { ...dueRuns() };
-    if (due) {
-      runs[ref.chatId] = { chatId: ref.chatId, kind: ref.kind };
-    } else {
-      delete runs[ref.chatId];
+  const cutOff = (control: RunControl): CutOff => {
+    if (control.signal.aborted) {
+      return 'cancelled';
     }
-    store.values.set(DUE_RUNS, runs);
+    return control.backgrounded && !control.hold?.kept() ? 'background' : null;
+  };
+
+  /** The app's run ended with a result, so the chat is no longer due, unless it came due again meanwhile and waits for a run of its own. */
+  function settle(control: RunControl): void {
+    if (!control.manual && !queue.has(control.ref.chatId)) {
+      due.remove(control.ref.chatId);
+    }
   }
-  /** Whether a run was cut off rather than refused, if it fails: stopped, or in the background without the app kept running. */
-  const cutOff = (control: RunControl) =>
-    control.signal.aborted || (control.backgrounded && !control.hold?.kept());
 
   /** Asks the model for the scene memories of the context, showing `label` and the run's `count` as its step. Stores nothing. */
   async function collectScenes(
@@ -781,11 +879,8 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     return { general, scenes };
   }
 
-  async function extract(
-    ref: ChatRef,
-    manual: boolean,
-    control: RunControl,
-  ): Promise<ExtractReport | null> {
+  async function extract(control: RunControl): Promise<ExtractReport | null> {
+    const { ref, manual } = control;
     const config = store.settings.config;
     const chatKey = chatKeyOf(ref.chatId);
     const log = (item: Partial<ExtLogItem>) =>
@@ -796,13 +891,6 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
         isManual: manual,
         ...item,
       });
-    /** The run ended, one way or another, so it is no longer due. */
-    const settle = () => {
-      // A run that came due again meanwhile stays due until it ends too.
-      if (!manual && !waiting.has(ref.chatId)) {
-        setDue(ref, false);
-      }
-    };
     /**
      * Ends a run that was cut off. A stopped run writes nothing, since the store is being saved for
      * the last time. Either way the app's run stays due.
@@ -824,7 +912,7 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
 
     const missing = apiMissingReason(config, resolve, 'generate');
     if (missing) {
-      settle();
+      settle(control);
       if (manual) {
         throw new Error(missing);
       }
@@ -848,7 +936,7 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
       if (messages.why && cutOff(control)) {
         return endCutOff(message, {});
       }
-      settle();
+      settle(control);
       if (manual) {
         throw new Error(message);
       }
@@ -944,7 +1032,7 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
         });
       }
       // The lore is stored, so the run is done even if embedding it is cut off.
-      settle();
+      settle(control);
 
       let embedNote = '';
       if (general + sceneCount > 0 && config.embeddingEnabled && config.autoEmbedOnExtract) {
@@ -969,7 +1057,7 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
       if (cutOff(control)) {
         return endCutOff(errorMessage(error), { msgs, api, model: opts.model, elapsedMs, cost });
       }
-      settle();
+      settle(control);
       log({
         msgs,
         status: '실패',
@@ -988,54 +1076,38 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
   }
 
   async function run(ref: ChatRef, manual = false): Promise<ExtractReport | null> {
-    if (!manual) {
+    if (manual) {
+      if (worker.state === 'running') {
+        throw new Error(BUSY);
+      }
+    } else {
       if (stopped) {
         return null;
       }
-      setDue(ref, true);
-    }
-    if (current) {
-      if (manual) {
-        throw new Error('이미 로어 추출이 진행 중입니다. 완료 후 다시 시도해 주세요.');
+      due.add(ref);
+      if (worker.state !== 'idle') {
+        queue.set(ref.chatId, ref);
+        return null;
       }
-      waiting.set(ref.chatId, ref);
-      return null;
     }
-    const control = startControl(ref, '로어 추출 중');
-    current = control;
-    progress = { step: '', startedAt: now(), manual };
+    const control = begin(ref, manual, '로어 추출 중');
     try {
-      return await extract(ref, manual, control);
+      return await extract(control);
     } catch (error) {
       if (manual) {
         throw error;
       }
       // Whatever went wrong before the model was asked: a turn's extraction must not break the chat.
-      if (!cutOff(control) && !waiting.has(ref.chatId)) {
-        setDue(ref, false);
+      if (!cutOff(control)) {
+        settle(control);
       }
       warn(`Lore extraction failed: ${errorMessage(error)}`);
       return null;
     } finally {
-      // A run the background cut off, when the app is back already, goes again at once.
-      release(!manual && !stopped && active && dueRuns()[ref.chatId] ? ref : null);
-    }
-  }
-
-  /** Ends the run in progress and starts the next one waiting, which `again` joins. */
-  function release(again: ChatRef | null): void {
-    current?.hold?.release();
-    current = null;
-    // Cleared before the status, so whoever the status wakes reads no run.
-    progress = null;
-    status(null);
-    if (again) {
-      waiting.set(again.chatId, again);
-    }
-    const next: ChatRef | undefined = waiting.values().next().value;
-    if (next) {
-      waiting.delete(next.chatId);
-      void wait(RERUN_DELAY_MS).then(() => (stopped ? null : run(next)));
+      // A run the background cut off, when the app is back already, goes again at once. A cancelled one waits for `resume`.
+      const again =
+        !manual && foreground && cutOff(control) === 'background' && due.has(ref.chatId);
+      end(control, again ? ref : null);
     }
   }
 
@@ -1322,16 +1394,14 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
   }
 
   async function runBatch(ref: ChatRef, options: BatchOptions = {}): Promise<BatchReport> {
-    if (current) {
-      throw new Error('이미 로어 추출이 진행 중입니다. 완료 후 다시 시도해 주세요.');
+    if (worker.state === 'running') {
+      throw new Error(BUSY);
     }
-    const control = startControl(ref, '전체 대화 로어 추출 중');
-    current = control;
-    progress = { step: '', startedAt: now(), manual: true };
+    const control = begin(ref, true, '전체 대화 로어 추출 중');
     try {
       return await extractAll(ref, options, control);
     } finally {
-      release(null);
+      end(control, null);
     }
   }
 
@@ -1339,16 +1409,16 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     if (stopped) {
       return;
     }
-    const runs = Object.values(dueRuns()).filter((ref) => ref !== undefined);
+    const runs = due.all();
     // Turning automatic extraction off cancels what it left due.
     if (!store.settings.config.autoExtEnabled) {
       if (runs.length) {
-        store.values.delete(DUE_RUNS);
+        due.clear();
       }
       return;
     }
     runs
-      .filter((ref) => (!chatId || ref.chatId === chatId) && ref.chatId !== current?.ref.chatId)
+      .filter((ref) => (!chatId || ref.chatId === chatId) && ref.chatId !== running()?.ref.chatId)
       .forEach((ref) => void run(ref));
   }
 
@@ -1356,11 +1426,12 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     run,
     runBatch,
     retryJob,
-    progress: () => progress,
+    progress: () => running()?.progress ?? null,
     setActive(isActive) {
-      active = isActive;
-      if (!isActive && current) {
-        current.backgrounded = true;
+      foreground = isActive;
+      const control = running();
+      if (!isActive && control) {
+        control.backgrounded = true;
       }
       if (isActive) {
         resume();
@@ -1368,15 +1439,19 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     },
     resume,
     cancel(chatId) {
-      waiting.delete(chatId);
-      if (current?.ref.chatId === chatId) {
-        current.abort();
+      queue.delete(chatId);
+      const control = running();
+      if (control?.ref.chatId === chatId) {
+        control.abort();
       }
     },
     stop() {
       stopped = true;
-      waiting.clear();
-      current?.abort();
+      queue.clear();
+      if (worker.state === 'delayed') {
+        worker = { state: 'idle' };
+      }
+      running()?.abort();
     },
   };
 }

@@ -11,6 +11,7 @@ export const PROVIDERS = [
   'gemini',
   'deepseek',
   'anthropic',
+  'openai-api',
   'openrouter',
   'openai',
   'firebase',
@@ -18,7 +19,8 @@ export const PROVIDERS = [
   'antigravity',
 ] as const;
 /**
- * Gemini with an API key, DeepSeek, Claude with an Anthropic API key, OpenRouter, an OpenAI-compatible server, Gemini through Firebase AI Logic,
+ * Gemini with an API key, DeepSeek, Claude with an Anthropic API key, OpenAI's own API (`openai-api`), OpenRouter,
+ * an OpenAI-compatible server at a URL the user gives (`openai`), Gemini through Firebase AI Logic,
  * OpenAI's models through a ChatGPT account, signed in the way the Codex CLI signs in (codex.ts),
  * or Gemini and Claude through Google Antigravity, signed in the way the agy CLI signs in (antigravity.ts).
  */
@@ -35,6 +37,7 @@ export const PROVIDER_OPTIONS: Array<[label: string, value: Provider]> = [
   ['Gemini API Key', 'gemini'],
   ['DeepSeek', 'deepseek'],
   ['Anthropic API', 'anthropic'],
+  ['OpenAI API', 'openai-api'],
   ['OpenRouter', 'openrouter'],
   ['OpenAI 호환', 'openai'],
   ['Firebase AI Logic', 'firebase'],
@@ -73,6 +76,7 @@ const CREDENTIAL_SCHEMAS = {
   gemini: v.object({ ...COMMON, provider: v.literal('gemini'), key: lineField }),
   deepseek: v.object({ ...COMMON, provider: v.literal('deepseek'), key: lineField }),
   anthropic: v.object({ ...COMMON, provider: v.literal('anthropic'), key: lineField }),
+  'openai-api': v.object({ ...COMMON, provider: v.literal('openai-api'), key: lineField }),
   openrouter: v.object({ ...COMMON, provider: v.literal('openrouter'), key: lineField }),
   openai: v.object({
     ...COMMON,
@@ -256,6 +260,8 @@ export function missingCredential(credential: Credential | undefined, provider: 
       return credential.key ? '' : 'DeepSeek API 키 필요.';
     case 'anthropic':
       return credential.key ? '' : 'Anthropic API 키 필요.';
+    case 'openai-api':
+      return credential.key ? '' : 'OpenAI API 키 필요.';
     case 'openrouter':
       return credential.key ? '' : 'OpenRouter API 키 필요.';
     case 'openai':

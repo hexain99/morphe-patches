@@ -5,7 +5,7 @@
 import * as v from 'valibot';
 import type { AgentTool } from '../../ai/src/api.ts';
 import { parametersOf } from '../../lib/tool-schema.ts';
-import type { AuthorReplies, CrackGet } from './comments.ts';
+import type { AuthorNotes, CrackGet } from './comments.ts';
 import { checkDraft, draftOf, isClean, sourcesOf, storyParts } from './draft.ts';
 import type { DraftCheck } from './draft.ts';
 import { wikiLinks } from '../../lib/story-wiki.ts';
@@ -41,13 +41,13 @@ const some = (urls: ReadonlyArray<string>) => ({
  * takes the codes it contains out of that draft's `unsourced`.
  */
 export function draftTools(
-  { replies, urls }: AuthorReplies,
+  notes: AuthorNotes,
   story: StoryInfo | null,
   get: CrackGet,
   submitted: (check: DraftCheck) => void,
   read: (pages: number) => void,
 ): Record<string, AgentTool> {
-  const { text: given, examples } = sourcesOf(replies, story);
+  const { text: given, examples } = sourcesOf(notes, story);
   let text = given;
   const linked = new Set(wikiLinks(text));
   let latest: DraftCheck | undefined;
@@ -63,7 +63,7 @@ export function draftTools(
             'Give "template" as a string and "params" as a list of {"name", "type", "values", "role"}.',
           );
         }
-        const checked = checkDraft(setup, urls, { text, examples });
+        const checked = checkDraft(setup, notes.urls, { text, examples });
         if (!checked.ok) {
           throw new Error(
             `This draft cannot be used: ${checked.reason} Fix it and submit it again.`,

@@ -12,19 +12,37 @@
 // - Other plugins ask what the player typed for a stored message, and the chat's screen what to
 //   show in place of a message whose block leaves with the reply.
 //
+// Crack says that a message is stored, that its reply has started, and that its reply is written
+// in any order, and names the message only in the first. So each message that goes out is followed
+// as an exchange, from `sending` until it is over:
+//
+//   reply:  awaited --chunk--> started --replied--> finished      (or awaited --replied--> finished)
+//   stored: no --stored--> yes
+//
+// The blocks that leave with the reply are taken out as soon as the exchange is both stored and
+// has a reply started or finished, whichever comes last. A piece of a reply or a finished reply
+// also takes them out of every message of its chat that is stored by then, whichever exchange it
+// belongs to: so does a reroll's reply, or one after a restart. A reply so takes no block out of a
+// message that is stored only after it, unless it is counted as that message's.
+//
+// Nothing says which message a reply answers, so that count is a guess: a reply is the chat's
+// oldest open exchange's whose reply is not finished. An exchange is open until it is stored and
+// its reply finished, or Crack refused its message. One also stops being open, and so is counted
+// no more replies, when a message that went out after it is stored, so that a message Crack never
+// stored or a reply that never finished does not take the replies of every message after it. It
+// is still stored in its own time, in whatever order Crack stores the two, and then loses its
+// blocks at once if a reply was counted as its own, and with the chat's next reply or turn if not.
+//
 // A message is edited only while Crack still stores it as recorded. One the player changed or
 // deleted is the player's from then on, and its record is dropped. One whose blocks could not be
 // taken out after a few tries is left as it is, and its record kept, so what it holds is still
 // known. Edits of one message run one after another. The records are stored, so a block is still taken out after the app restarts, and
 // whether its plugin is switched on or even running does not matter for that.
-import * as v from 'valibot';
 import type { Block, Draft, Receipt, Room, Snapshot } from './api.ts';
 import { assemble } from './compose.ts';
 import type { Plan } from './coordinator.ts';
-import type { Documents } from '../../lib/documents.ts';
 import { errorMessage } from '../../lib/util.ts';
 
-const DOCUMENT = 'messages';
 /** How many records are kept at most. The oldest go first: their blocks stay in their messages. */
 const KEPT = 300;
 /** How often taking a block out is tried before its message is left as it is. */
@@ -42,7 +60,7 @@ export interface Held {
   turns: number;
 }
 
-interface Tracked {
+export interface Tracked {
   room: Room;
   messageId: string;
   /** What the player typed. */
@@ -55,34 +73,22 @@ interface Tracked {
   attempts: number;
 }
 
-const room = v.object({ chatId: v.string(), kind: v.picklist(['episode', 'character']) });
-const stored = v.array(
-  v.object({
-    room,
-    messageId: v.string(),
-    original: v.string(),
-    blocks: v.array(
-      v.object({
-        pluginId: v.string(),
-        position: v.picklist(['before', 'after']),
-        text: v.string(),
-        cleanup: v.union([
-          v.picklist(['firstChunk', 'keep']),
-          v.object({ afterTurns: v.number() }),
-        ]),
-        turns: v.number(),
-      }),
-    ),
-    text: v.string(),
-    attempts: v.number(),
-  }),
-);
+/** The records as the plugin's database holds them. */
+export interface RecordStore {
+  /** The records, from the oldest. */
+  read(): Promise<ReadonlyArray<Tracked>>;
+  /**
+   * Takes away the records of the messages `removed` names, then stores `put`: a message's first
+   * record as the newest, and a later one in the place of the one before it.
+   */
+  write(put: ReadonlyArray<Tracked>, removed: ReadonlyArray<string>): Promise<void>;
+}
 
 /** What went wrong with a plugin's block in a stored message. */
 export type Outcome = 'stuck' | 'unadded';
 
 export interface MessagesDeps {
-  documents: Documents;
+  store: RecordStore;
   /** The stored message as it is now, or null when the chat does not hold it. Rejects when it cannot be read. */
   read(room: Room, messageId: string): Promise<{ content: string } | null>;
   /** Replaces a stored message's text, which starts no reply. */
@@ -104,20 +110,31 @@ export interface MessagesDeps {
   warn(message: string): void;
 }
 
+/** A message of the player's that went out: whether Crack has stored it, and how far the reply counted as its own has come. */
+export interface Exchange {
+  readonly room: Room;
+  /** Whether Crack has stored the message. */
+  stored: boolean;
+  reply: 'awaited' | 'started' | 'finished';
+}
+
+/** What a message that went out holds. */
+export interface Sent {
+  /** What the player typed. */
+  original: string;
+  composition: NonNullable<Plan['composition']>;
+  cleanup: Plan['cleanup'];
+}
+
 export interface Messages {
-  /** A message of the player's is going out in the chat. */
-  sending(room: Room): void;
+  /** A message of the player's is going out in the chat. Returns the exchange it starts. */
+  sending(room: Room): Exchange;
+  /** Crack refused the exchange's message, or never stored it. */
+  refused(exchange: Exchange): void;
   /** Crack stored a message of the player's. Every stored message counts as a turn of its chat. */
   turn(room: Room, messageId: string): void;
-  /** Crack stored, as `content`, the message that went out as typed with the plan's blocks. */
-  stored(
-    room: Room,
-    messageId: string,
-    content: string,
-    original: string,
-    composition: NonNullable<Plan['composition']>,
-    cleanup: Plan['cleanup'],
-  ): void;
+  /** Crack stored the exchange's message as `content`. `sent` is what it holds, when it went out with blocks. */
+  stored(exchange: Exchange, messageId: string, content: string, sent: Sent | undefined): void;
   /** A piece of a reply that has text arrived. */
   chunk(room: Room): void;
   /** A reply has finished. */
@@ -168,8 +185,8 @@ const expired = ({ cleanup, turns }: Held) =>
 export function createMessages(deps: MessagesDeps): Messages {
   const records = new Map<string, Tracked>();
   const listeners = new Set<(room: Room) => void>();
-  /** The chats whose reply to the message going out has started. */
-  const replying = new Set<string>();
+  /** Per chat, the open exchanges, which replies are counted for, in the order their messages went out. */
+  const exchanges = new Map<string, Array<Exchange>>();
   /** Per message, what resolves when the work on it so far is done. */
   const working = new Map<string, Promise<void>>();
   /** Per chat with a reroll out: the message it answers and the blocks it was given, until Crack answers. */
@@ -178,50 +195,50 @@ export function createMessages(deps: MessagesDeps): Messages {
   let writable = false;
   let writing: Promise<unknown> = Promise.resolve();
 
-  const loaded = deps.documents
-    .read(DOCUMENT)
-    .then((text) => v.parse(stored, text == null ? [] : JSON.parse(text)))
-    .then(
-      (read) => {
-        const made = [...records.values()];
-        records.clear();
-        [...read, ...made].forEach((record) => records.set(record.messageId, record));
-        writable = true;
-        if (made.length) {
-          save();
-        }
-      },
-      (error: unknown) =>
-        deps.warn(`Cannot read the messages that hold blocks: ${errorMessage(error)}`),
-    );
+  const loaded = deps.store.read().then(
+    (read) => {
+      const made = [...records.values()];
+      records.clear();
+      [...read, ...made].forEach((record) => records.set(record.messageId, record));
+      writable = true;
+      if (made.length) {
+        save(made);
+      }
+    },
+    (error: unknown) =>
+      deps.warn(`Cannot read the messages that hold blocks: ${errorMessage(error)}`),
+  );
 
-  function save(): void {
+  /** Stores the records that changed and takes away those that went, with the oldest over what is kept. */
+  function save(changed: ReadonlyArray<Tracked>, gone: ReadonlyArray<string> = []): void {
     if (!writable) {
       return;
     }
+    const removed = [...gone];
     for (const oldest of records.keys()) {
       if (records.size <= KEPT) {
         break;
       }
       records.delete(oldest);
+      removed.push(oldest);
     }
-    const text = JSON.stringify([...records.values()]);
+    const put = changed.filter((record) => records.get(record.messageId) === record);
     writing = writing
-      .then(() => deps.documents.write(DOCUMENT, text))
+      .then(() => deps.store.write(put, removed))
       .catch((error: unknown) =>
         deps.warn(`Cannot save the messages that hold blocks: ${errorMessage(error)}`),
       );
   }
   function put(record: Tracked): void {
     records.set(record.messageId, record);
-    save();
+    save([record]);
     listeners.forEach((listener) => listener(record.room));
   }
   function forget(record: Tracked): void {
     if (!records.delete(record.messageId)) {
       return;
     }
-    save();
+    save([], [record.messageId]);
     listeners.forEach((listener) => listener(record.room));
   }
   const of = (room: Room) =>
@@ -288,6 +305,21 @@ export function createMessages(deps: MessagesDeps): Messages {
       }
     });
   }
+
+  /** The exchanges of the exchange's chat that `stays` names stay open; the others are counted no more replies. */
+  function close(exchange: Exchange, stays: (each: Exchange, index: number) => boolean): void {
+    const key = keyOf(exchange.room);
+    const left = (exchanges.get(key) ?? []).filter(stays);
+    if (left.length) {
+      exchanges.set(key, left);
+    } else {
+      exchanges.delete(key);
+    }
+  }
+  const over = (exchange: Exchange) => close(exchange, (each) => each !== exchange);
+  /** The exchange a reply in the chat belongs to. */
+  const answered = (room: Room) =>
+    exchanges.get(keyOf(room))?.find((exchange) => exchange.reply !== 'finished');
 
   /** Takes out the blocks of the chat's messages that leave with a reply. */
   function replyStarted(room: Room): void {
@@ -372,10 +404,17 @@ export function createMessages(deps: MessagesDeps): Messages {
 
   return {
     sending(room) {
-      replying.delete(keyOf(room));
+      const exchange: Exchange = { room, stored: false, reply: 'awaited' };
+      exchanges.set(keyOf(room), [...(exchanges.get(keyOf(room)) ?? []), exchange]);
+      return exchange;
+    },
+
+    refused(exchange) {
+      over(exchange);
     },
 
     turn(room, messageId) {
+      const changed: Array<Tracked> = [];
       for (const record of of(room)) {
         if (record.messageId === messageId) {
           continue;
@@ -385,42 +424,59 @@ export function createMessages(deps: MessagesDeps): Messages {
           blocks: record.blocks.map((block) => ({ ...block, turns: block.turns + 1 })),
         };
         records.set(record.messageId, counted);
+        changed.push(counted);
         // A reply that never started leaves its blocks to the next message.
         if (counted.blocks.some((block) => withReply(block) || expired(block))) {
           void takeOut(record.messageId, (block) => withReply(block) || expired(block));
         }
       }
-      save();
+      save(changed);
     },
 
-    stored(room, messageId, content, original, composition, cleanup) {
-      put({
-        room,
-        messageId,
-        original,
-        blocks: composition.blocks.map((placed) => ({
-          pluginId: placed.id,
-          position: placed.position,
-          text: placed.block.text,
-          cleanup: cleanup.get(placed.id) ?? 'keep',
-          turns: 0,
-        })),
-        text: content,
-        attempts: 0,
-      });
-      // The reply's first piece can come before the stored message does.
-      if (replying.has(keyOf(room))) {
+    stored(exchange, messageId, content, sent) {
+      const at = exchanges.get(keyOf(exchange.room))?.indexOf(exchange) ?? -1;
+      close(exchange, (_, index) => index >= at);
+      exchange.stored = true;
+      if (sent) {
+        put({
+          room: exchange.room,
+          messageId,
+          original: sent.original,
+          blocks: sent.composition.blocks.map((placed) => ({
+            pluginId: placed.id,
+            position: placed.position,
+            text: placed.block.text,
+            cleanup: sent.cleanup.get(placed.id) ?? 'keep',
+            turns: 0,
+          })),
+          text: content,
+          attempts: 0,
+        });
+      }
+      if (exchange.reply !== 'awaited') {
         void takeOut(messageId, withReply);
+      }
+      if (exchange.reply === 'finished') {
+        over(exchange);
       }
     },
 
     chunk(room) {
-      replying.add(keyOf(room));
+      const exchange = answered(room);
+      if (exchange?.reply === 'awaited') {
+        exchange.reply = 'started';
+      }
       replyStarted(room);
     },
 
     replied(room) {
-      replying.delete(keyOf(room));
+      const exchange = answered(room);
+      if (exchange) {
+        exchange.reply = 'finished';
+        if (exchange.stored) {
+          over(exchange);
+        }
+      }
       replyStarted(room);
     },
 

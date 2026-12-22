@@ -75,6 +75,7 @@ export type AiResolution =
 const KEY_NEEDED: Record<DecisionProvider, string> = {
   gemini: 'Gemini API 키 필요.',
   openrouter: 'OpenRouter API 키 필요.',
+  'openai-api': 'OpenAI API 키 필요.',
   openai: 'OpenAI 호환 API 키 필요.',
 };
 
@@ -92,7 +93,7 @@ function availabilityOf(credential: Credential): Record<AiOperation, string> {
         : 'OpenAI 호환 URL 필요.'
       : credential.key
         ? ''
-        : 'Gemini API 키 필요.';
+        : KEY_NEEDED[credential.provider];
   return { generate: missingCredential(credential, credential.provider), decide, embed };
 }
 
@@ -124,15 +125,15 @@ export function connectionOf(
 }
 
 /** What an automatic choice says when there is no connection to take. */
-export function noneFor(operation: AiOperation, provider: Provider | undefined): string {
-  if (provider) {
-    return `${providerLabel(provider)} 연결 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
+export function noneFor(operation: AiOperation, providers: ReadonlyArray<Provider> = []): string {
+  if (providers.length) {
+    return `${providers.map(providerLabel).join(' 또는 ')} 연결 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
   }
   if (operation === 'decide') {
-    return `판단 모델 API가 있는 연결(Gemini API Key, OpenAI 호환, OpenRouter) 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
+    return `판단 모델 API가 있는 연결(Gemini API Key, OpenAI API, OpenAI 호환, OpenRouter) 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
   }
   if (operation === 'embed') {
-    return `임베딩 API가 있는 연결(Gemini API Key, OpenAI 호환) 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
+    return `임베딩 API가 있는 연결(Gemini API Key, OpenAI API, OpenAI 호환) 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
   }
   return `AI 연결 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
 }
@@ -154,7 +155,11 @@ export function resolveConnection(
         each.supports.includes(operation),
     );
     if (!connection) {
-      return { ok: false, code: 'no-connections', reason: noneFor(operation, choice.provider) };
+      return {
+        ok: false,
+        code: 'no-connections',
+        reason: noneFor(operation, choice.provider && [choice.provider]),
+      };
     }
   } else {
     connection = connections.find((each) => each.id === choice.id);

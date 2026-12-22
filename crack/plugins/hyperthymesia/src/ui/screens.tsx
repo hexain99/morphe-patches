@@ -27,7 +27,7 @@ import type { Entry, RoomView } from '../store/view.ts';
 import { crack, crackIcon, showToast } from '../../../lib/crack.ts';
 import type { IconPaths, IconProps } from '../../../lib/crack.ts';
 import { SETTINGS_PLACE, getAi } from '../../../ai/src/api.ts';
-import type { AiChoice, AiConnection, AiFeature, Provider } from '../../../ai/src/api.ts';
+import type { AiChoice, AiConnection, AiFeature } from '../../../ai/src/api.ts';
 import {
   ButtonRow,
   Details,
@@ -194,8 +194,8 @@ interface SharedParams {
 }
 
 /** A stored connection ID as the choice the picker shows: the connection, or none chosen yet. */
-const choiceOf = (id: string | undefined, provider?: Provider): AiChoice =>
-  id ? { kind: 'explicit', id, provider } : { kind: 'unselected' };
+const choiceOf = (id: string | undefined): AiChoice =>
+  id ? { kind: 'explicit', id } : { kind: 'unselected' };
 
 /** A hook: the AI connections, none until they have loaded, and whether they have. */
 function useCredentials(app: App): { loaded: boolean; credentials: ReadonlyArray<AiConnection> } {
@@ -549,7 +549,6 @@ function CloudPack(props: { app: App; state: PackState; used: boolean }) {
   if (!semantic || !pack.cloud) {
     return null;
   }
-  const provider = pack.cloud.provider;
   // The ai plugin as it runs, for the rows it hands out.
   const ai = props.app.ai && getAi();
   // The row under the note says why a pack cannot be sent, so the note says only that it is.
@@ -565,8 +564,8 @@ function CloudPack(props: { app: App; state: PackState; used: boolean }) {
       {ai ? (
         <ai.AiConnectionRow
           operation="embed"
-          providers={[provider]}
-          choice={choiceOf(state.credential, provider)}
+          providers={pack.cloud.providers}
+          choice={choiceOf(state.credential)}
           label={`${pack.title} AI 연결`}
           onChange={(_choice, connection) => {
             if (connection) {

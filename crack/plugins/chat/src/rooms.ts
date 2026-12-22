@@ -1,23 +1,19 @@
 // What each chat chose: which contributors are switched on in it, and which of them gets space
-// first when a message runs short. Kept in memory and stored as one document, so asking who
-// contributes to a message waits on nothing. Until the player sets a contributor's switch in a
+// first when a message runs short. Kept in memory, so asking who contributes to a message waits on
+// nothing, and stored a chat at a time. Until the player sets a contributor's switch in a
 // chat, it is on there only when its plugin says so, and a switched-off one keeps its place in the
 // order.
 //
 // Choices that cannot be read are not taken for choices never made: nothing is on and nothing can
 // be changed until a read succeeds, so a chat's switched-off plugin does not come back on and a
-// later change does not overwrite what every chat stored. A change that cannot be saved is taken
+// later change does not overwrite what the chat stored. A change that cannot be saved is taken
 // back.
 //
 // The order is priority alone. Where a block goes in the message is its plugin's to say.
-import * as v from 'valibot';
 import type { Room } from './api.ts';
-import type { Documents } from '../../lib/documents.ts';
 import { errorMessage } from '../../lib/util.ts';
 
-const DOCUMENT = 'rooms';
-
-interface Choice {
+export interface Choice {
   /** The plugins the player put in order, from the one that gets space first. */
   order: ReadonlyArray<string>;
   /** The plugins the player switched on. */
@@ -27,8 +23,6 @@ interface Choice {
 }
 
 const NONE: Choice = { order: [], on: [], off: [] };
-const ids = v.array(v.string());
-const stored = v.record(v.string(), v.object({ order: ids, on: ids, off: ids }));
 
 /** Whether a plugin is on in a room whose player never set its switch. */
 export type DefaultOn = (pluginId: string) => boolean;
@@ -68,8 +62,16 @@ export interface Rooms {
   onChange(listener: (room: Room | null) => void): () => void;
 }
 
+/** The chats' choices as the plugin's database holds them. */
+export interface RoomStore {
+  /** Every chat that stores a choice, with it. */
+  read(): Promise<ReadonlyArray<[Room, Choice]>>;
+  /** Stores the chat's choice in place of the one it stored. */
+  write(room: Room, choice: Choice): Promise<void>;
+}
+
 export interface RoomsDeps {
-  documents: Documents;
+  store: RoomStore;
   warn(message: string): void;
   /** A change could not be saved and was taken back. */
   unsaved?(): void;
@@ -96,16 +98,16 @@ export function createRooms(deps: RoomsDeps): Rooms {
   const listeners = new Set<(room: Room | null) => void>();
   const notify = (room: Room | null) => listeners.forEach((listener) => listener(room));
   let writing: Promise<unknown> = Promise.resolve();
-  let writes = 0;
+  /** Per chat, how many changes of its choice were made. */
+  const writes = new Map<string, number>();
 
   function read(): Promise<void> {
     state = 'loading';
-    return deps.documents
-      .read(DOCUMENT)
-      .then((text) => v.parse(stored, text == null ? {} : JSON.parse(text)))
+    return deps.store
+      .read()
       .then(
         (read) => {
-          choices = saved = read;
+          choices = saved = Object.fromEntries(read.map(([room, choice]) => [keyOf(room), choice]));
           state = 'ready';
         },
         (error: unknown) => {
@@ -124,22 +126,23 @@ export function createRooms(deps: RoomsDeps): Rooms {
     if (!choices) {
       return;
     }
-    const changed = { ...choices, [keyOf(room)]: next };
-    choices = changed;
-    const write = ++writes;
+    const key = keyOf(room);
+    choices = { ...choices, [key]: next };
+    const write = (writes.get(key) ?? 0) + 1;
+    writes.set(key, write);
     writing = writing
-      .then(() => deps.documents.write(DOCUMENT, JSON.stringify(changed)))
+      .then(() => deps.store.write(room, next))
       .then(
         () => {
-          saved = changed;
+          saved = { ...saved, [key]: next };
         },
         (error: unknown) => {
           deps.warn(`Cannot save the chats' choices: ${errorMessage(error)}`);
-          // A later change is still to be written, with this one in it.
-          if (write !== writes) {
+          // A later change of the chat is still to be written, with this one in it.
+          if (write !== writes.get(key) || !choices) {
             return;
           }
-          choices = saved;
+          choices = { ...choices, [key]: saved?.[key] ?? NONE };
           deps.unsaved?.();
           notify(null);
         },

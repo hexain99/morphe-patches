@@ -167,9 +167,7 @@ export function featuresOf(
           id: packFeatureRef(cloud).feature,
           label: `${words.features.semantic} · ${pack.title}`,
           operation: 'embed',
-          choice: credential
-            ? { kind: 'explicit', id: credential, provider: cloud.provider }
-            : { kind: 'unselected' },
+          choice: explicit(credential),
           model: cloud.model,
           sends: sends((each) => each.feature === 'semantic' && each.pack?.title === pack.title),
           settings,

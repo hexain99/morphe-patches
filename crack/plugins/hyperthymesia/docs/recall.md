@@ -62,7 +62,7 @@ What a draft recalls also brings what the room's graph links to it (`src/store/v
 
 ### Link check with a decision model
 
-Because a link is followed regardless of whether the draft touches its target, the shared setting "연결된 기억은 판단 모델로 확인" lets a decision model filter linked reminders (`src/compose/relevance.ts`, `src/compose/question.hbs`, `src/room/decider.ts`, `ai/src/decide.ts`). It is enabled when a connection with a Decisions API (a Gemini API key, an OpenAI-compatible server, or OpenRouter) can answer: the shared "판단 모델 연결", or when that is left as "AI 학습 연결과 같음", the learning connection for chats that learn.
+Because a link is followed regardless of whether the draft touches its target, the shared setting "연결된 기억은 판단 모델로 확인" lets a decision model filter linked reminders (`src/compose/relevance.ts`, `src/compose/question.hbs`, `src/room/decider.ts`, `ai/src/decide.ts`). It is enabled when a connection with a Decisions API (a Gemini or OpenAI API key, an OpenAI-compatible server, or OpenRouter) can answer: the shared "판단 모델 연결", or when that is left as "AI 학습 연결과 같음", the learning connection for chats that learn.
 
 - Once the draft has rested 600 ms past the usual 150 ms (750 ms total), the draft and the linked reminders go in one request, one yes-or-no question each.
 - The request uses the chosen "판단 모델" when valid for that provider, or else the connection's default decision model.

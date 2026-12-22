@@ -12,7 +12,7 @@ import type { Usage } from './generate.ts';
 import type { AiDecision, AiError, AiResult } from './result.ts';
 import type { Option, OptionGroup } from '../../lib/kit.tsx';
 
-export type DecisionProvider = 'openrouter' | 'openai' | 'gemini';
+export type DecisionProvider = 'openrouter' | 'openai-api' | 'openai' | 'gemini';
 
 /** OpenAI's Decisions API serves this model alone. */
 const OPENAI_DECISION_MODEL = 'gpt-6-luna';
@@ -47,7 +47,10 @@ const OPENROUTER_DECISION_MODELS: Array<OptionGroup> = [
 
 /** The Decisions API a credential's provider has, or null when it has none. */
 export function decisionProviderOf(provider: Provider): DecisionProvider | null {
-  return provider === 'gemini' || provider === 'openai' || provider === 'openrouter'
+  return provider === 'gemini' ||
+    provider === 'openai-api' ||
+    provider === 'openai' ||
+    provider === 'openrouter'
     ? provider
     : null;
 }
@@ -58,7 +61,7 @@ export const decides = (credential: Credential): credential is CredentialOf<Deci
 
 /** The decision model a Decisions API is asked when the call names none. */
 export function defaultDecisionModel(provider: DecisionProvider): string {
-  return provider === 'openai'
+  return provider === 'openai-api' || provider === 'openai'
     ? OPENAI_DECISION_MODEL
     : provider === 'gemini'
       ? GEMINI_DECISION_MODELS[0]
@@ -67,7 +70,7 @@ export function defaultDecisionModel(provider: DecisionProvider): string {
 
 /** The decision models a Decisions API offers, by maker. */
 export function decisionModels(provider: DecisionProvider): Array<OptionGroup> {
-  if (provider === 'openai') {
+  if (provider === 'openai-api' || provider === 'openai') {
     return [['OpenAI', [['GPT-6 Luna', OPENAI_DECISION_MODEL]]]];
   }
   return provider === 'gemini'
@@ -82,6 +85,7 @@ export interface NoulQuestion {
 }
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/decisions';
+const OPENAI_URL = 'https://api.openai.com/v1/decisions';
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/decisions';
 
 /** The Decisions endpoint of an OpenAI-compatible server, from the URL its credential names for chat. */
@@ -130,10 +134,13 @@ function wireOf(
   const model = named || defaultDecisionModel(credential.provider);
   const ids = Object.keys(questions);
   const json = { 'Content-Type': 'application/json' };
-  if (credential.provider === 'openai') {
+  if (credential.provider === 'openai-api' || credential.provider === 'openai') {
     return {
       model,
-      url: openAIDecisionsUrl(credential.baseUrl || 'https://api.openai.com'),
+      url:
+        credential.provider === 'openai' && credential.baseUrl
+          ? openAIDecisionsUrl(credential.baseUrl)
+          : OPENAI_URL,
       headers: { ...json, Authorization: `Bearer ${credential.key}` },
       // A predicate has no criteria, so they go in its instructions.
       body: {

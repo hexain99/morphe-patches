@@ -98,6 +98,31 @@ export function cloneElement(
   return react().cloneElement(element, props ?? undefined, ...children);
 }
 
+/**
+ * What a component rendered, with `replace` applied to the first element that `matches`, depth
+ * first. Undefined when none does.
+ */
+export function replaceElement(
+  node: Node,
+  matches: (element: AnyElement) => boolean,
+  replace: (element: AnyElement) => Element,
+): Element | undefined {
+  if (!isElement(node)) {
+    return undefined;
+  }
+  if (matches(node)) {
+    return replace(node);
+  }
+  const children = childrenOf(node);
+  for (let at = 0; at < children.length; at++) {
+    const changed = replaceElement(children[at], matches, replace);
+    if (changed) {
+      return withChildren(node, ...children.slice(0, at), changed, ...children.slice(at + 1));
+    }
+  }
+  return undefined;
+}
+
 export function useState<T>(initial: T | (() => T)): [T, Dispatch<SetStateAction<T>>] {
   return react().useState(initial);
 }
@@ -108,6 +133,10 @@ export function useEffect(effect: EffectCallback, dependencies?: DependencyList)
 
 export function useRef<T>(initial: T): RefObject<T> {
   return react().useRef(initial);
+}
+
+export function useMemo<T>(make: () => T, dependencies: DependencyList): T {
+  return react().useMemo(make, dependencies);
 }
 
 export function useContext<T>(context: Context<T>): T {

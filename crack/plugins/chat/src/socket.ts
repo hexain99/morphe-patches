@@ -7,11 +7,24 @@
 // Messages of one chat leave in the order they were typed; chats do not wait for each other.
 // Every other event passes through.
 //
-// Crack's server answers a stored message with "userMessageCreated" and the message's ID. A message
-// that went out with blocks is matched to that event by its text, recorded with what it holds
-// (messages.ts), and each of its blocks is then told once that it is stored. The server then sends
-// "characterMessageGenerating" with each piece of the reply and "characterMessageGenerated" when
-// the reply is written, which is when blocks leave their messages.
+// A message is in one phase at a time, and only `leave` and `over` move it on:
+//
+//   held --leave--> out --over--> over
+//
+// - held: its plan is not ready, or a message typed before it in its chat has not left.
+// - out: it left, once, as planned or as typed, and Crack has not said what became of it.
+// - over: Crack stored it or refused it, or said nothing of it while more messages of its chat
+//   left after it than are waited for at once (`AWAITED`).
+//
+// Crack's server answers a stored message with "userMessageCreated" and the message's ID. That
+// event is matched by its text to a message of the chat that is out, the newest when several read
+// the same: an earlier one is most likely one Crack never stored, which the player sent again.
+// Whether Crack stores a chat's messages in the order they went out is not known, so a message
+// stays out, and can be matched, when one that left after it is stored first. What the message
+// holds is then recorded (messages.ts), and each of its blocks is told once that it is stored. The
+// server also sends "characterMessageGenerating" with each piece of the reply and
+// "characterMessageGenerated" when the reply is written, which is when blocks leave their messages.
+// These three events come in any order, and messages.ts keeps track of them for each message.
 //
 // A story chat's reroll is socket.emit("reroll", { chatId, ... }, ack), and a pull of the list or
 // ▶ on an empty input is socket.emit("autoPlay", { chatId, ... }, ack). Neither names a message.
@@ -22,15 +35,17 @@
 // `onEvent`, each time after the records here are up to date, so a listener and a block's `stored`
 // never race.
 //
-// When the plugin stops, the messages still held go out at once, as typed and in the order typed.
-// One that already went out with blocks is still matched to its stored message, for a while, so
-// what it holds is recorded and taken out after the next start; nothing else is followed any more.
+// The hooks themselves are running, draining, or stopped. When the plugin stops, the messages still
+// held go out at once, as typed and in the order typed. While one that went out with blocks is not
+// stored yet, the hooks drain: stored messages are still matched, for a while, so what it holds is
+// recorded and taken out after the next start, and nothing else is followed. Then, or at once when
+// there is none, they are stopped and follow nothing.
 //
 // The socket cannot ask the player anything. A message a problem holds goes out as typed, with a
 // warning: the composer is where a held message stays in the input.
 import type { ChatEvent, Draft, Room } from './api.ts';
 import type { Plan } from './coordinator.ts';
-import type { Messages } from './messages.ts';
+import type { Exchange, Messages } from './messages.ts';
 import { errorMessage, isFunction, isRecord } from '../../lib/util.ts';
 
 type Emit = (...args: Array<unknown>) => unknown;
@@ -41,7 +56,15 @@ export interface SocketDeps {
   confirm(plan: Plan): Plan;
   messages: Pick<
     Messages,
-    'sending' | 'turn' | 'stored' | 'chunk' | 'replied' | 'entered' | 'reroll' | 'rerolled'
+    | 'sending'
+    | 'refused'
+    | 'turn'
+    | 'stored'
+    | 'chunk'
+    | 'replied'
+    | 'entered'
+    | 'reroll'
+    | 'rerolled'
   >;
   warn(message: string): void;
 }
@@ -67,17 +90,41 @@ export interface SocketHooks {
 const MESSAGE_STORED = 'userMessageCreated';
 const REPLY_PIECE = 'characterMessageGenerating';
 const REPLY_FINISHED = 'characterMessageGenerated';
-/** How many messages of one chat wait for their stored message at most. One Crack refused never gets one. */
+/** How many messages of one chat wait for their stored message at most. One Crack never answered gets none. */
 const AWAITED = 4;
 /** How long a stopped plugin still waits for the stored messages of what went out with blocks. */
 export const RECEIPT_MS = 30_000;
 
-/** A message that went out with blocks, until Crack says it is stored. */
+/** The blocks a message went out with, when one of them wants to know that it is stored. */
 interface Attempt {
-  original: string;
   composition: NonNullable<Plan['composition']>;
   cleanup: Plan['cleanup'];
 }
+
+/** A message of the player's, from the call that sends it. */
+interface Send {
+  room: Room;
+  original: string;
+  /** Sends the message with `text` in place of what the player typed. */
+  go(text: string): unknown;
+  phase:
+    | { at: 'held' }
+    | {
+        at: 'out';
+        text: string;
+        attempt: Attempt | undefined;
+        /** Undefined when the record could not take note of the message. */
+        exchange: Exchange | undefined;
+      }
+    | { at: 'over' };
+}
+type Out = Extract<Send['phase'], { at: 'out' }>;
+
+/** Whether the hooks hold and follow messages, only wait for stored ones, or do nothing more. */
+type Life =
+  | { at: 'running' }
+  | { at: 'draining'; timer: ReturnType<typeof setTimeout>; done: () => void }
+  | { at: 'stopped' };
 
 /** The arguments after an event's payload, with its ack, if any, also telling `answered` whether the server took the event. */
 function withAnswer(rest: Array<unknown>, answered: (accepted: boolean) => void): Array<unknown> {
@@ -104,17 +151,16 @@ const kindOf = (socket: unknown): Room['kind'] =>
 export function createSocketHooks(deps: SocketDeps): SocketHooks {
   /** For each chat with held messages, what resolves when the last of them has gone out. */
   const leaving = new Map<string, Promise<void>>();
-  const awaited = new Map<string, Array<Attempt>>();
+  /** The held messages, in the order typed. */
+  const held = new Set<Send>();
+  /** For each chat, its messages that are out, in the order they left. */
+  const out = new Map<string, Array<Send & { phase: Out }>>();
   /** The chat each socket entered. A character chat's events do not all name their chat. */
   const entered = new WeakMap<object, string>();
   const listeners = new Set<(event: ChatEvent) => void>();
-  /** For each held message, in the order typed, what sends it as typed. */
-  const held = new Set<() => void>();
-  let stopped = false;
-  /** Called when a stopped plugin's last awaited message is stored. */
-  let drained = () => {};
+  let life: Life = { at: 'running' };
   const publish = (event: ChatEvent) => {
-    if (stopped) {
+    if (life.at !== 'running') {
       return;
     }
     listeners.forEach((listener) => {
@@ -126,19 +172,86 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
     });
   };
 
-  const guarded = (what: string, run: () => void) => {
+  const guarded = <T>(what: string, run: () => T): T | undefined => {
     try {
-      run();
+      return run();
     } catch (error) {
       deps.warn(`Following ${what} failed: ${errorMessage(error)}`);
+      return undefined;
     }
   };
+
+  /** held → out: the message leaves with the plan's text, or as typed without one. Nothing leaves twice. */
+  function leave(send: Send, made: Plan | null): unknown {
+    if (send.phase.at !== 'held') {
+      return undefined;
+    }
+    held.delete(send);
+    const plan = made && deps.confirm(made);
+    if (plan && !plan.composition) {
+      const plugins = [...new Set(plan.problems.map((problem) => problem.pluginId))].join(', ');
+      deps.warn(`Sending the message as typed: what was picked cannot go with it (${plugins})`);
+    }
+    const composition = plan?.composition;
+    const phase: Out = {
+      at: 'out',
+      text: composition?.text ?? send.original,
+      attempt:
+        plan && composition?.blocks.some((placed) => placed.block.stored)
+          ? { composition, cleanup: plan.cleanup }
+          : undefined,
+      exchange: guarded('a message going out', () => deps.messages.sending(send.room)),
+    };
+    const { chatId } = send.room;
+    const waiting = out.get(chatId) ?? [];
+    out.set(chatId, waiting);
+    waiting.push(Object.assign(send, { phase }));
+    while (waiting.length > AWAITED) {
+      over(waiting[0], 'unanswered');
+    }
+    return send.go(phase.text);
+  }
+
+  /** out → over. Unless Crack stored the message, its reply is followed no more either. */
+  function over(send: Send, how: 'stored' | 'refused' | 'unanswered'): void {
+    if (send.phase.at !== 'out') {
+      return;
+    }
+    const { exchange } = send.phase;
+    const { chatId } = send.room;
+    const waiting = (out.get(chatId) ?? []).filter((each) => each !== send);
+    if (waiting.length) {
+      out.set(chatId, waiting);
+    } else {
+      out.delete(chatId);
+    }
+    send.phase = { at: 'over' };
+    if (how !== 'stored' && exchange) {
+      guarded('a message Crack did not store', () => deps.messages.refused(exchange));
+    }
+  }
+
+  const blocksOut = () =>
+    [...out.values()].some((waiting) => waiting.some((send) => send.phase.attempt));
+
+  /** draining → stopped. */
+  function drained(): void {
+    if (life.at !== 'draining') {
+      return;
+    }
+    const { timer, done } = life;
+    life = { at: 'stopped' };
+    clearTimeout(timer);
+    out.clear();
+    done();
+  }
 
   function received(this: unknown, args: Array<unknown>): void {
     const [event, payload] = args;
     if (
       (event !== MESSAGE_STORED && event !== REPLY_PIECE && event !== REPLY_FINISHED) ||
-      (stopped && event !== MESSAGE_STORED) ||
+      life.at === 'stopped' ||
+      (life.at === 'draining' && event !== MESSAGE_STORED) ||
       !isRecord(payload) ||
       !isRecord(payload.data)
     ) {
@@ -168,36 +281,33 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
     guarded('a stored message', () => deps.messages.turn(room, messageId));
     recorded(room, messageId, content);
     publish({ kind: 'stored', room, messageId, content });
-    if (stopped && !awaited.size) {
+    if (!blocksOut()) {
       drained();
     }
   }
 
-  /** Records what the stored message holds, when it went out with blocks, and tells each block. */
+  /** Takes the stored message for the chat's newest one that is out with its text, whatever else of the chat is out, and tells each of its blocks. */
   function recorded(room: Room, messageId: string, content: string): void {
-    const { chatId } = room;
-    const waiting = awaited.get(chatId);
+    const waiting = out.get(room.chatId) ?? [];
     // Crack's server trims the message it stores.
-    const at = waiting?.findIndex((each) => each.composition.text.trim() === content.trim()) ?? -1;
-    if (!waiting || at < 0) {
+    const at = waiting.map((each) => each.phase.text.trim()).lastIndexOf(content.trim());
+    if (at < 0) {
       return;
     }
-    const [attempt] = waiting.splice(at, 1);
-    if (!waiting.length) {
-      awaited.delete(chatId);
+    const send = waiting[at];
+    const { attempt, exchange } = send.phase;
+    over(send, 'stored');
+    if (exchange) {
+      guarded('a stored message', () =>
+        deps.messages.stored(
+          exchange,
+          messageId,
+          content,
+          attempt && { original: send.original, ...attempt },
+        ),
+      );
     }
-    guarded('a stored message', () =>
-      deps.messages.stored(
-        room,
-        messageId,
-        content,
-        attempt.original,
-        attempt.composition,
-        attempt.cleanup,
-      ),
-    );
-    const { blocks } = attempt.composition;
-    for (const placed of blocks) {
+    for (const placed of attempt?.composition.blocks ?? []) {
       try {
         placed.block.stored?.({ kind: 'send', messageId });
       } catch (error) {
@@ -207,7 +317,7 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
   }
 
   function emit(this: unknown, args: Array<unknown>, emit: Emit): unknown {
-    if (stopped) {
+    if (life.at !== 'running') {
       return emit(...args);
     }
     const [event, payload] = args;
@@ -252,29 +362,16 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
     const room: Room = { chatId, kind: kindOf(this) };
     const rest = withAnswer(args.slice(2), (accepted) => {
       if (!accepted) {
+        over(send, 'refused');
         publish({ kind: 'refused', room });
       }
     });
-    const dispatch = (made: Plan | null): unknown => {
-      const plan = made && deps.confirm(made);
-      if (plan && !plan.composition) {
-        const plugins = [...new Set(plan.problems.map((problem) => problem.pluginId))].join(', ');
-        deps.warn(`Sending the message as typed: what was picked cannot go with it (${plugins})`);
-      }
-      const text = plan?.composition?.text ?? original;
-      if (plan?.composition?.blocks.some((placed) => placed.block.stored)) {
-        const waiting = (awaited.get(chatId) ?? []).filter(
-          (each) => each.composition.text !== text,
-        );
-        waiting.push({
-          original,
-          composition: plan.composition,
-          cleanup: plan.cleanup,
-        });
-        awaited.set(chatId, waiting.slice(-AWAITED));
-      }
-      guarded('a message going out', () => deps.messages.sending(room));
-      return emit(event, text === original ? payload : { ...payload, message: text }, ...rest);
+    const send: Send = {
+      room,
+      original,
+      go: (text) =>
+        emit(event, text === original ? payload : { ...payload, message: text }, ...rest),
+      phase: { at: 'held' },
     };
 
     let planned: Plan | Promise<Plan> | null = null;
@@ -291,29 +388,17 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
     }
     const earlier = leaving.get(chatId);
     if (!earlier && !(planned instanceof Promise)) {
-      return dispatch(planned);
+      return leave(send, planned);
     }
 
-    const typed = () => {
-      try {
-        once(null);
-      } catch (error) {
-        deps.warn(`Sending the message failed: ${errorMessage(error)}`);
-      }
-    };
-    const once = (made: Plan | null) => {
-      if (held.delete(typed)) {
-        dispatch(made);
-      }
-    };
-    held.add(typed);
+    held.add(send);
     const gone: Promise<void> = (earlier ?? Promise.resolve())
       .then(() => planned)
       .catch((error: unknown) => {
         deps.warn(`Planning the message failed, sending it as typed: ${errorMessage(error)}`);
         return null;
       })
-      .then(once)
+      .then((made) => void leave(send, made))
       .catch((error: unknown) => deps.warn(`Sending the message failed: ${errorMessage(error)}`))
       .then(() => {
         if (leaving.get(chatId) === gone) {
@@ -333,21 +418,20 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
       return () => void listeners.delete(listener);
     },
     stop(done) {
-      if (stopped) {
+      if (life.at !== 'running') {
         return;
       }
-      stopped = true;
-      [...held].forEach((typed) => typed());
-      if (!awaited.size) {
-        return done();
+      life = { at: 'draining', timer: setTimeout(drained, RECEIPT_MS), done };
+      for (const send of held) {
+        try {
+          leave(send, null);
+        } catch (error) {
+          deps.warn(`Sending the message failed: ${errorMessage(error)}`);
+        }
       }
-      const timer = setTimeout(() => drained(), RECEIPT_MS);
-      drained = () => {
-        drained = () => {};
-        clearTimeout(timer);
-        awaited.clear();
-        done();
-      };
+      if (!blocksOut()) {
+        drained();
+      }
     },
   };
 }

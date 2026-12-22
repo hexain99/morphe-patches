@@ -54,6 +54,7 @@ const PROVIDER_OF: Partial<Record<string, Provider>> = {
   key: 'gemini',
   deepseek: 'deepseek',
   anthropic: 'anthropic',
+  'openai-api': 'openai-api',
   openrouter: 'openrouter',
   openai: 'openai',
   firebase: 'firebase',
@@ -99,7 +100,7 @@ export const featureRef = (
 ): AiFeatureRef => ({ plugin: PLUGIN.id, feature: REGISTERED[context?.feature ?? ''] ?? fallback });
 
 const UNSUPPORTED_API =
-  '앱 버전은 Vertex 모드를 지원하지 않음. API 설정에서 Gemini API 키, DeepSeek, Anthropic API, OpenRouter, OpenAI 호환, Firebase AI Logic, ChatGPT (Codex), Google Antigravity 중 하나를 선택할 것.';
+  '앱 버전은 Vertex 모드를 지원하지 않음. API 설정에서 Gemini API 키, DeepSeek, Anthropic API, OpenAI API, OpenRouter, OpenAI 호환, Firebase AI Logic, ChatGPT (Codex), Google Antigravity 중 하나를 선택할 것.';
 
 const unsent = (error: string, code?: AiErrorCode): GenerationResult => ({
   text: null,
@@ -293,6 +294,7 @@ const REASONING_SETTINGS: Record<Provider, 'Reasoning' | 'DeepSeekReasoning' | '
     firebase: 'Reasoning',
     deepseek: 'DeepSeekReasoning',
     anthropic: 'OpenAIReasoning',
+    'openai-api': 'OpenAIReasoning',
     openrouter: 'OpenAIReasoning',
     openai: 'OpenAIReasoning',
     codex: 'OpenAIReasoning',

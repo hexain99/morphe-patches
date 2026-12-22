@@ -116,17 +116,21 @@ export const PACKS: ReadonlyArray<Pack> = [
     passagePrefix: 'task: sentence similarity | query: ',
     cutoff: 0.8,
     files: [],
-    cloud: { provider: 'gemini', model: 'gemini-embedding-2', dimensions: 768 },
+    cloud: { providers: ['gemini'], model: 'gemini-embedding-2', dimensions: 768 },
   },
   {
     id: 'openai-3-small',
     title: 'OpenAI text-embedding-3-small (클라우드)',
-    note: '한국어에서는 가장 덜 정확합니다. 내려받지 않고 AI 설정의 OpenAI 호환 연결로 보냅니다.',
+    note: '한국어에서는 가장 덜 정확합니다. 내려받지 않고 AI 설정의 OpenAI API나 OpenAI 호환 연결로 보냅니다.',
     queryPrefix: '',
     passagePrefix: '',
     cutoff: 0.39,
     files: [],
-    cloud: { provider: 'openai', model: 'text-embedding-3-small', dimensions: 768 },
+    cloud: {
+      providers: ['openai-api', 'openai'],
+      model: 'text-embedding-3-small',
+      dimensions: 768,
+    },
   },
 ];
 

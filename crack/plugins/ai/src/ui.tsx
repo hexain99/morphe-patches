@@ -535,8 +535,9 @@ const MODEL_PLACEHOLDERS: Record<Provider, string> = {
   firebase: '예: gemini-4-neon',
   deepseek: '예: deepseek-v4-flash',
   anthropic: '예: claude-sonnet-5-5',
+  'openai-api': '예: gpt-6.2-sol',
   openrouter: '예: x-ai/grok-4.7',
-  openai: '예: gpt-6.2-sol 또는 로컬 모델명',
+  openai: '예: qwen3:32b',
   codex: '예: gpt-6.3-astra',
   antigravity: '예: antigravity-gemini-4-neon',
 };

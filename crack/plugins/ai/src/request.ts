@@ -17,6 +17,9 @@ const ANTHROPIC_MAX_TOKENS = 16_000;
 /** OpenRouter's normalized reasoning effort levels. A call that names none of them leaves reasoning unset. */
 const OPENROUTER_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 
+/** The efforts OpenAI's models take. One a model lacks, such as "none" on GPT-6.2 Sol, is refused, and the call is asked without it. */
+const OPENAI_EFFORTS = new Set(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
+
 /** What a call asks of its request, whichever provider it goes to. An option for another provider is ignored. */
 export interface RequestOptions extends Pick<
   GenerateOptions,
@@ -244,16 +247,16 @@ export const openAIMessagesRequest = (opts: RequestOptions): ProviderRequest => 
   empty: emptyOpenAI,
 });
 
-/** An OpenAI-compatible server's Responses. */
-export function openAIResponsesRequest(
+/** A Responses request, asked again without the reasoning and without JSON mode where the server refuses them. */
+function responsesRequest(
   opts: RequestOptions,
   url: string,
   model: string,
-  { effort }: ReasoningOf<'openai'>,
+  reasoning: AskReasoning | undefined,
+  empty: ProviderRequest['empty'],
 ): ProviderRequest {
   const { json } = opts;
   const limit = opts.maxOutputTokens ?? undefined;
-  const reasoning = responsesEffort(effort);
   const shape = (withJson: boolean, withReasoning: boolean): Shape => ({
     id: `${withJson ? 'json' : 'plain'}|${withReasoning ? 'reasoning' : 'none'}`,
     json: withJson,
@@ -268,10 +271,36 @@ export function openAIResponsesRequest(
       ...(reasoning ? [shape(false, true)] : []),
       shape(false, false),
     ],
-    cacheKey: ['responses', url, model, json, limit != null, effort].join('|'),
-    empty: emptyOpenAI,
+    cacheKey: ['responses', url, model, json, limit != null, reasoning?.effort].join('|'),
+    empty,
   };
 }
+
+/** OpenAI's own Responses. */
+export const openAIRequest = (
+  opts: RequestOptions,
+  url: string,
+  model: string,
+  { effort }: ReasoningOf<'openai-api'>,
+): ProviderRequest =>
+  responsesRequest(
+    opts,
+    url,
+    model,
+    OPENAI_EFFORTS.has(effort) ? { effort } : undefined,
+    ({ reason }) =>
+      reason === 'max_output_tokens'
+        ? 'OpenAI 응답이 max_output_tokens 제한으로 잘림'
+        : `OpenAI 최종 응답이 비어 있음${bracketed(reason)}`,
+  );
+
+/** An OpenAI-compatible server's Responses. */
+export const openAIResponsesRequest = (
+  opts: RequestOptions,
+  url: string,
+  model: string,
+  { effort }: ReasoningOf<'openai'>,
+): ProviderRequest => responsesRequest(opts, url, model, responsesEffort(effort), emptyOpenAI);
 
 /** An OpenAI-compatible server's Chat Completions. */
 export function openAIChatRequest(

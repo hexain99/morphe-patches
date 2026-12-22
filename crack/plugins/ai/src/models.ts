@@ -130,6 +130,8 @@ const MODELS: Record<
     ],
   ],
   anthropic: () => [['Claude', CLAUDE]],
+  // Codex's models are the ones OpenAI's API serves, under the same names.
+  'openai-api': () => [['OpenAI', CODEX_MODELS]],
   openrouter: () => [
     [
       'OpenRouter',
@@ -159,6 +161,7 @@ const DEFAULT_MODEL: Record<Provider, string> = {
   firebase: 'gemini-3-flash-preview',
   deepseek: 'deepseek-v4-flash',
   anthropic: 'claude-haiku-5-5',
+  'openai-api': 'gpt-6-luna',
   openrouter: 'google/gemini-3-flash-preview',
   openai: '',
   codex: CODEX_DEFAULT_MODEL,
@@ -214,6 +217,15 @@ const EMBEDDING_MODELS: Partial<Record<Provider, Array<OptionGroup>>> = {
       [
         ['gemini-embedding-001', 'gemini-embedding-001'],
         ['gemini-embedding-2', 'gemini-embedding-2'],
+      ],
+    ],
+  ],
+  'openai-api': [
+    [
+      'OpenAI Embedding',
+      [
+        ['text-embedding-3-small', 'text-embedding-3-small'],
+        ['text-embedding-3-large', 'text-embedding-3-large'],
       ],
     ],
   ],

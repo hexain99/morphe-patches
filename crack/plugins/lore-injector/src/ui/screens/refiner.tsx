@@ -69,7 +69,8 @@ function topicFields(): Array<Field> {
 
 const DECISION_APIS = {
   gemini: 'Gemini Decisions API',
-  openai: 'OpenAI Decisions API',
+  'openai-api': 'OpenAI Decisions API',
+  openai: 'OpenAI 호환 Decisions API',
   openrouter: 'OpenRouter Decisions API',
 } as const;
 
@@ -91,7 +92,7 @@ function decisionConnectionField(config: Config, choice: DecisionChoice): Field 
           : { kind: 'unselected' },
       }}
       label="판단 연결"
-      desc="API 연결에 판단 모델 API(Gemini API 키, OpenAI 호환, OpenRouter)가 없으면 여기서 따로 골라야 함."
+      desc="API 연결에 판단 모델 API(Gemini API 키, OpenAI API, OpenAI 호환, OpenRouter)가 없으면 여기서 따로 골라야 함."
       // The refiner's own rule says more than the connection: what the API connection lacks, and what to choose.
       problem={'reason' in choice ? `판단 모델 사용 불가: ${choice.reason}` : undefined}
       consequence="그동안은 모든 응답을 교정 모델로 검수함."
@@ -140,7 +141,7 @@ function decisionFields(config: Config, ai: Pick<Ai, 'resolve'>): Array<Field> {
   const fields = [
     toggle(
       '판단 모델 먼저 묻기',
-      '판단 모델이 교정이 필요할 확률을 먼저 매기고, 기준 이상인 응답만 교정 모델로 검수함. Gemini API 키는 Gemini Decision, OpenAI 호환은 GPT-6 Luna, OpenRouter는 판단 모델(Jev 등)을 씀.',
+      '판단 모델이 교정이 필요할 확률을 먼저 매기고, 기준 이상인 응답만 교정 모델로 검수함. Gemini API 키는 Gemini Decision, OpenAI API와 OpenAI 호환은 GPT-6 Luna, OpenRouter는 판단 모델(Jev 등)을 씀.',
       'refinerDecisionEnabled',
     ),
   ];
@@ -156,7 +157,7 @@ function decisionFields(config: Config, ai: Pick<Ai, 'resolve'>): Array<Field> {
   }
   // OpenAI's Decisions API serves one model alone.
   const model =
-    choice.provider === 'openai'
+    choice.provider === 'openai-api' || choice.provider === 'openai'
       ? note(`판단 모델: ${choice.model} (OpenAI Decisions API가 지원하는 유일한 모델)`)
       : decisionModelField(config, choice);
   return fields.concat(

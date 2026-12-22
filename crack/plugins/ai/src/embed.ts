@@ -1,5 +1,5 @@
 // Embeddings: the vectors of texts, for semantic search. Two APIs serve them: Gemini's, with a
-// Gemini API key, and the embeddings endpoint of an OpenAI-compatible server, which may need no key.
+// Gemini API key, and OpenAI's, at OpenAI itself or at a compatible server, which may need no key.
 // A call names its connection by ID and resolves to the result every call to a model is to have
 // (result.ts). The vectors come back as the provider gave them: a caller that wants them at unit
 // length scales them itself.
@@ -13,7 +13,7 @@ import type { AiEmbedding, AiError, AiResult } from './result.ts';
 
 /** What one call to `Embed` asks for. */
 export interface EmbedOptions {
-  /** The ID of the stored credential to call with: a Gemini API key's, or an OpenAI-compatible server's. */
+  /** The ID of the stored credential to call with: a Gemini or OpenAI API key's, or an OpenAI-compatible server's. */
   credential: string;
   model: string;
   /** The length asked of each vector, for a model that can give shorter ones. Default: the model's own. */
@@ -45,10 +45,15 @@ export type Embed = (
 ) => Promise<AiResult<AiEmbedding>>;
 
 /** Whether a credential's provider has an embedding API this plugin calls. */
-export const embeds = (credential: Credential): credential is CredentialOf<'gemini' | 'openai'> =>
-  credential.provider === 'gemini' || credential.provider === 'openai';
+export const embeds = (
+  credential: Credential,
+): credential is CredentialOf<'gemini' | 'openai-api' | 'openai'> =>
+  credential.provider === 'gemini' ||
+  credential.provider === 'openai-api' ||
+  credential.provider === 'openai';
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/';
+const OPENAI = 'https://api.openai.com/v1';
 const MAX_RETRIES = 5;
 
 /** Gemini Embedding 2 takes its task as a prefix on the text instead of a request field. */
@@ -117,18 +122,18 @@ function geminiWire(
 }
 
 function openAIWire(
-  credential: CredentialOf<'openai'>,
+  { key, baseUrl }: Pick<CredentialOf<'openai'>, 'key' | 'baseUrl'>,
   texts: ReadonlyArray<string>,
   { model, dimensions }: EmbedOptions,
 ): Wire {
-  const base = credential.baseUrl
+  const base = baseUrl
     .replace(/\/+$/, '')
     .replace(/\/(chat\/completions|responses|embeddings)$/, '');
   return {
     url: `${base}/embeddings`,
     headers: {
       'Content-Type': 'application/json',
-      ...(credential.key ? { Authorization: `Bearer ${credential.key}` } : null),
+      ...(key ? { Authorization: `Bearer ${key}` } : null),
     },
     body: { model, input: texts, ...(dimensions ? { dimensions } : null) },
     sized: false,
@@ -160,6 +165,10 @@ function wireOf(
     case 'gemini':
       return credential.key
         ? geminiWire(credential.key, texts, opts)
+        : { code: 'authentication', message: 'API 키 없음', retryable: false };
+    case 'openai-api':
+      return credential.key
+        ? openAIWire({ key: credential.key, baseUrl: OPENAI }, texts, opts)
         : { code: 'authentication', message: 'API 키 없음', retryable: false };
     case 'openai':
       return credential.baseUrl

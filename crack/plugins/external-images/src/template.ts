@@ -63,6 +63,8 @@ const ADDRESS = /^https:\/\/([^/?#{}\s]+)(?:[/?#]|$)/;
 /** A link to si-ran.com/preview, which is a page and no image, with its query. */
 const SIRAN_LINK = /^https?:\/\/(?:www\.)?si-ran\.com\/preview\/?(?:\?([^#]*))?/;
 
+export const isSiranLink = (text: string): boolean => SIRAN_LINK.test(text);
+
 /** The distinct placeholder names of a template, in the order they first appear. */
 function placeholdersOf(template: string): Array<string> {
   const names: Array<string> = [];
@@ -215,7 +217,7 @@ export function expand(setup: Setup): Expansion {
   const address = ADDRESS.exec(template);
   if (!template) {
     problems.push({ message: '템플릿 URL을 입력하세요.' });
-  } else if (SIRAN_LINK.test(template)) {
+  } else if (isSiranLink(template)) {
     problems.push({
       message:
         '시란 미리보기 링크를 읽지 못했습니다. 링크에 템플릿, 캐릭터, 상황이 모두 있어야 합니다.',

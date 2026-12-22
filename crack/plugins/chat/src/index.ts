@@ -13,10 +13,11 @@ import { createMessages } from './messages.ts';
 import { migrations } from './migrations.ts';
 import { createRooms } from './rooms.ts';
 import { createSocketHooks } from './socket.ts';
+import { recordStore, roomStore } from './store.ts';
 import { installSettingsUi } from './ui.tsx';
 import { showToast } from '../../lib/crack.ts';
 import { createCrackChat, nativeCrackRequest, nativeShowMessage } from '../../lib/crack-chat.ts';
-import { pluginDocuments } from '../../lib/documents.ts';
+import { openDatabase } from '../../lib/database.ts';
 import { isRecord } from '../../lib/util.ts';
 
 /** Socket.IO's client module, as far as the hook needs it. */
@@ -52,9 +53,9 @@ palace.plugin({
 
   init({ db, expose, logger, onCleanup }) {
     const warn = (message: string) => logger.warn(message);
-    const documents = pluginDocuments(db, migrations);
+    const database = openDatabase(db, migrations);
     const rooms = createRooms({
-      documents,
+      store: roomStore(database),
       warn,
       unsaved: () => showToast(UNSAVED, 'error'),
     });
@@ -68,7 +69,7 @@ palace.plugin({
     const crack = createCrackChat(nativeCrackRequest());
     const show = nativeShowMessage();
     const messages = createMessages({
-      documents,
+      store: recordStore(database),
       read(room, messageId) {
         crack.noteKind(room.chatId, room.kind);
         return crack.readMessage(room.chatId, messageId);

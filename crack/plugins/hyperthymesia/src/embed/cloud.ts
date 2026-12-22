@@ -1,11 +1,12 @@
 // Encoders that run at a model provider instead of on the device, with the player's own AI
-// connection: Gemini's embedding API with a Gemini API key, and the embeddings endpoint of an
-// OpenAI-compatible server. A room that chose one sends its entries and its rested drafts there.
+// connection: Gemini's embedding API with a Gemini API key, and OpenAI's, at OpenAI itself or at a
+// compatible server. A room that chose one sends its entries and its rested drafts there.
 // The ai plugin makes the request; which connection, model, and side a text is sent for is decided here.
 import type { Ai, AiConnection, AiFeatureRef } from '../../../ai/src/api.ts';
 
 export interface CloudModel {
-  provider: 'gemini' | 'openai';
+  /** The providers that serve it. The player's connection may be of any of them. */
+  providers: ReadonlyArray<'gemini' | 'openai-api' | 'openai'>;
   model: string;
   /** The length asked of the vectors, for a model that can give shorter ones. */
   dimensions?: number;
@@ -47,15 +48,18 @@ export const packFeatureRef = (model: Pick<CloudModel, 'model'>): AiFeatureRef =
   feature: `semantic:${model.model}`,
 });
 
-/** The connection chosen for a model, when it is still there and of the model's provider. No other stands in for it. */
+const serves = (model: Pick<CloudModel, 'providers'>, connection: AiConnection): boolean =>
+  model.providers.some((provider) => provider === connection.provider);
+
+/** The connection chosen for a model, when it is still there and of one of the model's providers. No other stands in for it. */
 export const packConnection = (
   connections: ReadonlyArray<AiConnection>,
-  model: Pick<CloudModel, 'provider'>,
+  model: Pick<CloudModel, 'providers'>,
   id: string | undefined,
 ): AiConnection | undefined =>
-  id ? connections.find((each) => each.provider === model.provider && each.id === id) : undefined;
+  id ? connections.find((each) => each.id === id && serves(model, each)) : undefined;
 
-/** Whether a connection has what an embedding request takes: a Gemini key, or a compatible server's URL. */
+/** Whether a connection has what an embedding request takes: a Gemini or OpenAI key, or a compatible server's URL. */
 export const usable = (connection: AiConnection): boolean => !connection.availability.embed;
 
 /** The encoder on the ai plugin's connections, which the plugin also makes the request with. */
@@ -70,14 +74,14 @@ export function cloudEncoder(ai: Pick<Ai, 'connections' | 'embed'>): CloudEncode
         return '';
       }
       if (credential) {
-        return model.provider === 'gemini'
-          ? '고른 연결에 API 키가 없습니다.'
-          : '고른 연결에 URL이 없습니다.';
+        return credential.provider === 'openai'
+          ? '고른 연결에 URL이 없습니다.'
+          : '고른 연결에 API 키가 없습니다.';
       }
-      if (!ai.connections().some((each) => each.provider === model.provider && usable(each))) {
-        return model.provider === 'gemini'
+      if (!ai.connections().some((each) => serves(model, each) && usable(each))) {
+        return model.providers.includes('gemini')
           ? 'AI 설정에 API 키가 있는 Gemini 연결이 필요합니다.'
-          : 'AI 설정에 URL이 있는 OpenAI 호환 연결이 필요합니다.';
+          : 'AI 설정에 API 키가 있는 OpenAI API 연결이나 URL이 있는 OpenAI 호환 연결이 필요합니다.';
       }
       return id
         ? '고른 연결이 사라졌습니다. 다시 골라 주세요.'
@@ -87,7 +91,9 @@ export function cloudEncoder(ai: Pick<Ai, 'connections' | 'embed'>): CloudEncode
     async embed(model, texts, side, id) {
       const credential = connection(model, id);
       if (!credential || !usable(credential)) {
-        throw new Error(`The chosen ${model.provider} connection is missing or unusable`);
+        throw new Error(
+          `The chosen ${model.providers.join(' or ')} connection is missing or unusable`,
+        );
       }
       // A pack words its texts for its task itself (its prefixes), so a task is named only for a model that takes one as a request field.
       const result = await ai.embed(texts, {

@@ -31,12 +31,14 @@ export type Color =
   | 'brandStroke'
   | 'card'
   | 'destructive'
+  | 'dimmed50'
   | 'green'
   | 'lineGray1'
   | 'lineGray2'
   | 'mutedForeground'
   | 'primary'
   | 'secondary'
+  | 'whiteAllMode'
   | 'yellowStroke';
 
 /** Margins, paddings, and the gap between children, in pixels. */
