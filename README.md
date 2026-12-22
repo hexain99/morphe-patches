@@ -172,8 +172,8 @@ Patch the resulting `.mpp` file with Morphe CLI or
 
 ### 🔄 Crack upstream sync & releases
 
-The Crack patches are developed in a separate repository and synced daily at 08:00 KST
-(`cron: '0 23 * * *'`) by the `Sync Crack patches` workflow (`.github/workflows/sync_crack.yml`),
+The Crack patches are developed in a separate repository and synced daily at 05:00 KST
+(`cron: '0 20 * * *'`) by the `Sync Crack patches` workflow (`.github/workflows/sync_crack.yml`),
 which can also be run manually. It runs `.github/scripts/sync-crack` with
 [Josh](https://github.com/josh-project/josh) and the filter in `.github/crack.josh`, records the
 upstream commit in `.github/crack.HEAD`, adds or rewrites Changie fragments with
