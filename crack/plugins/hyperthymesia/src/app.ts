@@ -9,10 +9,11 @@ import { createDelivery, type Delivery } from './deliver/delivery.ts';
 import type { CloudEncoder } from './embed/cloud.ts';
 import { createSemantic, type EncoderHost, type Semantic } from './embed/semantic.ts';
 import { createLearner, type Learner } from './learn/learner.ts';
+import { createRanker } from './learn/relevance.ts';
 import type { ChatNotice } from './platform/crack.ts';
 import type { HistoryReader } from './platform/history.ts';
 import { createRoomChoices, everyRoomChoices, type RoomChoices } from './room/choice.ts';
-import { type Consents, createConsents } from './room/consent.ts';
+import { createSwitch, type OwnSwitch, type Switch } from './room/consent.ts';
 import { createDecider, type Decider } from './room/decider.ts';
 import {
   type Chosen,
@@ -45,9 +46,8 @@ import {
 } from './store/graph.ts';
 import { openStore } from './store/open.ts';
 import { sweep } from './store/sweep.ts';
-import { recallCheck, replyCheck, replyRecall, rerollOptOut } from './schema.ts';
 import { prepareView, type RoomView } from './store/view.ts';
-import { type Ai, type AiFeature, aiHelpers } from '../../ai/src/api.ts';
+import { type Agent, type Ai, type AiFeature, aiHelpers } from '../../ai/src/api.ts';
 import type { UserFiles } from '../../lib/user-files.ts';
 import { errorMessage } from '../../lib/util.ts';
 
@@ -57,16 +57,16 @@ export interface App {
   choices: RoomChoices;
   /** What the other memory plugin gets of `choices`. */
   shared: RoomChoice;
-  /** Which rooms may add reminders to the messages they send. */
-  consents: Consents;
-  /** Which rooms turned reminders for rerolls off. */
-  rerollsOff: Consents;
-  /** Which rooms let a decision model judge which linked reminders a draft is about. */
-  recallChecks: Consents;
-  /** Which rooms also recall by the words of the story's last reply. */
-  replyRecalls: Consents;
-  /** Which rooms let a decision model check each finished reply against their memories. */
-  replyChecks: Consents;
+  /** Whether rooms may add reminders to the messages they send, which a room may also choose for itself. */
+  consents: OwnSwitch;
+  /** Whether rooms whose messages carry reminders give them to rerolls too. */
+  rerolls: Switch;
+  /** Whether rooms let a decision model judge which linked reminders a draft is about. */
+  recallChecks: Switch;
+  /** Whether rooms also recall by the words of the story's last reply. */
+  replyRecalls: Switch;
+  /** Whether rooms let a decision model check each finished reply against their memories. */
+  replyChecks: Switch;
   /** Checks finished replies of those rooms, in the background, or undefined in an app without the ai plugin. */
   continuity?: Continuity;
   /**
@@ -83,7 +83,7 @@ export interface App {
   sessions: Sessions;
   /** The drafts of those chats, with their picks and preview. */
   composer: Composer;
-  /** Which rooms may have a model read their completed turns, and the AI connection and model they all ask. */
+  /** Whether rooms may have a model read their completed turns, how they learn, and the AI connection and model they all ask. */
   learning: Learning;
   /** The AI connection every room's decision model checks ask, when the player chose one apart from the learning connection, and the decision model they ask. */
   decider: Decider;
@@ -100,12 +100,14 @@ export interface App {
   learner: Learner;
   /** Semantic search with an encoder on the device, or undefined in an app without the runtime's bridge. */
   semantic?: Semantic;
+  /** Whether a room can learn with tools: the ai plugin is in the app. */
+  agentic: boolean;
   /** The AI connections to choose from, or undefined in an app without the ai plugin. */
   ai?: Pick<Ai, 'ready' | 'connections' | 'generate' | 'decide'>;
   /** The room's prepared view: what its pinned collections hold that it may show. */
   view(chatId: string): Promise<RoomView>;
   /** The excerpts and cues of revisions the room's view holds, to show the player. */
-  cited(revisions: readonly number[]): Promise<Map<number, Cited>>;
+  cited(chatId: string, revisions: readonly number[]): Promise<Map<number, Cited>>;
   /**
    * Adds the player's changes to what the room learned, as one step of its chain: a rewind to an
    * earlier checkpoint takes them back with what was learned after it.
@@ -129,6 +131,11 @@ export interface App {
    * for at most SEND_WAIT_MS. Null in a chat whose messages carry no reminders.
    */
   recalling(chatId: string): Promise<void> | null;
+  /**
+   * What a suggested reply the player chose waits for before it goes out: the recall for its text,
+   * for at most SEND_WAIT_MS. Null in a chat whose messages carry no reminders.
+   */
+  choosing(chatId: string, text: string): Promise<void> | null;
   /** Makes the room use the release of the collection, or with null stop using the collection. */
   pin(chatId: string, collectionId: string, release: number | null): Promise<void>;
   /**
@@ -178,12 +185,16 @@ export interface Platform {
   alert?: (message: string) => void;
   /** Palace's AI connections. Without them nothing is learned from a chat. */
   ai?: Pick<Ai, 'ready' | 'connections' | 'generate' | 'decide'>;
+  /** The ai plugin's tool loop. Without it rooms learn with one request a batch. */
+  agent?: Agent;
   /** Crack's stored history of a chat. Without it nothing is learned from a chat. */
   history?: HistoryReader;
   /** Android's notification of the chats learning or being indexed, which keeps the app running while they are. Without it none shows. */
   notice?: ChatNotice;
   /** The device's encoder runtime. Without it memories are found by their words only. */
   encoder?: EncoderHost;
+  /** The device's SHA-256, at once, which semantic search keeps vectors by. Without it there is no semantic search. */
+  sha256?: (bytes: Uint8Array) => Uint8Array;
   /** Where encoder packs are downloaded from. */
   packsUrl?: string;
   /** The providers that encode cloud packs with the AI connections. Without it no cloud pack is offered. */
@@ -223,17 +234,21 @@ export function createApp(
 
   async function view(chatId: string): Promise<RoomView> {
     await ready;
+    const head = (await graph.room(chatId))?.head ?? null;
     const candidates = await graph.candidates(chatId);
     return prepareView(
       chatId,
       candidates,
-      await facts.attached(candidates.map((candidate) => candidate.revision)),
+      await facts.attached(
+        candidates.map((candidate) => candidate.revision),
+        head,
+      ),
     );
   }
 
   const sessions = createSessions({ choices, prepare: view, reader: platform.reader, warn });
-  const consents = createConsents(orm, ready, warn);
-  const rerollsOff = createConsents(orm, ready, warn, rerollOptOut);
+  const consents = createSwitch(orm, ready, warn, 'inline');
+  const rerolls = createSwitch(orm, ready, warn, 'rerolls');
   const deliveries = createDeliveryLog(orm, ready, warn);
   const learning = createLearning(orm, ready, warn);
   const learner = createLearner({
@@ -241,6 +256,7 @@ export function createApp(
     claim: (chatId) => choices.claim(chatId, 'hyperthymesia'),
     choice: (chatId) => learning.of(chatId),
     ai: platform.ai,
+    agent: platform.agent,
     history: platform.history,
     facts,
     graph,
@@ -248,14 +264,15 @@ export function createApp(
       new Map((await deliveries.of(chatId)).map((record) => [record.messageId, record.addition])),
     typed: (messageId, content) => delivery.shown(messageId, content),
     known: async (chatId) => (await view(chatId)).known,
+    rank: createRanker(() => semantic),
     committed: () => sessions.changed(),
     warn,
     log,
     later: platform.later || timer,
     notice: platform.notice,
   });
-  const recallChecks = createConsents(orm, ready, warn, recallCheck);
-  const replyRecalls = createConsents(orm, ready, warn, replyRecall);
+  const recallChecks = createSwitch(orm, ready, warn, 'recall_check');
+  const replyRecalls = createSwitch(orm, ready, warn, 'reply_recall');
   const decider = createDecider(orm, ready, warn);
   function decidesWith(chatId: string): string | undefined {
     const credentials = platform.ai?.connections() || [];
@@ -279,24 +296,30 @@ export function createApp(
     decide: (state, questions, options) =>
       ai.decide(state, questions, { ...options, model: decisionModel(options.credential) }),
   };
-  const semantic = platform.encoder
-    ? createSemantic({
-        orm,
-        ready,
-        host: platform.encoder,
-        packsUrl: (platform.packsUrl || '').replace(/\/+$/, ''),
-        cloud: platform.cloud && {
-          encoder: platform.cloud,
-          ready: platform.ai?.ready || Promise.resolve(),
-        },
-        warn,
-        alert: platform.alert || warn,
-        notice: platform.notice,
-      })
-    : undefined;
+  const semantic =
+    platform.encoder && platform.sha256
+      ? createSemantic({
+          orm,
+          ready,
+          host: platform.encoder,
+          sha256: platform.sha256,
+          packsUrl: (platform.packsUrl || '').replace(/\/+$/, ''),
+          cloud: platform.cloud && {
+            encoder: platform.cloud,
+            ready: platform.ai?.ready || Promise.resolve(),
+          },
+          warn,
+          alert: platform.alert || warn,
+          notice: platform.notice,
+        })
+      : undefined;
   const composer = createComposer({
     view: sessions.view,
-    context: (chatId) => ({ ...sessions.context(chatId), tail: learner.tail(chatId) }),
+    context: (chatId) => ({
+      ...sessions.context(chatId),
+      tail: learner.tail(chatId),
+      hashes: learner.hashes(chatId),
+    }),
     later: platform.later || timer,
     checks: (chatId) => checksWith(chatId) !== undefined,
     replies: (chatId) => replyRecalls.given(chatId),
@@ -313,14 +336,18 @@ export function createApp(
       }),
     near: semantic && ((chatId, entries, text) => semantic.query(chatId, entries, text)),
     hurry: semantic && (() => semantic.hurry()),
-    semantic: semantic && ((chatId, entries) => semantic.ready(chatId, entries)),
+    semantic: semantic && (() => semantic.on()),
     passages:
       semantic &&
       ((chatId, entries, texts, cloud) => semantic.passages(chatId, entries, texts, cloud)),
   });
-  const replyChecks = createConsents(orm, ready, warn, replyCheck);
+  const replyChecks = createSwitch(orm, ready, warn, 'reply_check');
   const replyCheckLacks = (chatId: string) =>
     !ai ? 'ai' : decidesWith(chatId) === undefined ? 'decider' : null;
+  const checksReplies = (chatId: string) =>
+    choices.owner(chatId) === 'hyperthymesia' &&
+    replyChecks.given(chatId) &&
+    !replyCheckLacks(chatId);
   const continuity =
     deciding &&
     createContinuity({
@@ -328,13 +355,10 @@ export function createApp(
         decide: (state, questions, options) =>
           deciding.decide(state, questions, { ...options, feature: featureRef('replies') }),
       },
-      credential: (chatId) =>
-        choices.owner(chatId) === 'hyperthymesia' &&
-        replyChecks.given(chatId) &&
-        !replyCheckLacks(chatId)
-          ? decidesWith(chatId)
-          : undefined,
-      near: semantic && ((chatId, entries, texts) => semantic.passages(chatId, entries, texts)),
+      credential: (chatId) => (checksReplies(chatId) ? decidesWith(chatId) : undefined),
+      near:
+        semantic && ((chatId, entries, texts) => semantic.passages(chatId, entries, texts, true)),
+      semantic: semantic && (() => semantic.on()),
       view: sessions.view,
       tail: (chatId) => learner.tail(chatId),
       warn,
@@ -347,7 +371,7 @@ export function createApp(
     ours: (chatId) => choices.owner(chatId) === 'hyperthymesia',
     claim: (chatId) => choices.claim(chatId, 'hyperthymesia'),
     consented: (chatId) => edit !== undefined && consents.given(chatId),
-    rerolls: (chatId) => !rerollsOff.given(chatId),
+    rerolls: (chatId) => rerolls.given(chatId),
     composer,
     log: deliveries,
     answered(chatId) {
@@ -397,6 +421,7 @@ export function createApp(
     decider: decider.credential(),
     decisionModel: decider.model(),
     semantic: semantic?.state(),
+    sendsReplies: replyRecalls.common() || (continuity !== undefined && replyChecks.common()),
   });
 
   async function pin(chatId: string, collectionId: string, release: number | null): Promise<void> {
@@ -463,7 +488,7 @@ export function createApp(
       onChange: choices.onChange,
     },
     consents,
-    rerollsOff,
+    rerolls,
     recallChecks,
     replyRecalls,
     replyChecks,
@@ -472,7 +497,13 @@ export function createApp(
     graph,
     deliveries,
     delivery,
-    sessions,
+    sessions: {
+      ...sessions,
+      open(chatId) {
+        sessions.open(chatId);
+        semantic?.focus(chatId);
+      },
+    },
     composer,
     learning,
     decider,
@@ -481,21 +512,28 @@ export function createApp(
     features: (words, settings) => featuresOf(chosen(), words, settings),
     learner,
     semantic,
+    agentic: !!platform.agent,
     ai: platform.ai,
     view,
-    cited: (revisions) => facts.cited(revisions),
+    cited: async (chatId, revisions) =>
+      facts.cited(revisions, (await graph.room(chatId))?.head ?? null),
     amend,
     reset,
     async changelog(chatId, limit) {
       await ready;
       return readChangelog(
-        { graph, attached: (revisions) => facts.attached(revisions) },
+        {
+          graph,
+          attached: (revisions, head) => facts.attached(revisions, head),
+          same: (pairs) => facts.same(pairs),
+        },
         chatId,
         limit,
       );
     },
     held: (chatId) => (reminds(chatId) ? (composer.state(chatId).preview?.problem ?? null) : null),
     recalling: (chatId) => (reminds(chatId) ? composer.recalled(chatId) : null),
+    choosing: (chatId, text) => (reminds(chatId) ? composer.choose(chatId, text) : null),
     pin,
     async edit(chatId, from, nodeId, rule) {
       await ready;

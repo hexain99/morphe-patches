@@ -176,11 +176,12 @@ The Crack patches are developed in a separate repository and synced daily at 08:
 (`cron: '0 23 * * *'`) by the `Sync Crack patches` workflow (`.github/workflows/sync_crack.yml`),
 which can also be run manually. It runs `.github/scripts/sync-crack` with
 [Josh](https://github.com/josh-project/josh) and the filter in `.github/crack.josh`, records the
-upstream commit in `.github/crack.HEAD`, writes Changie fragments with
-`.github/scripts/crack-change-fragments`, verifies `./gradlew :patches:buildAndroid`, pushes to
-`sync/crack`, opens or updates a pull request to `main`, and runs the `Release` workflow on
-`sync/crack` to validate the PR without publishing. The workflow reads the upstream URL from
-`CRACK_SOURCE_URL` and the OpenRouter key from `OPENROUTER_API_KEY`.
+upstream commit in `.github/crack.HEAD`, adds or rewrites Changie fragments with
+`.github/scripts/crack-change-fragments.py` (a [uv](https://docs.astral.sh/uv/) script), verifies
+`./gradlew :patches:buildAndroid`, pushes to `sync/crack`, opens or updates a pull request to
+`main`, and runs the `Release` workflow on `sync/crack` to validate the PR without publishing.
+The workflow reads the upstream URL from `CRACK_SOURCE_URL` and the OpenRouter key from
+`OPENROUTER_API_KEY`.
 
 The filter brings `patches/src`, `extensions`, `palace-gradle-plugin`, `crack/hot-updates`
 (`lkg.json` and `*/lkg.json`), and `crack/plugins` (excluding tests, scripts, `probe/`, and

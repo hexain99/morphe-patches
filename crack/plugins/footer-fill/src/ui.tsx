@@ -1,9 +1,8 @@
 // A chat's settings screen gets the chat's switch, and Crack's settings get a row, under the AI
 // connections', that opens the plugin's screen: what happened to the last reply it looked at, and,
 // shared by every chat, the decision model's connection and model and its threshold, and the
-// writing model's connection and model. A story chat's switch goes under "스토리 고급 설정"; a
-// character chat's screen has no such section, so its switch gets its own section above
-// "채팅방 설정". A Crack whose components cannot be found gets neither row.
+// writing model's connection and model. Only a story chat gets the switch, under "스토리 고급 설정".
+// A Crack whose components cannot be found gets neither row.
 import { type Ai, SETTINGS_PLACE, SETTINGS_TITLE } from '../../ai/src/api.ts';
 import {
   registerChatSettingRow,
@@ -63,7 +62,7 @@ function FooterFillScreen(props: {
   return (
     <ScreenPage title={TITLE} navigation={props.navigation}>
       <Section>
-        <Note text="응답이 길이 제한에 걸려 끝의 상태창 같은 하단이 잘리면, 판단 모델이 앞선 응답들과 비교해 잘렸는지 보고, 작성 모델이 잘린 뒤를 이어 써서 응답에 붙입니다. 채팅 설정에서 켠 채팅에서만, 응답마다 판단 모델을 한 번 부르고 잘렸을 때만 작성 모델을 부릅니다." />
+        <Note text="응답이 길이 제한에 걸려 끝의 상태창 같은 하단이 잘리면, 판단 모델이 앞선 응답들과 비교해 잘렸는지 보고, 작성 모델이 잘린 뒤를 이어 써서 응답에 붙입니다. 채팅 설정에서 켠 채팅에서, 크랙이 잘렸다고 표시한 응답('이어서 생성'이 뜨는 응답)마다 판단 모델을 한 번 부르고 잘렸을 때만 작성 모델을 부릅니다." />
       </Section>
       <Section title="최근 결과">
         <Note
@@ -105,7 +104,12 @@ function FooterFillScreen(props: {
       <Section title="작성 모델">
         <ai.AiModelPicker
           operation="generate"
-          selection={{ connection: writerChoice(settings), model: settings.model }}
+          selection={{
+            connection: writerChoice(settings),
+            model: settings.model,
+            reasoning: settings.reasoning,
+            reasoningBudget: settings.reasoningBudget,
+          }}
           labels={{ connection: '작성할 연결', model: '모델', defaultModel: DEFAULT_MODEL }}
           onChange={(selection, connection) =>
             edit({
@@ -113,6 +117,8 @@ function FooterFillScreen(props: {
                 ? { provider: connection.provider, credential: connection.id }
                 : {}),
               model: selection.model,
+              reasoning: selection.reasoning,
+              reasoningBudget: selection.reasoningBudget,
             })
           }
         />
@@ -124,7 +130,7 @@ function FooterFillScreen(props: {
 
 /**
  * Adds the screen, the row that opens it to Crack's settings, and the chat's switch to the settings
- * screens of chats. Returns what opens the screen, and the undo.
+ * screens of story chats. Returns what opens the screen, and the undo.
  */
 export function installSettingsUi(
   ai: Ai,
@@ -138,8 +144,8 @@ export function installSettingsUi(
   const unlist = registerSettingRow(TITLE, () => screen.open(), SETTINGS_TITLE);
   const unswitch = registerChatSettingRow({
     section: TITLE,
-    crackSection: (chat: ScreenChat) =>
-      chat.kind === 'episode' ? STORY_ADVANCED_SETTINGS_TITLE : undefined,
+    crackSection: () => STORY_ADVANCED_SETTINGS_TITLE,
+    shows: (chat: ScreenChat) => chat.kind === 'episode',
     title: SWITCH,
     icon: SwitchIcon,
     value: (chat) => settings.get().chats.includes(chat.chatId),

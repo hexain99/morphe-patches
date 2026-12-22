@@ -17,7 +17,7 @@ import { parseJsonLoose } from '../providers/json.ts';
 import { updatePackCount } from '../store/packs.ts';
 import type { Store } from '../store/store.ts';
 import type { EntryDraft, NewLoreEntry } from '../types.ts';
-import * as prompts from '../upstream/prompts.texts.ts';
+import * as prompts from '../upstream/prompts.ts';
 import { fill } from '../util.ts';
 import { isRecord } from '../../../lib/util.ts';
 import type { ChatState } from './chat-state.ts';

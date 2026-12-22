@@ -240,13 +240,6 @@ std::shared_ptr<Promise<std::optional<std::vector<std::string>>>> HybridCrackBri
   });
 }
 
-std::string HybridCrackBridge::readAssetText(const std::string& name) {
-  return sync([&] {
-    static const auto method = java<jstring(jstring)>("readAssetText");
-    return method(bridge(), localText(name).get())->toStdString();
-  });
-}
-
 std::shared_ptr<Promise<std::string>> HybridCrackBridge::saveTextToDownloads(const std::string& name, const std::string& contents, const std::optional<std::string>& mimeType) {
   return async<std::string>([&] {
     return [name = text(name), contents = text(contents), mimeType = text(mimeType.value_or("text/plain"))] {
@@ -340,6 +333,20 @@ std::shared_ptr<Promise<Bytes>> HybridCrackBridge::sha256(const Bytes& input) {
   });
 }
 
+Bytes HybridCrackBridge::sha256Sync(const Bytes& input) {
+  return sync([&] {
+    static const auto method = java<jbyteArray(jbyteArray)>("sha256Sync");
+    return buffer(method(bridge(), localBytes(input).get()));
+  });
+}
+
+Bytes HybridCrackBridge::hmacSha256Sync(const Bytes& key, const Bytes& data) {
+  return sync([&] {
+    static const auto method = java<jbyteArray(jbyteArray, jbyteArray)>("hmacSha256Sync");
+    return buffer(method(bridge(), localBytes(key).get(), localBytes(data).get()));
+  });
+}
+
 std::shared_ptr<Promise<Bytes>> HybridCrackBridge::pbkdf2Sha256(const Bytes& password, const Bytes& salt, double iterations, double keyBytes) {
   return async<Bytes>([&] {
     return [password = bytes(password), salt = bytes(salt), iterations, keyBytes] {
@@ -363,6 +370,33 @@ std::shared_ptr<Promise<Bytes>> HybridCrackBridge::aesGcmDecrypt(const Bytes& ke
     return [key = bytes(key), iv = bytes(iv), data = bytes(data)] {
       static const auto method = java<jbyteArray(jbyteArray, jbyteArray, jbyteArray)>("aesGcmDecrypt");
       return buffer(method(bridge(), key.get(), iv.get(), data.get()));
+    };
+  });
+}
+
+std::shared_ptr<Promise<Bytes>> HybridCrackBridge::scrypt(const Bytes& password, const Bytes& salt, double n, double r, double p, double keyBytes) {
+  return async<Bytes>([&] {
+    return [password = bytes(password), salt = bytes(salt), n, r, p, keyBytes] {
+      static const auto method = java<jbyteArray(jbyteArray, jbyteArray, jdouble, jdouble, jdouble, jdouble)>("scrypt");
+      return buffer(method(bridge(), password.get(), salt.get(), n, r, p, keyBytes));
+    };
+  });
+}
+
+std::shared_ptr<Promise<Bytes>> HybridCrackBridge::chaCha20Poly1305Encrypt(const Bytes& key, const Bytes& nonce, const Bytes& data) {
+  return async<Bytes>([&] {
+    return [key = bytes(key), nonce = bytes(nonce), data = bytes(data)] {
+      static const auto method = java<jbyteArray(jbyteArray, jbyteArray, jbyteArray)>("chaCha20Poly1305Encrypt");
+      return buffer(method(bridge(), key.get(), nonce.get(), data.get()));
+    };
+  });
+}
+
+std::shared_ptr<Promise<Bytes>> HybridCrackBridge::chaCha20Poly1305Decrypt(const Bytes& key, const Bytes& nonce, const Bytes& data) {
+  return async<Bytes>([&] {
+    return [key = bytes(key), nonce = bytes(nonce), data = bytes(data)] {
+      static const auto method = java<jbyteArray(jbyteArray, jbyteArray, jbyteArray)>("chaCha20Poly1305Decrypt");
+      return buffer(method(bridge(), key.get(), nonce.get(), data.get()));
     };
   });
 }

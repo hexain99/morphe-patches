@@ -1,72 +1,129 @@
-// Which rooms may add reminders to the messages they send: the stored permissions, kept in memory
-// so a send reads them without waiting. It is apart from the room's choice of plugin: a room that
-// opted in still sends every message as typed until its player also allows this, and a new room,
-// a fork too, starts without it. The same store keeps which rooms turned reminders for rerolls off, and which let a
-// decision model check linked reminders, which let it check finished replies, and
-// which also recall by the story's last reply.
-import { getTableName } from 'drizzle-orm';
-import { eq } from 'drizzle-orm/sql';
-import {
-  inlineConsent,
-  type recallCheck,
-  type replyCheck,
-  type replyRecall,
-  type rerollOptOut,
-} from '../schema.ts';
+// The switches every room shares, stored by name in `setting` and kept in memory so a send reads
+// them without waiting. Whether messages carry reminders and whether a model reads the turns a room
+// may also set for itself, in `chat_override`; a room without its own value follows every room's.
+import { and, eq, inArray } from 'drizzle-orm/sql';
+import { chatOverride, setting } from '../schema.ts';
 import type { Orm } from '../../../lib/database.ts';
 import { errorMessage } from '../../../lib/util.ts';
 
-export interface Consents {
-  /** Resolves once the stored permissions are in memory. It never rejects: what cannot load counts as never given. */
+/** The switches a room may set for itself. */
+export type OwnSwitchName = 'inline' | 'learn';
+export type SwitchName =
+  | OwnSwitchName
+  | 'rerolls'
+  | 'recall_check'
+  | 'reply_recall'
+  | 'reply_check';
+
+export interface Switch {
+  /** Resolves once the stored values are in memory. It never rejects: what cannot load counts as off. */
   loaded: Promise<void>;
-  /** Whether the room's messages may carry reminders. False while the permissions still load. */
+  /** Whether the switch is on in the room: its own value, or else every room's. False while the values still load. */
   given(chatId: string): boolean;
-  /** Stores the permission, then puts it in force. Rejects, with the permission as it was, when it cannot be stored. */
-  set(chatId: string, given: boolean): Promise<void>;
-  onChange(listener: () => void): () => void;
+  /** Every room's value. False while the values still load. */
+  common(): boolean;
+  /** Stores every room's value, then puts it in force. Rejects, with it as it was, when it cannot be stored. */
+  setCommon(on: boolean): Promise<void>;
+  /** Calls back with the room whose own value changed, and with null when every room's did or the values loaded. */
+  onChange(listener: (chatId: string | null) => void): () => void;
 }
 
-/** `ready` resolves once the database can be read. `table` holds the rooms that gave the permission. */
-export function createConsents(
+export interface OwnSwitch extends Switch {
+  /** The room's own value, or undefined when it follows every room's. */
+  own(chatId: string): boolean | undefined;
+  /** Stores the room's own value, or with null makes it follow every room's again. Rejects, with it as it was, when it cannot be stored. */
+  setOwn(chatId: string, on: boolean | null): Promise<void>;
+}
+
+/** Stores settings by name, replacing what they held. */
+export async function storeSettings(orm: Orm, values: Record<string, string>): Promise<void> {
+  for (const [name, value] of Object.entries(values))
+    await orm
+      .insert(setting)
+      .values({ name, value })
+      .onConflictDoUpdate({ target: setting.name, set: { value } });
+}
+
+/** Reads settings by name. */
+export async function readSettings(
+  orm: Orm,
+  names: readonly string[],
+): Promise<Map<string, string>> {
+  const rows = await orm
+    .select()
+    .from(setting)
+    .where(inArray(setting.name, [...names]));
+  return new Map(rows.map((row) => [row.name, row.value]));
+}
+
+/** `ready` resolves once the database can be read. */
+export function createSwitch(
   orm: Orm,
   ready: Promise<void>,
   warn: (message: string) => void,
-  table:
-    | typeof inlineConsent
-    | typeof rerollOptOut
-    | typeof recallCheck
-    | typeof replyCheck
-    | typeof replyRecall = inlineConsent,
-): Consents {
-  let rooms: Set<string> | null = null;
-  const listeners = new Set<() => void>();
-  const notify = () => listeners.forEach((listener) => listener());
+  name: OwnSwitchName,
+): OwnSwitch;
+export function createSwitch(
+  orm: Orm,
+  ready: Promise<void>,
+  warn: (message: string) => void,
+  name: SwitchName,
+): Switch;
+export function createSwitch(
+  orm: Orm,
+  ready: Promise<void>,
+  warn: (message: string) => void,
+  name: SwitchName,
+): OwnSwitch {
+  let common: boolean | undefined;
+  const own = new Map<string, boolean>();
+  const listeners = new Set<(chatId: string | null) => void>();
+  const notify = (chatId: string | null) => listeners.forEach((listener) => listener(chatId));
 
   const loaded = ready
-    .then(() => orm.select({ chatId: table.chatId }).from(table))
+    .then(() =>
+      Promise.all([
+        readSettings(orm, [name]),
+        orm.select().from(chatOverride).where(eq(chatOverride.name, name)),
+      ]),
+    )
     .then(
-      (rows) => rows.map((row) => row.chatId),
+      ([settings, rows]) => {
+        common = settings.get(name) === '1';
+        for (const row of rows) own.set(row.chatId, row.on);
+      },
       (error) => {
-        warn(`Cannot read the chats in ${getTableName(table)}, so none is: ${errorMessage(error)}`);
-        return [];
+        warn(`Cannot read the switch ${name}, so it is off: ${errorMessage(error)}`);
+        common = false;
       },
     )
-    .then((chatIds) => {
-      rooms = new Set(chatIds);
-      notify();
-    });
+    .then(() => notify(null));
 
   return {
     loaded,
-    given: (chatId) => rooms?.has(chatId) === true,
-    async set(chatId, given) {
+    given: (chatId) => own.get(chatId) ?? common === true,
+    common: () => common === true,
+    own: (chatId) => own.get(chatId),
+    async setCommon(on) {
       await loaded;
-      if (!rooms || rooms.has(chatId) === given) return;
-      if (given) await orm.insert(table).values({ chatId }).onConflictDoNothing();
-      else await orm.delete(table).where(eq(table.chatId, chatId));
-      if (given) rooms.add(chatId);
-      else rooms.delete(chatId);
-      notify();
+      if (common === on) return;
+      await storeSettings(orm, { [name]: on ? '1' : '0' });
+      common = on;
+      notify(null);
+    },
+    async setOwn(chatId, on) {
+      await loaded;
+      if ((own.get(chatId) ?? null) === on) return;
+      const where = and(eq(chatOverride.chatId, chatId), eq(chatOverride.name, name));
+      if (on === null) await orm.delete(chatOverride).where(where);
+      else
+        await orm
+          .insert(chatOverride)
+          .values({ chatId, name, on })
+          .onConflictDoUpdate({ target: [chatOverride.chatId, chatOverride.name], set: { on } });
+      if (on === null) own.delete(chatId);
+      else own.set(chatId, on);
+      notify(chatId);
     },
     onChange(listener) {
       listeners.add(listener);

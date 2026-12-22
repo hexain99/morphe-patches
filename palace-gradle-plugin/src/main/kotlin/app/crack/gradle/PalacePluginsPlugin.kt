@@ -315,6 +315,8 @@ class PalacePluginsPlugin @Inject constructor(private val exec: ExecOperations) 
     /** The SPDX identifier of a license a POM names, by its URL or name. */
     private fun spdx(name: String, url: String): String? = when {
         "apache.org/licenses/LICENSE-2.0" in url || Regex("""Apache.*2\.0""").containsMatchIn(name) -> "Apache-2.0"
+        // The MIT license with Bouncy Castle's copyright line, so its text is licenses/<artifact>.
+        "bouncycastle.org/licence" in url -> "MIT"
         else -> null
     }
 

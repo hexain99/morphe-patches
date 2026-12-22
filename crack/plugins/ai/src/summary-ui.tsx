@@ -1,9 +1,22 @@
 // The rows the settings screens draw for the features that use the connections and for the
 // session's usage, with summary.ts's wording.
+import { crack } from '../../lib/crack.ts';
 import { ItemRow, LinkRow, Note, Section } from '../../lib/kit.tsx';
-import { Fragment, h } from '../../lib/react.ts';
+import { Fragment, h, native } from '../../lib/react.ts';
+import type { AiResolution } from './connections.ts';
 import type { FeatureUse, RegisteredFeature } from './features.ts';
-import { COVERAGE, featureDetails, featureName, usageLine } from './summary.ts';
+import {
+  askerName,
+  COVERAGE,
+  featureDetails,
+  featureName,
+  REMOVAL_UNCHECKED,
+  REMOVAL_UNUSED,
+  type RemovalOutcome,
+  removalOutcomes,
+  removalTitle,
+  usageLine,
+} from './summary.ts';
 import { sumUsage, usageByModel, type UsageRow } from './usage.ts';
 
 /** A feature as a row, which opens its plugin's settings when they open without a chat. */
@@ -61,22 +74,72 @@ export function UnconnectedFeatures(props: { uses: readonly FeatureUse[] }) {
   );
 }
 
+function Outcome(props: { outcome: RemovalOutcome }) {
+  const { Typo, View } = crack();
+  const { outcome } = props;
+  return (
+    <View gap={8}>
+      <View gap={2}>
+        <Typo size="sm" weight="semibold">
+          {outcome.title}
+        </Typo>
+        <Note text={outcome.note} />
+      </View>
+      <View bg="secondary" rounded={8} p={12} gap={8}>
+        {outcome.plugins.map((group) => (
+          <View key={group.plugin} gap={2}>
+            <Typo size="xs" weight="medium" fontColor="mutedForeground">
+              {group.plugin}
+            </Typo>
+            {group.features.map((label, index) => (
+              <Typo key={index} size="sm">
+                {label}
+              </Typo>
+            ))}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+const REMOVAL_CONTENT_HEIGHT = 420;
+
+/** Asks before a connection is removed, naming the features that stop and those that move to another connection. */
+export async function confirmRemoval(
+  name: string,
+  affected: readonly { feature: RegisteredFeature; after: AiResolution }[],
+): Promise<boolean> {
+  const { View, showDialog } = crack();
+  const { ScrollView } = native();
+  const outcomes = removalOutcomes(affected);
+  const answer = await showDialog({
+    title: removalTitle(name),
+    size: 'medium',
+    children: outcomes.length ? (
+      <ScrollView style={{ maxHeight: REMOVAL_CONTENT_HEIGHT }}>
+        <View gap={20}>
+          {outcomes.map((outcome) => (
+            <Outcome key={outcome.title} outcome={outcome} />
+          ))}
+        </View>
+      </ScrollView>
+    ) : undefined,
+    description: outcomes.length ? REMOVAL_UNCHECKED : REMOVAL_UNUSED,
+    descriptionAlign: 'left',
+    primaryLabel: '삭제하기',
+    secondaryLabel: '취소',
+    backdropDismiss: false,
+  });
+  return answer === 'primary';
+}
+
 /** The session's usage: each connection and model with its totals, and under them what each feature asked for. */
 export function UsageContent(props: {
   rows: readonly UsageRow[];
   features: readonly RegisteredFeature[];
 }) {
   const { rows, features } = props;
-  const asked = (row: UsageRow): string => {
-    if (!row.plugin) return '기능을 밝히지 않은 호출';
-    const found = features.find(
-      (feature) => feature.plugin.id === row.plugin && feature.id === row.feature,
-    );
-    if (found) return featureName(found);
-    const plugin =
-      features.find((feature) => feature.plugin.id === row.plugin)?.plugin.name ?? row.plugin;
-    return row.feature ? `${plugin} · ${row.feature}` : plugin;
-  };
   return (
     <Fragment>
       <Section>
@@ -92,7 +155,7 @@ export function UsageContent(props: {
           {group.map((row) => (
             <Note
               key={`${row.plugin}/${row.feature}`}
-              text={`${asked(row)}: 응답 ${row.answers}회`}
+              text={`${askerName(features, row)}: 응답 ${row.answers}회`}
             />
           ))}
         </Section>

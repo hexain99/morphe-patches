@@ -3,6 +3,7 @@
 // first when that has not run yet. Everything else here is a type or a plain constant, so importing
 // this file adds no provider's code to a plugin's script.
 import type { OptionGroup } from '../../lib/kit.tsx';
+import type { Agent, AgentTranscript } from './agent.ts';
 import type {
   AiChoice,
   AiConnection,
@@ -20,6 +21,14 @@ import type { AiModel, defaultModel } from './models.ts';
 import type { AiPicker } from './picker.tsx';
 import type { effectiveReasoning } from './reasoning.ts';
 
+export type {
+  Agent,
+  AgentOptions,
+  AgentRun,
+  AgentTool,
+  AgentTranscript,
+  TranscriptEntry,
+} from './agent.ts';
 export type {
   AiChoice,
   AiConnection,
@@ -142,6 +151,16 @@ export interface Ai extends AiHelpers, AiPicker {
    * lists every answer the provider billed.
    */
   generate: Generate;
+  /**
+   * Lets a model of the connection whose ID the call names call the caller's tools until it is done.
+   * Resolves to an `AiResult` as `generate` does.
+   */
+  agent: Agent;
+  /**
+   * The transcripts of the newest tool runs since the app started, oldest first, those of every
+   * plugin, and those that failed or still go on included. Kept in memory only.
+   */
+  transcripts: () => readonly AgentTranscript[];
   /** Asks the decision model of the connection whose ID the call names. */
   decide: Decide;
   /** Asks the embedding model of the connection whose ID the call names for the vectors of texts. */

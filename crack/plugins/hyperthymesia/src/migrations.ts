@@ -57,5 +57,43 @@ export const migrations: Migration[] = [
     ],
     "folderMillis": 1797817864285,
     "hash": "ca2d5a8ac06ff77019ab3fb99fd7f707f2c5c504476d73c8606c3d0d764c7de5"
+  },
+  {
+    "sql": [
+      "CREATE TABLE `chat_override` (\n\t`chat_id` text NOT NULL,\n\t`name` text NOT NULL,\n\t`on` integer NOT NULL,\n\tPRIMARY KEY(`chat_id`, `name`)\n);\n",
+      "\nALTER TABLE `opt_in` ADD `on` integer DEFAULT true NOT NULL;",
+      "\nINSERT INTO `setting` (`name`, `value`) VALUES ('opt_in.default', '0');\n",
+      "\nWITH `chats` AS (SELECT `chat_id` FROM `room` UNION SELECT `chat_id` FROM `opt_in`)\nINSERT INTO `setting` (`name`, `value`)\nSELECT 'inline', CASE WHEN 2 * sum(`chat_id` IN (SELECT `chat_id` FROM `inline_consent`)) > count(*) THEN '1' ELSE '0' END FROM `chats`\nUNION ALL SELECT 'recall_check', CASE WHEN 2 * sum(`chat_id` IN (SELECT `chat_id` FROM `recall_check`)) > count(*) THEN '1' ELSE '0' END FROM `chats`\nUNION ALL SELECT 'reply_recall', CASE WHEN 2 * sum(`chat_id` IN (SELECT `chat_id` FROM `reply_recall`)) > count(*) THEN '1' ELSE '0' END FROM `chats`\nUNION ALL SELECT 'reply_check', CASE WHEN 2 * sum(`chat_id` IN (SELECT `chat_id` FROM `reply_check`)) > count(*) THEN '1' ELSE '0' END FROM `chats`\nUNION ALL SELECT 'learn', CASE WHEN 2 * sum(`chat_id` IN (SELECT `chat_id` FROM `learn_consent`)) > count(*) THEN '1' ELSE '0' END FROM `chats`\nUNION ALL SELECT 'rerolls', CASE WHEN 2 * sum(`chat_id` IN (SELECT `chat_id` FROM `reroll_opt_out`)) > count(*) THEN '0' ELSE '1' END FROM `inline_consent`\nUNION ALL SELECT 'learn.auto', coalesce((SELECT `auto` FROM `learn_consent` GROUP BY `auto` ORDER BY count(*) DESC, `auto` DESC LIMIT 1), 1)\nUNION ALL SELECT 'learn.turns', coalesce((SELECT `turns` FROM `learn_consent` GROUP BY `turns` ORDER BY count(*) DESC, `turns` = 4 DESC, `turns` LIMIT 1), 4)\nUNION ALL SELECT 'learn.hold_back', coalesce((SELECT `hold_back` FROM `learn_consent` GROUP BY `hold_back` ORDER BY count(*) DESC, `hold_back` LIMIT 1), 0)\nUNION ALL SELECT 'encoder', coalesce((SELECT `pack` FROM `encoder_choice` GROUP BY `pack` ORDER BY count(*) DESC, `pack` LIMIT 1), '');\n",
+      "\nWITH `chats` AS (SELECT `chat_id` FROM `room` UNION SELECT `chat_id` FROM `opt_in` UNION SELECT `chat_id` FROM `inline_consent`)\nINSERT INTO `chat_override` (`chat_id`, `name`, `on`)\nSELECT `chat_id`, 'inline', `on` FROM (SELECT `chat_id`, `chat_id` IN (SELECT `chat_id` FROM `inline_consent`) AS `on` FROM `chats`)\nWHERE `on` != (SELECT `value` = '1' FROM `setting` WHERE `name` = 'inline');\n",
+      "\nWITH `chats` AS (SELECT `chat_id` FROM `room` UNION SELECT `chat_id` FROM `opt_in` UNION SELECT `chat_id` FROM `learn_consent`)\nINSERT INTO `chat_override` (`chat_id`, `name`, `on`)\nSELECT `chat_id`, 'learn', `on` FROM (SELECT `chat_id`, `chat_id` IN (SELECT `chat_id` FROM `learn_consent`) AS `on` FROM `chats`)\nWHERE `on` != (SELECT `value` = '1' FROM `setting` WHERE `name` = 'learn');\n"
+    ],
+    "folderMillis": 1797869418951,
+    "hash": "b21ea10621a88b4b39ee5ce6a4020d467ad161d67ae814097a95fcb7981cc8de"
+  },
+  {
+    "sql": [
+      "DROP TABLE `encoder_choice`;",
+      "\nDROP TABLE `inline_consent`;",
+      "\nDROP TABLE `learn_consent`;",
+      "\nDROP TABLE `recall_check`;",
+      "\nDROP TABLE `reply_check`;",
+      "\nDROP TABLE `reply_recall`;",
+      "\nDROP TABLE `reroll_opt_out`;"
+    ],
+    "folderMillis": 1797869462554,
+    "hash": "fb6947e35946f88efe46ea921dabb63c83b5487adb4ee57dd4bc00cdcb6e8ae4"
+  },
+  {
+    "sql": [
+      "DELETE FROM `role` WHERE `rev` IN (SELECT r.`id` FROM `revision` r JOIN `node` n ON n.`id` = r.`node_id` WHERE n.`kind` = 'knowledge');\n",
+      "\nDELETE FROM `evidence` WHERE `rev` IN (SELECT r.`id` FROM `revision` r JOIN `node` n ON n.`id` = r.`node_id` WHERE n.`kind` = 'knowledge');\n",
+      "\nDELETE FROM `cue` WHERE `rev` IN (SELECT r.`id` FROM `revision` r JOIN `node` n ON n.`id` = r.`node_id` WHERE n.`kind` = 'knowledge');\n",
+      "\nDELETE FROM `vector_ref` WHERE `rev` IN (SELECT r.`id` FROM `revision` r JOIN `node` n ON n.`id` = r.`node_id` WHERE n.`kind` = 'knowledge');\n",
+      "\nDELETE FROM `revision` WHERE `node_id` IN (SELECT `id` FROM `node` WHERE `kind` = 'knowledge');\n",
+      "\nDELETE FROM `node` WHERE `kind` = 'knowledge';\n",
+      "\nUPDATE `revision` SET `audience` = 'public' WHERE `audience` = 'restricted';\n"
+    ],
+    "folderMillis": 1797874854099,
+    "hash": "daf56b67ea9f42fdfc4964dcda05f337188b866777554e27761a0953231fa236"
   }
 ];

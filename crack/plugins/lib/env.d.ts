@@ -35,6 +35,14 @@ declare const AbortController: {
   };
 };
 
+/** React Native's, from its fetch polyfill. */
+declare const Headers: { new (): object };
+
+/** React Native's, which ends an address without a query or fragment with a slash, or the standard one of react-native-url-polyfill once Crack installs it. */
+declare const URL: {
+  new (url: string, base?: string): { readonly origin: string; readonly protocol: string };
+};
+
 declare function setTimeout(callback: () => void, ms?: number): number;
 declare function clearTimeout(handle: number | undefined): void;
 

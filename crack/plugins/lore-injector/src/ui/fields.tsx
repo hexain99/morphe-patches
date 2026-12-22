@@ -5,7 +5,7 @@ import type { Config, NumberSetting, TextSetting, ToggleSetting } from '../defau
 import type { Option, OptionGroup } from '../providers/models.ts';
 import { crack } from '../../../lib/crack.ts';
 import { Fragment, h, type Node } from '../../../lib/react.ts';
-import { Note, NumberRow, Section, SelectRow, TextRow } from '../../../lib/kit.tsx';
+import { Note, NumberRow, Section, SelectRow, SliderRow, TextRow } from '../../../lib/kit.tsx';
 import type { Ui } from './ui.ts';
 
 export type Field =
@@ -26,6 +26,14 @@ export type Field =
       set(config: Config, value: string): void;
       /** Told to the user after a change. */
       notice?: string;
+    }
+  /** A choice out of a few in order. */
+  | {
+      kind: 'slider';
+      label: string;
+      options: Option[];
+      get(config: Config): string;
+      set(config: Config, value: string): void;
     }
   | {
       kind: 'number';
@@ -154,6 +162,15 @@ function FieldRow(props: { ui: Ui; field: Field }) {
             ui.change((target) => field.set(target, value));
             if (field.notice) ui.alert(field.notice);
           }}
+        />
+      );
+    case 'slider':
+      return (
+        <SliderRow
+          label={field.label}
+          options={field.options}
+          value={field.get(config)}
+          onChange={(value) => ui.change((target) => field.set(target, value))}
         />
       );
     case 'number':

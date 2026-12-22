@@ -4,7 +4,9 @@
   "ignorePatterns": [
     "*.md",
     "*.hbs",
-    "*.texts.ts",
+    "*/src/migrations.ts",
+    "lore-injector/src/upstream/prompts.ts",
+    "usernote-ai/src/prompts.ts",
     "*/drizzle/**",
     "**/fixtures/**",
     "hyperthymesia/scripts/eval/*.json"

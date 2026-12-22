@@ -13,6 +13,7 @@ export interface Element {
 /** An element with its component and props, for code that rearranges what Crack rendered. */
 export interface ElementOf<Props> extends Element {
   readonly type: unknown;
+  readonly key: string | null;
   readonly props: Props;
 }
 
@@ -58,6 +59,41 @@ interface React {
   createContext<T>(value: T): Context<T>;
 }
 
+interface FlatListProps<Item> {
+  data: readonly Item[];
+  renderItem(info: { item: Item; index: number }): Node;
+  keyExtractor(item: Item, index: number): string;
+  /** Lays the items out in rows of this many. */
+  numColumns?: number;
+  /** How many items the first render mounts. Default 10. */
+  initialNumToRender?: number;
+  /** How many screens' heights of items stay mounted, the visible one included. Default 21. */
+  windowSize?: number;
+  /** Rendered above the items, and scrolls with them. */
+  ListHeaderComponent?: Node;
+  contentContainerStyle?: Style;
+  /** Scrolls sideways. */
+  horizontal?: boolean;
+  /** Stops on multiples of the list's width, one page at a time with disableIntervalMomentum. */
+  pagingEnabled?: boolean;
+  disableIntervalMomentum?: boolean;
+  showsHorizontalScrollIndicator?: boolean;
+  /** Android's default detaches the views off screen, which redraws images as they return. */
+  removeClippedSubviews?: boolean;
+  /** Where the list starts, with getItemLayout so it needs no measuring. */
+  initialScrollIndex?: number;
+  getItemLayout?(
+    data: readonly Item[] | null | undefined,
+    index: number,
+  ): { length: number; offset: number; index: number };
+  /** Called when a scroll comes to rest. */
+  onMomentumScrollEnd?(event: { nativeEvent: { contentOffset: { x: number; y: number } } }): void;
+  /** The style of each row when `numColumns` is above 1. */
+  columnWrapperStyle?: Style;
+  /** Draws the items again when this changes, for state that `data` does not hold. */
+  extraData?: unknown;
+}
+
 /** React Native's exports, as many of them as plugins use. Draw everything else with Crack's design system. */
 interface ReactNative {
   ScrollView: Component<{
@@ -71,7 +107,19 @@ interface ReactNative {
     contentContainerStyle?: Style;
     children?: Node;
   }>;
+  /** A list that mounts only the items near what is on screen. */
+  FlatList: <Item>(props: FlatListProps<Item>) => Node;
   ActivityIndicator: Component<{ size?: 'small' | 'large'; color?: string }>;
+  /** Loads with its own cache, apart from Crack's images. `resizeMethod` 'resize' decodes at the view's size. */
+  Image: Component<{
+    source: { uri: string };
+    resizeMode: 'cover' | 'contain';
+    resizeMethod?: 'auto' | 'resize' | 'scale';
+    blurRadius?: number;
+    style: Style;
+    onLoad?(event: { nativeEvent: { source: { width: number; height: number } } }): void;
+    onError(): void;
+  }>;
   Keyboard: { isVisible(): boolean; dismiss(): void };
   /** Android's back button. A handler that returns true takes the press; the one added last asks first. */
   BackHandler: {

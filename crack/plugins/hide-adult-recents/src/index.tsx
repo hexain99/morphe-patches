@@ -16,6 +16,9 @@
 //     says whether its story is for adults.
 //   - A chat's screen stays mounted while other screens cover it; React Navigation's useIsFocused
 //     (module 906) says whether it is on top.
+//
+// Plugins whose own screens show a story chat's content, such as external-images' gallery, render
+// the watch this plugin exposes (api.ts) in those screens, so they are blanked as the chat is.
 import {
   childrenOf,
   type Component,
@@ -29,7 +32,8 @@ import {
   withChildren,
 } from '../../lib/react.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
-import { migrations } from './migrations.texts.ts';
+import type { HideAdultRecents } from './api.ts';
+import { migrations } from './migrations.ts';
 import { errorMessage, isRecord } from '../../lib/util.ts';
 
 const TITLE = '성인 스토리 최근 앱 화면 가리기';
@@ -86,7 +90,7 @@ palace.plugin({
   id: 'hide-adult-recents',
   name: 'Hide adult story chats in Recents',
 
-  init({ onCleanup, db, logger }) {
+  init({ onCleanup, db, logger, expose }) {
     const documents = pluginDocuments(db, migrations);
     let enabled = false;
     let adultChats = 0;
@@ -143,9 +147,13 @@ palace.plugin({
       return h(props.Row, { title: TITLE, type: 'toggle', value, onPress: toggle });
     }
 
-    /** Counts the open chat while its story is for adults and no other screen covers it. Renders nothing. */
-    function AdultChatWatch(props: { hooks: ChatHooks }) {
-      const chatId = props.hooks.useRootRoute()?.params?.chatId;
+    /**
+     * Counts the chat `chatId` names, or else the one the screen's route names, while its story is
+     * for adults and no other screen covers the one this is in. Renders nothing.
+     */
+    function AdultChatWatch(props: { hooks: ChatHooks; chatId?: string }) {
+      const routeChatId = props.hooks.useRootRoute()?.params?.chatId;
+      const chatId = props.chatId ?? routeChatId;
       const isAdult = props.hooks.useGetEpisodeChat(chatId)?.chat?.story?.isAdult === true;
       const shouldHide = props.hooks.useIsFocused() && isAdult;
       useEffect(() => {
@@ -159,6 +167,13 @@ palace.plugin({
       }, [shouldHide]);
       return null;
     }
+
+    expose({
+      AdultChatWatch(props: { chatId: string }) {
+        const hooks = chatHooks();
+        return hooks ? <AdultChatWatch hooks={hooks} chatId={props.chatId} /> : null;
+      },
+    } satisfies HideAdultRecents);
 
     onCleanup(() => {
       adultChats = 0;

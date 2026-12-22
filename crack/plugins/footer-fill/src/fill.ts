@@ -13,9 +13,9 @@ import {
   type Provider,
 } from '../../ai/src/api.ts';
 import type { CrackChat } from '../../lore-injector/src/platform/crack.ts';
-import type { ChatKind, RawChatMessage } from '../../lore-injector/src/types.ts';
+import type { RawChatMessage } from '../../lore-injector/src/types.ts';
 import { errorMessage, isRecord, sleep } from '../../lib/util.ts';
-import { FOOTER_QUESTION, WRITER_INSTRUCTION } from './prompts.texts.ts';
+import { FOOTER_QUESTION, WRITER_INSTRUCTION } from './prompts.ts';
 
 function settingsSchema() {
   const { isProvider } = aiHelpers();
@@ -36,6 +36,9 @@ function settingsSchema() {
       credential: id,
       /** The writing model, or '' for the provider's default. */
       model: id,
+      /** How hard the writing model thinks, and the thinking tokens for "budget". */
+      reasoning: v.fallback(v.string(), 'default'),
+      reasoningBudget: v.fallback(v.number(), 2048),
     }),
   );
 }
@@ -162,8 +165,8 @@ export interface FillerDeps {
 }
 
 export interface Filler {
-  /** The story finished a reply in the chat. Looks at it when the chat turned the plugin on. */
-  onReply(chatId: string, kind: ChatKind, reply: RawChatMessage): void;
+  /** The story finished a reply in the story chat. Looks at it when the chat turned the plugin on. */
+  onReply(chatId: string, reply: RawChatMessage): void;
   /** What happened to the last reply it looked at, in any chat. */
   last(): Outcome | null;
   /** Calls back when the last outcome changes. Returns the undo. */
@@ -211,12 +214,11 @@ export function createFiller(deps: FillerDeps): Filler {
 
   async function fill(
     chatId: string,
-    kind: ChatKind,
     reply: RawChatMessage,
     report: (text: string, tone?: Tone) => void,
   ): Promise<void> {
     const settings = deps.settings();
-    chat.noteKind(chatId, kind);
+    chat.noteKind(chatId, 'episode');
     const logs = await chat.fetchLogs(chatId, 2 * EARLIER_REPLIES + 4);
     const earlier = logs
       .filter((message) => message.role.toLowerCase() === 'assistant' && message.id !== reply.id)
@@ -238,6 +240,8 @@ export function createFiller(deps: FillerDeps): Filler {
     const answer = await ai.generate(writerPrompt(earlier, reply.content), {
       credential: chosen.connection.id,
       model: settings.model || undefined,
+      reasoning: settings.reasoning,
+      reasoningBudget: settings.reasoningBudget,
       maxRetries: 1,
       timeoutMs: 90000,
       feature: WRITER,
@@ -264,7 +268,7 @@ export function createFiller(deps: FillerDeps): Filler {
   }
 
   return {
-    onReply(chatId, kind, reply) {
+    onReply(chatId, reply) {
       if (!deps.settings().chats.includes(chatId) || seen.has(reply.id) || !reply.content.trim())
         return;
       seen.add(reply.id);
@@ -273,7 +277,7 @@ export function createFiller(deps: FillerDeps): Filler {
         listeners.forEach((listener) => listener());
       };
       queue = queue.then(() =>
-        fill(chatId, kind, reply, report).catch((error: unknown) => {
+        fill(chatId, reply, report).catch((error: unknown) => {
           warn(`Filling reply ${reply.id} failed: ${errorMessage(error)}`);
           report(`채우지 못함: ${errorMessage(error)}`, 'error');
         }),

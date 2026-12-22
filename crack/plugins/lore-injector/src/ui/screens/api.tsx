@@ -2,7 +2,7 @@
 // connections, and which model each feature uses. The connections themselves are entered in the ai
 // plugin's own settings screen.
 import { type Ai, SETTINGS_PLACE } from '../../../../ai/src/api.ts';
-import type { Config } from '../../defaults.ts';
+import type { Config, ThinkingFeature } from '../../defaults.ts';
 import {
   apiMissingReason,
   apiTypeOf,
@@ -20,7 +20,6 @@ import {
   CUSTOM_MODEL,
   keepOfferedModels,
   normalizeApiModelDefaults,
-  REASONING_FEATURES,
   reasoningChoice,
 } from '../../providers/models.ts';
 import { errorMessage } from '../../../../lib/util.ts';
@@ -88,28 +87,29 @@ function modelField(config: Config, label: string, modelKey: ModelSetting, main:
   ));
 }
 
-function reasoningFields(config: Config): Field[] {
-  const fields: Field[] = [];
-  REASONING_FEATURES.forEach(([label, feature]) => {
-    const choice = reasoningChoice(config, feature);
-    fields.push({
-      kind: 'select',
+/** How hard a feature's model thinks, for the row under the model's. */
+function reasoningFields(config: Config, name: string, feature: ThinkingFeature): Field[] {
+  const label = `${name} 추론 강도`;
+  const choice = reasoningChoice(config, feature);
+  const fields: Field[] = [
+    {
+      kind: 'slider',
       label,
       options: choice.options,
       get: (target) => reasoningChoice(target, feature).value,
       set: (target, value) => choice.set(target, value),
+    },
+  ];
+  if (choice.budget) {
+    const budgetKey = `${feature}Budget` as const;
+    fields.push({
+      kind: 'number',
+      label: `${label} 예산(토큰)`,
+      ...choice.budget,
+      get: (target) => target[budgetKey] || target.autoExtBudget || 2048,
+      set: (target, value) => void (target[budgetKey] = value),
     });
-    if (choice.budget) {
-      const budgetKey = `${feature}Budget` as const;
-      fields.push({
-        kind: 'number',
-        label: `${label} 예산(토큰)`,
-        ...choice.budget,
-        get: (target) => target[budgetKey] || target.autoExtBudget || 2048,
-        set: (target, value) => void (target[budgetKey] = value),
-      });
-    }
-  });
+  }
   return fields;
 }
 
@@ -193,19 +193,6 @@ export function apiSections(
               ? 'OpenAI 호환은 기능별 모델명을 직접 입력함. 같은 API 키로 OpenRouter, Ollama 등 여러 모델을 나눠 쓸 수 있음.'
               : 'API를 쓰는 기능별 모델을 여기서 한 번에 관리합니다.',
           ),
-          modelField(config, '로어 추출/변환 모델', 'autoExtModel', true),
-          modelField(config, '후보 재정렬 모델', 'rerankModel', false),
-          modelField(config, '과거 장면 판단 모델', 'temporalRecallJudgeModel', false),
-          modelField(config, '응답 교정 모델', 'refinerModel', false),
-        ],
-      },
-      {
-        title: openAIReasoning
-          ? '기능별 추론 강도'
-          : deepSeek
-            ? '기능별 DeepSeek 추론 설정'
-            : '기능별 Gemini 생각 설정',
-        fields: [
           note(
             antigravity
               ? 'Antigravity 모델의 생각 단계. 기본값은 모델마다 다름 (Neon·Hydrogen High, Carbon Medium, Claude Low). XHigh는 Gemini 4 Neon과 Hydrogen만 지원하고, 다른 모델은 High로 호출함.'
@@ -219,7 +206,15 @@ export function apiSections(
                       ? '기본값은 위 DeepSeek 추론 설정을 따름. 기능별로 끄거나 High/Max를 따로 지정할 수 있음.'
                       : 'Gemini 모델별 지원값에 맞춰 적용함. 맞지 않는 모델에는 생각 설정을 보내지 않음.',
           ),
-          ...reasoningFields(config),
+          modelField(config, '로어 추출/변환 모델', 'autoExtModel', true),
+          ...reasoningFields(config, '로어 추출/변환', 'autoExt'),
+          ...reasoningFields(config, '장면 기억', 'temporalExtract'),
+          modelField(config, '후보 재정렬 모델', 'rerankModel', false),
+          ...reasoningFields(config, '후보 재정렬', 'rerank'),
+          modelField(config, '과거 장면 판단 모델', 'temporalRecallJudgeModel', false),
+          ...reasoningFields(config, '장면 판단', 'temporalRecallJudge'),
+          modelField(config, '응답 교정 모델', 'refinerModel', false),
+          ...reasoningFields(config, '응답 교정', 'refiner'),
         ],
       },
     ],

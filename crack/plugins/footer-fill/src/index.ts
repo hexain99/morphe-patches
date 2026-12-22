@@ -1,14 +1,15 @@
-// Fills in the footer of a story's reply when the length limit cut it off (fill.ts), with a decision
-// model and a text model of the ai plugin's connections. Off in every chat until the user turns it on
-// for that chat, with the switch in the chat's settings screen; the models are chosen in the app's
-// settings.
+// Fills in the footer of a story chat's reply when the length limit cut it off (fill.ts), with a
+// decision model and a text model of the ai plugin's connections. Off in every story chat until the
+// user turns it on for that chat, with the switch in the chat's settings screen; the models are
+// chosen in the app's settings. Character chats are left alone.
 //
-// Both chat products learn that a reply is finished from Socket.IO's "characterMessageGenerated",
-// whose data is the stored message (Crack 2.2.12, modules 7986 and 7003). Socket.IO hands each event
-// from the server to Socket.prototype.emitEvent as one list. A character chat's events do not all
-// name their chat, so the chat a socket entered with emit("enter", { chatId }) stands in. The reply
-// is stored with Crack's API client and shown through react-query's cache, as the lore injector
-// stores a corrected reply.
+// A story chat learns that a reply is finished from Socket.IO's "characterMessageGenerated", whose
+// data is the stored message (Crack 2.2.12, modules 7986 and 7003). Only a reply Crack itself marks
+// as cut off, with isContinuallyGeneratable (the flag that shows its "이어서 생성" button, module
+// 8078), is looked at. Socket.IO hands each event from the server to Socket.prototype.emitEvent as
+// one list. A character chat's socket gets the same event in a namespace that names characters, and
+// is skipped. The reply is stored with Crack's API client and shown through react-query's cache, as
+// the lore injector stores a corrected reply.
 import { useAi } from '../../ai/src/api.ts';
 import { showToast } from '../../lib/crack.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
@@ -20,7 +21,7 @@ import {
   toMessage,
 } from '../../lore-injector/src/platform/crack.ts';
 import { createFiller, featuresOf, PLUGIN, readSettings, type Settings } from './fill.ts';
-import { migrations } from './migrations.texts.ts';
+import { migrations } from './migrations.ts';
 import { installSettingsUi } from './ui.tsx';
 
 const REPLY_FINISHED = 'characterMessageGenerated';
@@ -69,8 +70,6 @@ palace.plugin({
     onCleanup(settingsUi.remove);
     onCleanup(ai.registerFeatures(PLUGIN, () => featuresOf(settings, settingsUi.open)));
 
-    /** The chat each socket entered. */
-    const entered = new WeakMap<object, string>();
     let hooked = false;
     return palace.modules.getModules(
       palace.modules.withProps('io', 'Manager', 'Socket'),
@@ -80,18 +79,7 @@ palace.plugin({
             ? Reflect.get(exports, 'Socket')
             : undefined;
         const prototype: unknown = typeof Socket === 'function' ? Socket.prototype : undefined;
-        if (
-          hooked ||
-          !isRecord(prototype) ||
-          typeof prototype.emit !== 'function' ||
-          typeof prototype.emitEvent !== 'function'
-        )
-          return;
-        const unhookEmit = palace.patcher.before(prototype, 'emit', function (this: unknown, args) {
-          const chatId = chatIdOf(args[1]);
-          if (args[0] === 'enter' && chatId && isRecord(this)) entered.set(this, chatId);
-        });
-        onCleanup(unhookEmit);
+        if (hooked || !isRecord(prototype) || typeof prototype.emitEvent !== 'function') return;
         const unhookReceived = palace.patcher.before(
           prototype,
           'emitEvent',
@@ -99,15 +87,13 @@ palace.plugin({
             const [event, payload] = Array.isArray(args[0]) ? (args[0] as unknown[]) : [];
             if (event !== REPLY_FINISHED || !isRecord(payload) || !isRecord(payload.data)) return;
             if (payload.result != null && payload.result !== 'success') return;
+            if (payload.data.isContinuallyGeneratable !== true) return;
+            if (isRecord(this) && typeof this.nsp === 'string' && /character/i.test(this.nsp))
+              return;
             try {
               const reply = toMessage(payload.data);
-              const chatId =
-                chatIdOf(payload.data) || (isRecord(this) ? entered.get(this) : undefined);
-              const kind =
-                isRecord(this) && typeof this.nsp === 'string' && /character/i.test(this.nsp)
-                  ? 'character'
-                  : 'episode';
-              if (reply && chatId) filler.onReply(chatId, kind, reply);
+              const chatId = chatIdOf(payload.data);
+              if (reply && chatId) filler.onReply(chatId, reply);
             } catch (error) {
               logger.warn(`Handling a finished reply failed: ${errorMessage(error)}`);
             }

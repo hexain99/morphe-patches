@@ -140,4 +140,6 @@ dependencies {
     // The plugins' databases (DatabaseMethods.kt). R8 keeps its classes in the extension's dex;
     // its native library goes into the APK from the patches file, through palace-gradle-plugin.
     implementation(palaceLibs.androidx.sqlite.bundled)
+    // scrypt and ChaCha20-Poly1305 (BinaryMethods.kt). R8 keeps only the classes those two use.
+    implementation(palaceLibs.bouncycastle.provider)
 }

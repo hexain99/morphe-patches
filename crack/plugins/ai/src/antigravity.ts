@@ -1,8 +1,8 @@
-// Signing in to Google Antigravity and calling its models with the antigravity-auth library
+// Signing in to Google Antigravity with the antigravity-auth library
 // (github.com/cortexkit/antigravity-auth), which copies Google's `agy` CLI. What the library decides
 // comes from its package, so an update of the package updates it here: the OAuth client, the hosts,
-// the CLI version the requests name, the model catalog, which route a model and thinking level
-// resolve to, the generation config of each route, and the labels and IDs of a request.
+// the CLI version the requests name, the model catalog, and which route a model and thinking level
+// resolve to. antigravity-request.ts makes a model's request with it.
 //
 // The library's own sign-in, project lookup, and transport run on Node's sockets and files, which
 // Crack's Hermes lacks, so those calls are made here on the plugin's HTTP, in the library's order
@@ -16,11 +16,6 @@
 //
 // Google's Antigravity terms forbid using its sign-in in other software, and Google may suspend the
 // account's Antigravity access for it. The settings screen says so before signing in.
-import {
-  buildAgyAgentRequestMetadata,
-  createAgyRequestSessionContext,
-  orderAgyRequestPayloadInPlace,
-} from '../../node_modules/@cortexkit/antigravity-auth-core/dist/agy-request-metadata.js';
 import { calculateTokenExpiry } from '../../node_modules/@cortexkit/antigravity-auth-core/dist/auth.js';
 import {
   ANTIGRAVITY_CLIENT_ID as CLIENT_ID,
@@ -40,14 +35,12 @@ import {
   getPublicModelDefinitions,
 } from '../../node_modules/@cortexkit/antigravity-auth-core/dist/model-registry.js';
 import { aggregateQuotaSummary } from '../../node_modules/@cortexkit/antigravity-auth-core/dist/quota-manager.js';
-import { applyAgyNativeGenerationConfig } from '../../node_modules/@cortexkit/antigravity-auth-core/dist/transform/agy-generation.js';
 import { resolveModelWithVariant } from '../../node_modules/@cortexkit/antigravity-auth-core/dist/transform/model-resolver.js';
 import { encode } from 'qss';
 import { AbortError, type AbortSignalLike } from '@azure/abort-controller';
 import { timeoutSignal } from '../../lib/timeout.ts';
 import type { Credential } from './credentials.ts';
 import { isRecord } from '../../lib/util.ts';
-import { sseData } from './util.ts';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 /** Content goes to the daily host first, then production, as the CLI's do. */
@@ -470,98 +463,4 @@ export async function fetchAntigravityQuota(
     return readings;
   }
   throw new Error(`사용량 조회 실패: ${failure.trim()}`);
-}
-
-/** What one call asks for, in the terms of the ai plugin's options. */
-export interface AntigravityCall {
-  prompt: string;
-  /** The route, from wireModel. */
-  model: string;
-  projectId: string;
-  /** Asks for JSON only. */
-  json: boolean;
-  maxOutputTokens?: number | null;
-  temperature?: number;
-}
-
-/**
- * The request body of a one-turn call. The library gives the route's generation config and the
- * CLI's labels, IDs, and key order for a new conversation; the envelope around them is the one its
- * request engine builds, which the package does not export.
- */
-export function antigravityBody(
-  call: AntigravityCall,
-  jsonInstruction: string,
-  now = Date.now(),
-): string {
-  const claude = call.model.startsWith('claude-');
-  const generationConfig: Record<string, unknown> = {};
-  if (call.temperature != null && !claude) generationConfig.temperature = call.temperature;
-  if (call.json && !claude) generationConfig.responseMimeType = 'application/json';
-  if (call.maxOutputTokens != null) generationConfig.maxOutputTokens = call.maxOutputTokens;
-  applyAgyNativeGenerationConfig(call.model, generationConfig);
-  const request: Record<string, unknown> = {
-    contents: [{ role: 'user', parts: [{ text: call.prompt }] }],
-    ...(call.json
-      ? { systemInstruction: { role: 'user', parts: [{ text: jsonInstruction }] } }
-      : {}),
-    generationConfig,
-  };
-  const metadata = buildAgyAgentRequestMetadata(
-    createAgyRequestSessionContext(),
-    request,
-    call.model,
-    now,
-  );
-  request.labels = metadata.labels;
-  request.sessionId = metadata.sessionId;
-  orderAgyRequestPayloadInPlace(request);
-  return JSON.stringify({
-    project: call.projectId || DEFAULT_PROJECT,
-    requestId: metadata.requestId,
-    request,
-    model: call.model,
-    userAgent: 'antigravity',
-    requestType: 'agent',
-  });
-}
-
-interface Part {
-  text?: string;
-  thought?: boolean;
-}
-
-/** What an Antigravity stream carried: the answer's text without the model's thinking, why it ended, and its token counts. */
-export function readAntigravityStream(body: string): {
-  text: string;
-  finishReason?: string;
-  usage?: Record<string, number>;
-  blocked?: string;
-} {
-  let answer = '';
-  let finishReason: string | undefined;
-  let usage: Record<string, number> | undefined;
-  let blocked: string | undefined;
-  for (const data of sseData(body)) {
-    let event: unknown;
-    try {
-      event = JSON.parse(data);
-    } catch {
-      continue;
-    }
-    // Antigravity wraps each Gemini chunk in "response".
-    const chunk = isRecord(event) && isRecord(event.response) ? event.response : event;
-    if (!isRecord(chunk)) continue;
-    if (isRecord(chunk.usageMetadata)) usage = chunk.usageMetadata as Record<string, number>;
-    if (isRecord(chunk.promptFeedback) && typeof chunk.promptFeedback.blockReason === 'string')
-      blocked = chunk.promptFeedback.blockReason;
-    const candidate: unknown = Array.isArray(chunk.candidates) ? chunk.candidates[0] : undefined;
-    if (!isRecord(candidate)) continue;
-    if (typeof candidate.finishReason === 'string') finishReason = candidate.finishReason;
-    const parts: unknown = isRecord(candidate.content) ? candidate.content.parts : undefined;
-    if (Array.isArray(parts))
-      for (const part of parts as Part[])
-        if (!part.thought && typeof part.text === 'string') answer += part.text;
-  }
-  return { text: answer, finishReason, usage, blocked };
 }

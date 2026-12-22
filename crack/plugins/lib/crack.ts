@@ -48,8 +48,25 @@ interface Spacing {
 }
 
 interface Accessibility {
-  accessibilityRole?: 'button' | 'header';
+  accessibilityRole?: 'adjustable' | 'button' | 'header';
   accessibilityLabel?: string;
+}
+
+/** Where a finger is: in the touched view, and on the screen. */
+export interface TouchEvent {
+  nativeEvent: { locationX: number; pageX: number; pageY: number };
+}
+
+/** React Native's gesture responder props, which its View takes. */
+interface Responder {
+  onStartShouldSetResponder?: (event: TouchEvent) => boolean;
+  onMoveShouldSetResponder?: (event: TouchEvent) => boolean;
+  /** Returning true also keeps native views, such as a scroll view, from taking the touch. */
+  onResponderGrant?: (event: TouchEvent) => boolean | void;
+  onResponderMove?: (event: TouchEvent) => void;
+  onResponderRelease?: (event: TouchEvent) => void;
+  onResponderTerminate?: () => void;
+  onResponderTerminationRequest?: () => boolean;
 }
 
 interface TypoProps extends Spacing, Accessibility {
@@ -67,7 +84,7 @@ interface TypoProps extends Spacing, Accessibility {
   children?: Node;
 }
 
-interface ViewProps extends Spacing, Accessibility {
+interface ViewProps extends Spacing, Accessibility, Responder {
   row?: boolean;
   justify?: 'start' | 'center' | 'end' | 'between';
   items?: 'start' | 'center' | 'end' | 'stretch';
@@ -83,7 +100,12 @@ interface ViewProps extends Spacing, Accessibility {
   /** Passed to React Native's View: "none" lets touches through to what is behind. */
   pointerEvents?: 'none' | 'box-none';
   /** Passed to React Native's View: called with the view's size after each layout that changes it. */
-  onLayout?: (event: { nativeEvent: { layout: { height: number } } }) => void;
+  onLayout?: (event: { nativeEvent: { layout: { width: number; height: number } } }) => void;
+  /** Makes the view and what is in it one element to a screen reader. */
+  accessible?: boolean;
+  accessibilityValue?: { text: string };
+  accessibilityActions?: readonly { name: 'increment' | 'decrement' }[];
+  onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
   style?: Style;
   children?: Node;
 }
@@ -377,6 +399,8 @@ interface DesignSystem {
     title: Node;
     onBackPress(): void;
     divider?: boolean;
+    /** Drawn at the header's right end, such as an IconButton. */
+    rightSlot?: Node;
   }>;
   /** Shows what showDialog is asked to show. The host mounted last gets the dialogs. */
   DialogHost: Component<object>;
@@ -387,7 +411,11 @@ interface DesignSystem {
   RadioGroup?: Component<RadioGroupProps>;
   RadioItem?: Component<RadioItemProps>;
   IconButton?: Component<IconButtonProps>;
+  /** An icon in a color of the theme. `size` is 24 unless given. */
+  ThemedIcon?: Component<{ icon: Component<IconProps>; color?: Color; size?: number }>;
   InputBar?: Component<InputBarProps>;
+  /** Never drawn: reading it loads the parts of Crack's slider, which its zoom uses (findStepSlider). */
+  ImageCropperModal?: unknown;
   /** A 6 high track in `secondary` whose bar, in `brand`, animates to `value`, from 0 to 100. */
   Progress?: Component<{ value: number }>;
 }
@@ -464,6 +492,41 @@ export function showToast(message: string, tone: 'info' | 'ok' | 'error'): void 
     description: rest.join(' — ') || undefined,
     variant: tone === 'error' ? 'error' : 'default',
   });
+}
+
+/**
+ * Crack's slider with a stop for each of `stepCount`, which its chat model settings draw. The thumb
+ * goes to `step`. Its own gesture takes every touch that starts on it, a scroll too, so draw it
+ * where no touch reaches it.
+ */
+type StepSlider = Component<{
+  stepCount: number;
+  step: number;
+  /** What to draw under each stop, centered. */
+  renderMarker: (marker: { step: number }) => Node;
+}>;
+
+let stepSlider: StepSlider | undefined;
+
+/**
+ * Crack's StepSlider, or undefined when this version of Crack has none that can be found. Crack
+ * loads it only with its chat model settings, so this loads it, by the parts it is made of. Those
+ * load with the image cropper, which the design system exports.
+ */
+export function findStepSlider(): StepSlider | undefined {
+  if (!stepSlider) {
+    const { loadDependent, lookupModule, withName } = palace.modules;
+    const named = withName('StepSlider');
+    let [found] = lookupModule(named);
+    if (!found && crack().ImageCropperModal) {
+      const parts = ['DefaultThumb', 'DefaultTrack', 'useSharedProgress'].flatMap(
+        (name) => lookupModule(withName(name))[1] ?? [],
+      );
+      if (parts.length === 3) [found] = loadDependent(parts, named);
+    }
+    stepSlider = found as StepSlider | undefined;
+  }
+  return stepSlider;
 }
 
 /** A Reanimated shared value, read and written from React's thread. */

@@ -9,8 +9,11 @@
 //   const [exports, id] = lookupModule(withProps('useIapStore'));    // initialized modules only
 //   waitForModules(withName('Logger'), (Logger, id) => {});          // modules that initialize later
 //   getModules(withProps('IapSheet'), (exports, id) => {});          // both
+//   const [StepSlider] = loadDependent([thumbId, trackId], withName('StepSlider'));   // runs a module
 //
-// No finder runs a module's factory: forcing a module to initialize early can break Crack.
+// No finder runs a module's factory: forcing a module to initialize early can break Crack. Only
+// loadDependent does, for a module whose dependencies Crack has loaded and whose own code is known
+// to do nothing but define its exports.
 // waitForModules and getModules return a function that stops them.
 (function () {
   const palace = globalThis.palace;
@@ -96,11 +99,28 @@
     };
   }
 
+  /**
+   * Runs the one uninitialized module that depends on every module in `ids`, and returns it as
+   * [match, id] if the filter matches it. An uninitialized module has no exports to find it by, but
+   * what it depends on tells it apart. Returns [], and runs nothing, when none or several do.
+   */
+  function loadDependent(ids, filter) {
+    const found = [];
+    metro.dependencies.forEach((dependencies, id) => {
+      if (metro.modules.has(id) || !Array.isArray(dependencies)) return;
+      if (ids.every((each) => dependencies.includes(each))) found.push(id);
+    });
+    if (found.length !== 1) return [];
+    const matched = match(filter, globalThis.__r(found[0]), found[0]);
+    return matched === undefined ? [] : [matched, found[0]];
+  }
+
   palace.modules = {
     lookupModule,
     lookupModules,
     waitForModules,
     getModules,
+    loadDependent,
 
     /** Matches exports that have all of the given properties. Does not run getters. */
     withProps(...props) {

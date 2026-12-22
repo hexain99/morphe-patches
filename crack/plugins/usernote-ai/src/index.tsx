@@ -12,7 +12,7 @@
 import { useAi } from '../../ai/src/api.ts';
 import { findDesignSystem as findKitDesignSystem } from '../../lib/crack.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
-import { migrations } from './migrations.texts.ts';
+import { migrations } from './migrations.ts';
 import {
   cloneElement,
   type ElementOf,

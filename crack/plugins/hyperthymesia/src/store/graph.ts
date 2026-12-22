@@ -4,7 +4,6 @@
 // when it is still the one the writer read. What no room reads any more is deleted (sweep.ts).
 import { and, eq } from 'drizzle-orm/sql';
 import {
-  type Audience,
   checkpoint,
   type CheckpointCause,
   collection,
@@ -30,7 +29,6 @@ export interface Rule {
   revision: number;
   title: string;
   body: string;
-  audience: Audience;
 }
 
 /** What the player writes: a new rule, or with `nodeId` the next version of one. */
@@ -38,7 +36,6 @@ export interface RuleDraft {
   nodeId?: string;
   title: string;
   body: string;
-  audience: Audience;
 }
 
 /** A room's head as a writer read it. */
@@ -48,14 +45,13 @@ export interface RoomHead {
   historyRev: string;
 }
 
-/** A row the room's chain and its pinned releases select, before anything decides who may see it. */
+/** A row the room's chain and its pinned releases select, before the view decides what is an entry. */
 export interface Candidate {
   revision: number;
   nodeId: string;
   kind: string;
   predicate: string;
   origin: string;
-  audience: string;
   title: string;
   body: string;
   /** What a state holds, or null. */
@@ -200,7 +196,7 @@ ranked AS (
   SELECT r.*, row_number() OVER (PARTITION BY r.node_id ORDER BY s.layer, s.distance, r.seq DESC) AS n
   FROM selected s JOIN revision r ON r.checkpoint_id = s.cp
 )
-SELECT r.id, r.node_id, k.kind, k.predicate, r.origin, r.audience, r.title, r.body, r.value, r.pos, coalesce(l.title, '') AS source,
+SELECT r.id, r.node_id, k.kind, k.predicate, r.origin, r.title, r.body, r.value, r.pos, coalesce(l.title, '') AS source,
   (SELECT count(*) FROM ranked e WHERE e.node_id = r.node_id) - 1 AS earlier,
   c.collection_id, c.input_hash = '' AND c.collection_id IS NULL AS edited
 FROM ranked r JOIN node k ON k.id = r.node_id
@@ -228,7 +224,7 @@ ranked AS (
   SELECT r.*, row_number() OVER (PARTITION BY r.node_id ORDER BY a.distance, r.seq DESC) AS n
   FROM chain a JOIN revision r ON r.checkpoint_id = a.cp
 )
-SELECT r.id, r.node_id, r.audience, r.title, r.body FROM ranked r WHERE r.n = 1 AND r.op = 'put'
+SELECT r.id, r.node_id, r.title, r.body FROM ranked r WHERE r.n = 1 AND r.op = 'put'
 ORDER BY ${FIRST_WRITTEN}`;
 
 /** An ID that says nothing about what it names. */
@@ -272,7 +268,6 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
       kind: text(row.kind),
       predicate: text(row.predicate),
       origin: text(row.origin),
-      audience: text(row.audience),
       title: text(row.title),
       body: text(row.body),
       value: typeof row.value === 'string' ? row.value : null,
@@ -288,18 +283,13 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
   function release(
     from: Collection,
     nodeId: string,
-    change:
-      | { op: 'put'; title: string; body: string; audience: Audience; first: boolean }
-      | { op: 'remove' },
+    change: { op: 'put'; title: string; body: string; first: boolean } | { op: 'remove' },
   ): Promise<Collection> {
     return orm.transaction(async (tx) => {
       const head = await addCheckpoint(tx, from.head, from.id);
       if (change.op === 'put' && change.first)
         await tx.insert(node).values({ id: nodeId, kind: 'rule', predicate: 'rule' });
-      const content =
-        change.op === 'put'
-          ? { title: change.title, body: change.body, audience: change.audience }
-          : { audience: 'public' as const };
+      const content = change.op === 'put' ? { title: change.title, body: change.body } : {};
       await tx.insert(revision).values({
         checkpointId: head,
         seq: 0,
@@ -307,6 +297,7 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
         nodeId,
         op: change.op,
         origin: 'authored',
+        audience: 'public',
         ...content,
       });
       const moved = await tx
@@ -343,7 +334,6 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
         revision: number(row.id),
         title: text(row.title),
         body: text(row.body),
-        audience: row.audience === 'restricted' ? 'restricted' : 'public',
       }));
     },
 
@@ -352,7 +342,6 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
         op: 'put',
         title: draft.title,
         body: draft.body,
-        audience: draft.audience,
         first: !draft.nodeId,
       }),
 

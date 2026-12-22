@@ -3,7 +3,7 @@
 // the history shows the same entries the memory page does and nothing the view filters out. A
 // rewind's "before" is the head the room left, so it lists what the rewind took back.
 import type { CheckpointCause } from '../schema.ts';
-import type { Attached } from './facts.ts';
+import { type Attached, pairKey } from './facts.ts';
 import type { Graph } from './graph.ts';
 import { type Entry, prepareView } from './view.ts';
 
@@ -42,14 +42,15 @@ export interface Changelog {
 
 export interface ChangelogDeps {
   graph: Pick<Graph, 'room' | 'chain' | 'candidatesAt' | 'collections'>;
-  attached(revisions: readonly number[]): Promise<Attached>;
+  attached(revisions: readonly number[], head: number | null): Promise<Attached>;
+  same(pairs: readonly (readonly [number, number])[]): Promise<Set<string>>;
 }
 
 const PLAYER: readonly (CheckpointCause | null)[] = ['edit', 'delete', 'restore'];
 
 /**
- * The newest `limit` steps of the room's change history. A player's step that changed only what the
- * room hides is left out, so the history does not show that something was made secret.
+ * The newest `limit` steps of the room's change history. A player's step that changed no entry is
+ * left out.
  */
 export async function readChangelog(
   deps: ChangelogDeps,
@@ -60,41 +61,27 @@ export async function readChangelog(
   const head = await graph.room(chatId);
   if (!head) return { items: [], more: false, present: new Set() };
   const steps = await graph.chain(head.head);
-  const views = new Map<
-    number,
-    Promise<{ entries: Map<string, Entry>; visible: Set<string>; all: Set<string> }>
-  >();
+  const views = new Map<number, Promise<Map<string, Entry>>>();
   const viewAt = (checkpoint: number | null) => {
-    if (checkpoint === null)
-      return Promise.resolve({
-        entries: new Map<string, Entry>(),
-        visible: new Set<string>(),
-        all: new Set<string>(),
-      });
+    if (checkpoint === null) return Promise.resolve(new Map<string, Entry>());
     let view = views.get(checkpoint);
     if (!view) {
       view = graph.candidatesAt(checkpoint).then(async (candidates) => {
         const prepared = prepareView(
           chatId,
           candidates,
-          await deps.attached(candidates.map((candidate) => candidate.revision)),
+          await deps.attached(
+            candidates.map((candidate) => candidate.revision),
+            checkpoint,
+          ),
         );
-        const visible = new Set(
-          [...prepared.entries, ...prepared.known].map((each) => each.nodeId),
-        );
-        return {
-          entries: new Map(prepared.entries.map((entry) => [entry.nodeId, entry])),
-          visible,
-          all: new Set(candidates.map((candidate) => candidate.nodeId)),
-        };
+        return new Map(prepared.entries.map((entry) => [entry.nodeId, entry]));
       });
       views.set(checkpoint, view);
     }
     return view;
   };
   const now = await viewAt(head.head);
-  // What the room hides now stays out of every step, also from before it was hidden.
-  const hidden = new Set([...now.all].filter((nodeId) => !now.visible.has(nodeId)));
   const titles = new Map(
     (await graph.collections()).map((collection) => [collection.id, collection.title]),
   );
@@ -128,16 +115,28 @@ export async function readChangelog(
     const before = await viewAt(cause === 'rewind' ? step.rewoundFrom : step.parentId);
     const after = await viewAt(step.id);
     const changes: EntryChange[] = [];
-    for (const [nodeId, entry] of after.entries) {
-      if (hidden.has(nodeId)) continue;
-      const was = before.entries.get(nodeId);
+    for (const [nodeId, entry] of after) {
+      const was = before.get(nodeId);
       if (!was) changes.push({ change: 'added', entry });
       else if (was.revision !== entry.revision)
         changes.push({ change: 'changed', entry, before: was });
     }
-    for (const [nodeId, entry] of before.entries)
-      if (!hidden.has(nodeId) && !after.entries.has(nodeId))
-        changes.push({ change: 'removed', entry });
+    for (const [nodeId, entry] of before)
+      if (!after.has(nodeId)) changes.push({ change: 'removed', entry });
+    // Taking out deleted messages leaves an entry that others still support saying what it said.
+    if (cause === 'forget') {
+      const unchanged = await deps.same(
+        changes.flatMap((each) =>
+          each.before ? [[each.before.revision, each.entry.revision]] : [],
+        ),
+      );
+      for (let index = changes.length - 1; index >= 0; index--)
+        if (
+          changes[index].before &&
+          unchanged.has(pairKey(changes[index].before!.revision, changes[index].entry.revision))
+        )
+          changes.splice(index, 1);
+    }
     if (!changes.length && (PLAYER.includes(cause) || cause === 'forget')) continue;
     const item: LogItem = { checkpoint: step.id, at: step.at, cause, changes };
     if (step.learned && cause !== 'forget' && cause !== 'reset')
@@ -165,5 +164,5 @@ export async function readChangelog(
     }
     items.push(item);
   }
-  return { items, more: read < listed.length, present: new Set(now.entries.keys()) };
+  return { items, more: read < listed.length, present: new Set(now.keys()) };
 }

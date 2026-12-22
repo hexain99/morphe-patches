@@ -39,7 +39,7 @@ import {
 } from '../../lib/react.ts';
 import { defineScreen, ScreenPage, type ScreenProps } from '../../lib/screen.tsx';
 import { errorMessage, isRecord } from '../../lib/util.ts';
-import { migrations } from './migrations.texts.ts';
+import { migrations } from './migrations.ts';
 
 const SETTINGS_TITLE = '코드 블록 기본 상태';
 

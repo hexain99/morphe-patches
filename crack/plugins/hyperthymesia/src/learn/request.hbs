@@ -5,7 +5,7 @@ KNOWN
 
 {{#if known.length}}
 {{#each known as row}}
-{{{ row.nodeId }}} {{{ row.kind }}}{{#if row.kind === 'state'}}:{{{ row.predicate }}}{{/if}} "{{{ row.title }}}"{{#if row.value}} value={{{ row.value }}}{{/if}}{{#each row.roles as role}} {{{ role.name }}}={{{ role.target }}}{{/each}} — {{{ row.body }}}
+{{{ row }}}
 {{/each}}
 {{#else}}
 (nothing yet)

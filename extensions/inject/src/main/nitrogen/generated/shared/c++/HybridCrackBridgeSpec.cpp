@@ -21,7 +21,6 @@ namespace margelo::nitro::palace {
       prototype.registerHybridMethod("writeFile", &HybridCrackBridgeSpec::writeFile);
       prototype.registerHybridMethod("deleteFile", &HybridCrackBridgeSpec::deleteFile);
       prototype.registerHybridMethod("listFiles", &HybridCrackBridgeSpec::listFiles);
-      prototype.registerHybridMethod("readAssetText", &HybridCrackBridgeSpec::readAssetText);
       prototype.registerHybridMethod("saveTextToDownloads", &HybridCrackBridgeSpec::saveTextToDownloads);
       prototype.registerHybridMethod("pluginStatus", &HybridCrackBridgeSpec::pluginStatus);
       prototype.registerHybridMethod("downloadPlugin", &HybridCrackBridgeSpec::downloadPlugin);
@@ -33,9 +32,14 @@ namespace margelo::nitro::palace {
       prototype.registerHybridMethod("base64Decode", &HybridCrackBridgeSpec::base64Decode);
       prototype.registerHybridMethod("randomBytes", &HybridCrackBridgeSpec::randomBytes);
       prototype.registerHybridMethod("sha256", &HybridCrackBridgeSpec::sha256);
+      prototype.registerHybridMethod("sha256Sync", &HybridCrackBridgeSpec::sha256Sync);
+      prototype.registerHybridMethod("hmacSha256Sync", &HybridCrackBridgeSpec::hmacSha256Sync);
       prototype.registerHybridMethod("pbkdf2Sha256", &HybridCrackBridgeSpec::pbkdf2Sha256);
       prototype.registerHybridMethod("aesGcmEncrypt", &HybridCrackBridgeSpec::aesGcmEncrypt);
       prototype.registerHybridMethod("aesGcmDecrypt", &HybridCrackBridgeSpec::aesGcmDecrypt);
+      prototype.registerHybridMethod("scrypt", &HybridCrackBridgeSpec::scrypt);
+      prototype.registerHybridMethod("chaCha20Poly1305Encrypt", &HybridCrackBridgeSpec::chaCha20Poly1305Encrypt);
+      prototype.registerHybridMethod("chaCha20Poly1305Decrypt", &HybridCrackBridgeSpec::chaCha20Poly1305Decrypt);
       prototype.registerHybridMethod("gzip", &HybridCrackBridgeSpec::gzip);
       prototype.registerHybridMethod("gunzip", &HybridCrackBridgeSpec::gunzip);
       prototype.registerHybridMethod("dbQuery", &HybridCrackBridgeSpec::dbQuery);

@@ -32,6 +32,9 @@ export const CODEX_MODELS: [label: string, model: string][] = [
   ['GPT-5.5', 'gpt-5.5'],
 ];
 export const CODEX_DEFAULT_MODEL = 'gpt-6.2-sol';
+/** Codex's backend requires instructions. */
+export const CODEX_INSTRUCTIONS =
+  "Follow the user's instructions exactly and answer with only what they ask for.";
 
 /** What a sign-in stores in its credential. */
 export type CodexTokens = Pick<

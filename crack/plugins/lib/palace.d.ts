@@ -110,6 +110,7 @@ interface Palace {
   native: import('../../morphe-patches/extensions/inject/nitro/src/CrackBridge.nitro.ts').CrackBridge;
   metro: {
     modules: Map<number, unknown>;
+    dependencies: Map<number, number[]>;
     onModuleFirstRequired: (id: number, callback: (id: number) => void) => PalaceUndo;
     onModuleInitialized: (
       id: number,
@@ -129,6 +130,8 @@ interface Palace {
       callback: (exports: unknown, id: number) => void,
       options?: { max?: number },
     ) => PalaceUndo;
+    /** Runs the one uninitialized module that depends on all of `ids`, and returns it if the filter matches it. */
+    loadDependent: (ids: number[], filter: PalaceFilter) => [unknown, number] | [];
     withProps: (...props: string[]) => PalaceFilter;
     withName: (name: string) => PalaceFilter;
   };

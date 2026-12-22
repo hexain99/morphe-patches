@@ -18,17 +18,24 @@ export type DecisionProvider = 'openrouter' | 'openai' | 'gemini';
 const OPENAI_DECISION_MODEL = 'gpt-6-luna';
 const GEMINI_DECISION_MODELS = ['gemini-decision-2', 'gemini-decision-1'];
 const OPENROUTER_DECISION_MODEL = '~typesafe/jev-latest';
-/** OpenRouter's latest aliases of the general decision models, each following the newest model of its family, by maker. */
+/**
+ * OpenRouter's latest aliases of the general decision models, each following the newest model of
+ * its family, by maker. OpenAI's, Microsoft's, and Cloudflare's have no alias, so they are listed
+ * by their own IDs.
+ */
 const OPENROUTER_DECISION_MODELS: OptionGroup[] = [
   ['TypeSafe', [['Jev', OPENROUTER_DECISION_MODEL]]],
+  ['OpenAI', [['GPT-6 Luna Decisions', 'openai/gpt-6-luna-decisions']]],
+  ['Microsoft', [['Microsoft Decision 1.1', 'microsoft/microsoft-decision-1.1']]],
   ['Google', [['Gemini Decision', '~google/gemini-decision-latest']]],
   [
     'Perplexity',
     [
       ['Decider', '~perplexity/pplx-decider-latest'],
-      ['Decider Flash', '~perplexity/pplx-decider-flash-latest'],
+      ['Decider Flash (무료)', '~perplexity/pplx-decider-flash-latest:free'],
     ],
   ],
+  ['Cloudflare', [['Clef 2', 'cloudflare/clef-2']]],
   [
     'Liquid AI',
     [

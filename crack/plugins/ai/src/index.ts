@@ -5,7 +5,7 @@ import { keepRunning } from '../../lib/background.ts';
 import { nativeBinary } from '../../lib/binary.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
 import { nativeUserFiles } from '../../lib/user-files.ts';
-import { migrations } from './migrations.texts.ts';
+import { migrations } from './migrations.ts';
 import { createAi } from './ai.ts';
 import type { Ai } from './api.ts';
 import { connectionGroups } from './connections.ts';
@@ -36,7 +36,19 @@ palace.plugin({
       files: { userFiles: nativeUserFiles(), binary: nativeBinary() },
     });
     const settings = installSettingsUi(ai);
-    // Other plugins get the connections, the requester, and the helpers: not the credentials, and not the means to change them.
+    /** A model call keeps the app running, so leaving the app does not cut off the answer. However the call ends, it lets go. */
+    const held =
+      <Args extends unknown[], Result>(call: (...args: Args) => Promise<Result>) =>
+      async (...args: Args): Promise<Result> => {
+        const hold = keepRunning('AI 응답을 기다리는 중');
+        try {
+          return await call(...args);
+        } finally {
+          hold.release();
+        }
+      };
+    // Other plugins get the connections, the requester, and the helpers: not the credentials, and not
+    // the means to change them.
     const api: Ai = {
       ready: ai.ready,
       connections: ai.connections,
@@ -44,18 +56,15 @@ palace.plugin({
       models: ai.models,
       describeModel: ai.describeModel,
       offeredModel: ai.offeredModel,
-      ...createPicker(ai, settings.open),
+      ...createPicker(ai, settings.openConnections),
       onChange: ai.onChange,
       registerFeatures: ai.registerFeatures,
-      // A model call keeps the app running, so leaving the app does not cut off the answer. However the call ends, it lets go.
-      async generate(prompt, opts) {
-        const hold = keepRunning('AI 응답을 기다리는 중');
-        try {
-          return await ai.generate(prompt, opts);
-        } finally {
-          hold.release();
-        }
-      },
+      generate: held(ai.generate),
+      agent: held(async (prompt, opts) => {
+        await ai.ready;
+        return ai.agent(prompt, opts);
+      }),
+      transcripts: ai.transcripts,
       decide: ai.decide,
       embed: ai.embed,
       providerModels: (provider) => providerModels(provider, undefined, ai.customModels()),

@@ -123,10 +123,7 @@ private fun pluginBytecode(path: String): ByteArray =
 /**
  * Embeds the Palace plugin `<id>.hbc` in the app. Call it from the `execute` block
  * of a patch that depends on [palacePatch]. The Gradle task `buildPlugins` builds that
- * file, Hermes bytecode, from the plugin's sources in `crack/plugins/<id>`. When the plugin has
- * texts that the build moved out of its bytecode, `crack-inject/plugins/<id>.texts.json.gz`, they go to
- * `texts/<id>.json.gz`, where the plugin reads them with `palace.native.readAssetText`. They stay out of the
- * plugins directory, whose every file the extension runs as a script.
+ * file, Hermes bytecode, from the plugin's sources in `crack/plugins/<id>`.
  *
  * The build builds what several plugins use, such as a library, once, into chunks, and lists the
  * ones a plugin requires in `crack-inject/plugins/<id>.chunks`, a file name a line. Those go to
@@ -137,7 +134,6 @@ private fun pluginBytecode(path: String): ByteArray =
  */
 internal fun embedPalacePlugin(id: String, options: Map<String, String> = emptyMap()) {
     writeAsset("plugins/$id.hbc", pluginBytecode("$id.hbc"))
-    patchResourceOrNull("$RESOURCES/plugins/$id.texts.json.gz")?.let { writeAsset("texts/$id.json.gz", it) }
     patchResourceOrNull("$RESOURCES/plugins/$id.chunks")?.toString(Charsets.UTF_8)?.lines()?.filter { it.isNotEmpty() }?.forEach {
         writeAsset("chunks/$it", pluginBytecode("chunks/$it"))
     }
