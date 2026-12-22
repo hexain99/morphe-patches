@@ -16,7 +16,7 @@ import type { Learner } from './learn/learner.ts';
 import { createRanker } from './learn/relevance.ts';
 import type { ChatNotice } from './platform/crack.ts';
 import type { HistoryReader } from './platform/history.ts';
-import type { WikiReader } from './platform/wiki.ts';
+import type { StoryWiki, WikiReader } from './platform/wiki.ts';
 import { createRoomChoices, everyRoomChoices } from './room/choice.ts';
 import type { RoomChoices } from './room/choice.ts';
 import { createSwitch } from './room/consent.ts';
@@ -145,12 +145,19 @@ export interface App {
     nodeId: string | undefined,
     rule: Omit<RuleDraft, 'nodeId'> | null,
   ): Promise<Collection>;
-  /** Adds one release of the collection with the rules added, and moves the room as `edit` does. */
-  addRules(
-    chatId: string | null,
-    from: Collection,
+  /** Deletes the collection with its rules, which no room recalls from then on. */
+  deleteCollection(id: string): Promise<void>;
+  /** Whether the chat's story has a wiki to import. False also when that cannot be found out. */
+  hasWiki(chatId: string): Promise<boolean>;
+  /**
+   * Adds the rules to the collection of the story's wiki (`wikiCollectionId`), made with the story's
+   * name on the first import, and makes the room use it. A rule whose title it already has is skipped.
+   */
+  importWiki(
+    chatId: string,
+    story: StoryWiki['story'],
     rules: ReadonlyArray<Omit<RuleDraft, 'nodeId'>>,
-  ): Promise<Collection>;
+  ): Promise<void>;
   /** Reads the wiki of a chat's story, or undefined in an app without Crack's API. */
   wiki?: WikiReader;
   /** Every room's memory as a file's text, encrypted to the password unless it is '', with the file it holds. */
@@ -168,6 +175,9 @@ export interface App {
 const REROLL_READ = 6;
 /** How often a pin is tried again when something else moved the room's head meanwhile. */
 const PIN_ATTEMPTS = 3;
+
+/** The ID of the collection a story's wiki is imported into, the same in every chat of the story and after a rename. */
+export const wikiCollectionId = (storyId: string): string => `wiki:${storyId}`;
 
 /** What the plugin reaches outside its database. Tests replace it. */
 export interface Platform {
@@ -467,14 +477,6 @@ export function createApp(
     }
   }
 
-  /** Moves the room, if it uses the release a collection was edited from, to the one the edit made. */
-  async function follow(chatId: string | null, from: Collection, next: Collection) {
-    if (chatId !== null && (await graph.pins(chatId)).get(from.id) === from.head) {
-      await pin(chatId, from.id, next.head);
-    }
-    return next;
-  }
-
   async function amend(
     chatId: string,
     changes: ReadonlyArray<Amendment>,
@@ -583,11 +585,34 @@ export function createApp(
         : nodeId
           ? await graph.removeRule(from, nodeId)
           : from;
-      return follow(chatId, from, next);
+      if (chatId !== null && (await graph.pins(chatId)).get(from.id) === from.head) {
+        await pin(chatId, from.id, next.head);
+      }
+      return next;
     },
-    async addRules(chatId, from, rules) {
+    async deleteCollection(id) {
       await ready;
-      return follow(chatId, from, await graph.addRules(from, rules));
+      await graph.deleteCollection(id);
+      sessions.changed();
+    },
+    async hasWiki(chatId) {
+      try {
+        return (await platform.wiki?.has(chatId)) ?? false;
+      } catch (error) {
+        warn(`Cannot tell whether chat ${chatId}'s story has a wiki: ${errorMessage(error)}`);
+        return false;
+      }
+    },
+    async importWiki(chatId, story, rules) {
+      await ready;
+      const id = wikiCollectionId(story.id);
+      const from =
+        (await graph.collections()).find((each) => each.id === id) ??
+        (await graph.createCollection(story.name, id));
+      const held = new Set((await graph.rules(from.head)).map((rule) => rule.title));
+      const added = rules.filter((rule) => !held.has(rule.title));
+      const next = added.length ? await graph.addRules(from, added) : from;
+      await pin(chatId, id, next.head);
     },
     wiki: platform.wiki,
     async exportMemories(password) {

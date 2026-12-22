@@ -52,7 +52,7 @@ const PLAYER: ReadonlySet<CheckpointCause | null> = new Set(['edit', 'delete', '
 
 /**
  * The newest `limit` steps of the room's change history. A player's step that changed no entry is
- * left out.
+ * left out, and so is one that only turned on or off a collection deleted since.
  */
 export async function readChangelog(
   deps: ChangelogDeps,
@@ -156,7 +156,8 @@ export async function readChangelog(
         }
       }
     }
-    if (!changes.length && (PLAYER.has(cause) || cause === 'forget')) {
+    const unpinned = cause === 'pin' && !step.pins.length;
+    if (!changes.length && (PLAYER.has(cause) || cause === 'forget' || unpinned)) {
       continue;
     }
     const item: LogItem = { checkpoint: step.id, at: step.at, cause, changes };

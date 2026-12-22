@@ -18,7 +18,7 @@ The chat page shows what belongs to that chat alone:
 - **"기억 관리"**:
   - **"이 채팅이 기억하는 것"**: searchable with the same search as `@` mentions. Each entry opens to its kind, how it was learned, what it links to, the excerpt it cites, its cues, and its revision, with "수정" and "삭제". Editing a learned entry changes its text, cues, privacy, and a promise's phase or a state's holder or place (whose name the sentence then follows) as one checkpoint of the room's chain, so a rewind to before it takes the edit back. A rule opens the rule editor.
   - **"기억 변경 기록"**: the chat's change history (see [Memory changelog](#memory-changelog)).
-  - **"규칙 모음"**: the collections pinned by this chat, each switched on or off and moved to its newest release.
+  - **"규칙 모음"**: the collections pinned by this chat, each switched on or off and moved to its newest release. Next to the link to "규칙 모음 관리", a chat whose story has a wiki can [import it](#importing-a-storys-wiki).
   - **"의미 검색"**: the shared encoder model and this chat's indexing status, which opens the shared screen.
   - **"이 채팅의 기억 초기화"**: confirms once and resets only this chat's chain (see [Storage and backups](storage-and-backups.md#resetting-a-chat)).
 - **"AI 학습" → "지금 배우기"**: opens the manual learning page with progress and "멈추기" (see [Learning](learning.md)).
@@ -41,20 +41,22 @@ The shared screen manages everything chats have in common:
 - **"판단 모델"**: chooses "판단 모델 연결" (default "AI 학습 연결과 같음") and "판단 모델" (default the connection's default decision model) used by both the link check and the continuity check.
 - **"기기 공통 관리"**:
   - **"의미 검색 모델·연결"**: downloads or removes on-device encoder packs and chooses each cloud model's AI connection.
-  - **"규칙 모음 관리"**: creates collections and edits their rules. Editing a collection from a chat's page moves that chat to the new release when it was on the release edited; editing it from Crack's settings moves no chat. A collection opened from a chat's page can also [import the story's wiki](#importing-a-storys-wiki).
+  - **"규칙 모음 관리"**: creates and deletes collections and edits their rules. Deleting one confirms once and takes it out of every chat (see [Storage and backups](storage-and-backups.md#deleting-a-collection)). Editing a collection from a chat's page moves that chat to the new release when it was on the release edited; editing it from Crack's settings moves no chat.
   - **"기억 내보내기·가져오기"**: exports and imports every chat's memory as one file (see [Storage and backups](storage-and-backups.md#export-and-import)).
 
 ## Importing a story's wiki
 
-**"스토리 위키에서 가져오기"** on a collection's page adds pages of the story's wiki (오리지널 위키) to that collection as rules (`src/platform/wiki.ts`, `src/wiki-rules.ts`). It shows only when the page was opened from a chat, whose story it reads. It asks no model and sends nothing but the requests for the pages to Crack.
+**"스토리 위키에서 가져오기"** on a chat's "규칙 모음" page adds pages of the story's wiki (오리지널 위키) as rules (`src/platform/wiki.ts`, `src/wiki-rules.ts`). It asks no model and sends nothing but the requests for the pages to Crack.
 
+- **When it shows:** opening "규칙 모음" asks Crack for the wiki's main page. The row shows once that page has something to read outside spoilers. It stays hidden when the story has no wiki, and also when Crack cannot be asked; opening the page again asks again.
+- **Where rules go:** each story has one collection for its wiki, made on the first import with the story's name. Its ID is `wiki:<story ID>`, so every chat of the story imports into the same one, also after a rename. Importing turns it on in the chat, at its new release.
 - **Pages:** nothing lists a wiki's pages, so the screen reads the main page and every page reached from it by links, four at a time, and lists each with a switch and how many rules it makes. A linked page that cannot be read is counted in a note. The wiki read is the newest one, also in a chat that still plays an older version of the story.
 - **Spoilers:** text between `<SPOILER>` and `</SPOILER>`, pages marked `isSpoilerPage`, and pages that only spoilers link to are left out, because Crack keeps them from the story's AI. Only Crack's marks count: a spoiler the author did not mark comes in.
 - **Rules:** each section, the text between two headings, is one rule in the author's words. A section over 300 code points is split between its lines, and each part of a table repeats its first row. A single longer line stays whole; over 700 it is stored but never fits a message. Pictures, embeds, and markup are dropped.
 - **Titles:** a rule is titled by its page and headings, such as `세 섬 › 세 섬의 결계`, and its text starts with them too, because a reminder sends only the text. The main page's title, which is the story's name, is left out.
-- **Importing again:** a rule whose title the collection already has is skipped, so the player's edits stay. To take a page's newer text, delete its rules and import it again.
+- **Importing again:** a rule whose title the collection already has is skipped, so the player's edits stay. To take a page's newer text, delete its rules and import it again. After the whole collection is deleted, an import makes a new one with the story's name, on only in the chat that imported it.
 
-One import is one release. A chat that used the release imported into moves to the new one; any other chat, and one with the collection off, stays as it was.
+One import is one release. Other chats stay on the release they pinned, or without the collection.
 
 ## Memory changelog
 

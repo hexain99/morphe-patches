@@ -1,7 +1,8 @@
 // The memory graph in the plugin's database (schema.ts): collections of authored rules, each a chain
 // of releases, and rooms, each a chain of checkpoints that pin the releases the room uses. Nothing
 // stored is updated but the two kinds of head, a collection's and a room's, and a head moves only
-// when it is still the one the writer read. What no room reads any more is deleted (sweep.ts).
+// when it is still the one the writer read. Deleting a collection takes it out of every chain that
+// pinned it. What no room reads any more is deleted (sweep.ts).
 import { getTableColumns } from 'drizzle-orm';
 import { and, eq } from 'drizzle-orm/sql';
 import {
@@ -109,8 +110,15 @@ export interface Step {
 
 export interface Graph {
   collections(): Promise<Array<Collection>>;
-  createCollection(title: string): Promise<Collection>;
+  /** Adds an empty collection, with an ID of its own unless one is given. */
+  createCollection(title: string, id?: string): Promise<Collection>;
   renameCollection(id: string, title: string): Promise<void>;
+  /**
+   * Deletes the collection and every pin of it, on every checkpoint: a fork or a rewind that starts
+   * from an old checkpoint does not bring it back, and neither does a new collection with its ID.
+   * Its releases stay until the next sweep.
+   */
+  deleteCollection(id: string): Promise<void>;
   /** The rules a release holds, whoever may see them, in the order they were first written. */
   rules(release: number): Promise<Array<Rule>>;
   /** Adds a release with the rule in it. Resolves to the collection with its new head. */
@@ -126,7 +134,8 @@ export interface Graph {
   /**
    * Makes the room use `release` of the collection, or with null stop using the collection, by
    * adding a checkpoint to the room's chain. `from` is the head the caller read, null for a room
-   * without one. Rejects with a stale head (`isStaleHead`) when the room has moved on.
+   * without one. Rejects with a stale head (`isStaleHead`) when the room has moved on or the
+   * collection was deleted.
    */
   pin(
     chatId: string,
@@ -299,6 +308,13 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
     return added.id;
   }
 
+  /**
+   * The IDs of the collections there are. What a writer read before its transaction may name one
+   * deleted since, which it must not pin again.
+   */
+  const collectionIds = async (tx: Orm) =>
+    new Set((await tx.select({ id: collection.id }).from(collection)).map((row) => row.id));
+
   async function candidatesOf(sql: string, key: string | number): Promise<Array<Candidate>> {
     const rows = await db.query(sql, [key]);
     return rows.map((row) => ({
@@ -358,9 +374,8 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
   return {
     collections: () => orm.select().from(collection).orderBy(collection.title, collection.id),
 
-    createCollection(title) {
+    createCollection(title, id = newId()) {
       return orm.transaction(async (tx) => {
-        const id = newId();
         const head = await addCheckpoint(tx, null, id);
         await tx.insert(collection).values({ id, title, head });
         return { id, title, head };
@@ -369,6 +384,13 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
 
     async renameCollection(id, title) {
       await orm.update(collection).set({ title }).where(eq(collection.id, id));
+    },
+
+    async deleteCollection(id) {
+      await orm.batch([
+        orm.delete(pin).where(eq(pin.collectionId, id)),
+        orm.delete(collection).where(eq(collection.id, id)),
+      ]);
     },
 
     async rules(from) {
@@ -412,6 +434,9 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
 
     pin(chatId, from, collectionId, to) {
       return orm.transaction(async (tx) => {
+        if (!(await collectionIds(tx)).has(collectionId)) {
+          throw staleHead(`Collection ${collectionId} was deleted`);
+        }
         let current = from;
         if (!current) {
           const created = {
@@ -459,12 +484,14 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
         );
       const kept = from ? await pinsAt(from.head) : null;
       const base = await pinsAt(onto);
-      const changed = kept
+      const differing = kept
         ? [...new Set([...kept.keys(), ...base.keys()])]
             .filter((id) => kept.get(id) !== base.get(id))
             .map((id) => ({ collectionId: id, release: kept.get(id) ?? null }))
         : [];
       return orm.transaction(async (tx) => {
+        const existing = await collectionIds(tx);
+        const changed = differing.filter((each) => existing.has(each.collectionId));
         let head =
           rewind && from
             ? await addCheckpoint(tx, onto, null, 'rewind', from.head)
@@ -503,8 +530,10 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
     },
 
     async reset(chatId, from) {
-      const kept = from ? await db.query(PINS_AT, [from.head]) : [];
+      const pinned = from ? await db.query(PINS_AT, [from.head]) : [];
       return orm.transaction(async (tx) => {
+        const existing = await collectionIds(tx);
+        const kept = pinned.filter((row) => existing.has(text(row.collection_id)));
         const [added] = await tx
           .insert(checkpoint)
           .values({
