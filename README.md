@@ -35,9 +35,10 @@ run. They target **NewX** (X Lite, the Compose rewrite of X), not old X (`12.19.
 earlier).
 
 Piko's stable release (`v3.12.0`) includes NewX patches for `12.45.1-prod.01` through
-`12.48.1-prod.01`. The version this bundle currently targets (`12.50.0-prod.01`) is in Piko's
-pre-releases (`v3.13.0-dev.*`, from the `dev` branch), so enable pre-releases for Piko until a
-stable Piko release includes it.
+`12.48.1-prod.01`. The versions this bundle currently targets (`12.50.0-prod.01` and
+`12.53.0-prod.01`) are in Piko's pre-releases (`v3.13.0-dev.*`, from the `dev` branch;
+`12.53.0-prod.01` needs `v3.13.0-dev.3` or later), so enable pre-releases for Piko until a stable
+Piko release includes them.
 
 ### How to use these patches
 
@@ -65,7 +66,7 @@ java -jar morphe-cli.jar patch -p hexain99.mpp Crack.apkm
 
 1. Also add [Piko](https://morphe.software/add-source?github=crimera/piko) as a patch source in
    Morphe Manager, and enable pre-releases for Piko so Manager picks a `v3.13.0-dev.*` build that
-   supports `12.50.0-prod.01`.
+   supports `12.53.0-prod.01`.
 2. Patch the original NewX APKM from APKMirror, selecting patches from both Piko and this bundle.
 
 With Morphe CLI, pass both bundles. Each `-e` enables a patch from the `-p` bundle before it, so
