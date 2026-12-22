@@ -56,7 +56,7 @@ palace.plugin({
       models: ai.models,
       describeModel: ai.describeModel,
       offeredModel: ai.offeredModel,
-      ...createPicker(ai, settings.open),
+      ...createPicker(ai, settings.openConnections),
       onChange: ai.onChange,
       registerFeatures: ai.registerFeatures,
       generate: held(ai.generate),

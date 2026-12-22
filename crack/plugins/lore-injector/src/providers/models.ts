@@ -43,15 +43,6 @@ export const embeddingModels = (): Option[] =>
     .models('embed', { provider: 'gemini' })
     .map((model) => [model.label, model.id]);
 
-/** The features that call a model, as [label, settings prefix], for the per-feature reasoning choice. */
-export const REASONING_FEATURES: [label: string, feature: ThinkingFeature][] = [
-  ['로어 추출/변환', 'autoExt'],
-  ['장면 기억', 'temporalExtract'],
-  ['후보 재정렬', 'rerank'],
-  ['장면 판단', 'temporalRecallJudge'],
-  ['응답 교정', 'refiner'],
-];
-
 /** The features with a model of their own. The others use the extraction model. */
 const FEATURE_MODEL: Partial<Record<ThinkingFeature, ModelSetting>> = {
   rerank: 'rerankModel',

@@ -1,6 +1,6 @@
 # Data Sent to Cloud Models
 
-By default, drafting, `@` search, word-based recall, and on-device semantic search stay on the device. The **"데이터 전송 대상"** section at the top of the shared "Hyperthymesia 설정" screen shows which AI connection and model receive each kind of data, worked out by the same code (`src/room/destinations.ts`) that drives the features and the `ai` plugin's "AI 연결 설정" list.
+By default, drafting, `@` search, word-based recall, and on-device semantic search stay on the device. The **"데이터 전송 대상"** section at the top of the shared "Hyperthymesia 설정" screen shows which AI connection and model receive each kind of data, worked out by the same code (`src/room/destinations.ts`) that drives the features and the `ai` plugin's "연결 관리" list.
 
 ## What each category sends
 

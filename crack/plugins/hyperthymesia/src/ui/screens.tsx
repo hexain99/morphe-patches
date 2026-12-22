@@ -2178,7 +2178,12 @@ function Shared(props: SharedParams & { visits: number }) {
         {ai ? (
           <ai.AiModelPicker
             operation="generate"
-            selection={{ connection: choiceOf(chosen?.credential), model: chosen?.model ?? '' }}
+            selection={{
+              connection: choiceOf(chosen?.credential),
+              model: chosen?.model ?? '',
+              reasoning: chosen?.reasoning ?? 'default',
+              reasoningBudget: chosen?.reasoningBudget,
+            }}
             labels={{
               connection: 'AI 연결',
               model: '모델',
@@ -2188,7 +2193,12 @@ function Shared(props: SharedParams & { visits: number }) {
               if (connection)
                 act(
                   () =>
-                    app.learning.setModel({ credential: connection.id, model: selection.model }),
+                    app.learning.setModel({
+                      credential: connection.id,
+                      model: selection.model,
+                      reasoning: selection.reasoning ?? 'default',
+                      reasoningBudget: selection.reasoningBudget ?? 2048,
+                    }),
                   () => {},
                 );
             }}

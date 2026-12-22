@@ -57,7 +57,7 @@ Opening a row lists those entries with a changed entry's former text. An entry t
 
 ## AI plugin feature registration
 
-Hyperthymesia registers its AI-using features with the `ai` plugin (`src/room/destinations.ts`, `src/ui/screens.tsx`, `src/index.tsx`), which lists them under the connections they use in "AI 연결 설정":
+Hyperthymesia registers its AI-using features with the `ai` plugin (`src/room/destinations.ts`, `src/ui/screens.tsx`, `src/index.tsx`), which lists them under the connections they use in "AI 연결 설정" > "연결 관리":
 
 - Learning (`대화에서 배우기`)
 - Link check (`연결된 기억 확인`)
@@ -81,5 +81,5 @@ The lore injector takes `RoomChoice` in its `init` and treats every chat as its 
 Settings persistence lives in `src/room/consent.ts`, `src/room/choice.ts`, `src/room/learning.ts`, and `src/room/decider.ts`:
 
 - `opt_in`: per-room opt-in/opt-out for rooms the player explicitly switched.
-- `setting`: values shared by every room (`opt_in.default`, `inline`, `rerolls`, `recall_check`, `reply_recall`, `reply_check`, `learn`, `learn.auto`, `learn.turns`, `learn.hold_back`, `learn.agent`, `learn.credential`, `learn.model`, `decide.credential`, `decide.model`, `encoder`, and `embed.credential.<pack>`).
+- `setting`: values shared by every room (`opt_in.default`, `inline`, `rerolls`, `recall_check`, `reply_recall`, `reply_check`, `learn`, `learn.auto`, `learn.turns`, `learn.hold_back`, `learn.agent`, `learn.credential`, `learn.model`, `learn.reasoning`, `learn.reasoning_budget`, `decide.credential`, `decide.model`, `encoder`, and `embed.credential.<pack>`).
 - `chat_override`: a room's own `inline` or `learn` value where it differs from the shared setting.

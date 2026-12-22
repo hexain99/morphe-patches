@@ -8,6 +8,7 @@
 //   palace.metro.onModuleInitialized(0, (exports) => {})        // right after it returns
 //   palace.metro.onAnyModuleInitialized((exports, id) => {})
 //   palace.metro.modules                                        // Map of id -> exports, initialized modules only
+//   palace.metro.dependencies                                   // Map of id -> the IDs it requires, every module
 //
 // Each on* function returns a function that unsubscribes. None of them fire for a module that
 // already initialized; read palace.metro.modules for those.
@@ -53,12 +54,14 @@
   }
 
   const modules = new Map();
+  const dependencies = new Map();
   const firstRequired = createEvent();
   const initialized = createEvent();
 
   function wrapDefine(define) {
-    return function (factory, id) {
+    return function (factory, id, dependencyMap) {
       if (typeof factory !== 'function') return define.apply(this, arguments);
+      dependencies.set(id, dependencyMap);
 
       const args = Array.prototype.slice.call(arguments);
       // Metro calls factory(global, require, importDefault, importAll, module, exports, dependencyMap).
@@ -87,6 +90,7 @@
 
   palace.metro = {
     modules,
+    dependencies,
     onModuleFirstRequired: (id, callback) => firstRequired.on(id, () => callback(id)),
     onModuleInitialized: (id, callback) => initialized.on(id, callback),
     onAnyModuleInitialized: (callback) => initialized.onAny(callback),

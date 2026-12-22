@@ -471,6 +471,7 @@ export function createAi(platform: AiPlatform): AiStore {
     embed: counted(createEmbed(fetch, stored, { backoffMs: platform.backoffMs, warn })),
     agent: counted(
       createAgent(fetch, stored, renewSignIn, {
+        customModels: () => customModels,
         warn,
         record(transcript) {
           transcripts.push(transcript);

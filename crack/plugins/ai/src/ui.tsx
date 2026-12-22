@@ -1,10 +1,10 @@
 // The plugin's settings: a row "AI 연결 설정" among the rows of Crack's own settings list, which
-// opens a screen that lists the credentials, where the user adds, names, edits, and
-// removes them, and opens from each a screen of the features of the running plugins that use it,
-// and sees what the session's answers took (summary-ui.tsx), and which links to the battery optimization screen. It is
-// the only place they are edited; a plugin that calls
-// a model only stores which credential it uses. A Crack whose components cannot be found gets no row, and its settings list
-// stays as it is.
+// opens a menu of the plugin's screens: the custom models, the battery optimization, the session's
+// usage (summary-ui.tsx), the tool runs, and "연결 관리", which lists the credentials. There the user
+// adds, names, edits, removes, exports, and imports them, and opens from each a screen of the
+// features of the running plugins that use it. It is the only place they are edited; a plugin that
+// calls a model only stores which credential it uses. A Crack whose components cannot be found gets
+// no row, and its settings list stays as it is.
 import { crack } from '../../lib/crack.ts';
 import {
   ButtonRow,
@@ -35,6 +35,7 @@ import { affectedBy, type FeatureUse, featureUses } from './features.ts';
 import { type CredentialField, credentialFields, withField } from './fields.ts';
 import { type CustomModel, customModelLabel, providerModelIds } from './models.ts';
 import type { OpenRouterAuthorization } from './openrouter.ts';
+import { CONNECTIONS_TITLE } from './place.ts';
 import { RunContent, RunsContent } from './runs-ui.tsx';
 import { COVERAGE, RUNS_TITLE, USAGE_TITLE } from './summary.ts';
 import {
@@ -792,10 +793,7 @@ function ConnectionFeaturesScreen(props: { ai: AiStore; navigation: Navigation; 
 function CredentialsScreen(props: {
   ai: AiStore;
   navigation: Navigation;
-  openModels: () => void;
   openExport: () => void;
-  openUsage: () => void;
-  openRuns: () => void;
   openFeatures: (id: string) => void;
 }) {
   const { ai } = props;
@@ -807,10 +805,6 @@ function CredentialsScreen(props: {
   useVisits(props.navigation);
   const credentials = ai.credentials();
   const uses = featureUses(ai.connections(), ai.features());
-  const answers = ai.usage().reduce((sum, row) => sum + row.answers, 0);
-  const customModels = ai.customModels().filter((entry) => entry.model);
-  const exempt = useBatteryExempt();
-  const runs = ai.transcripts();
 
   async function add(provider: Provider) {
     const first = !ai.credentials().length;
@@ -835,7 +829,7 @@ function CredentialsScreen(props: {
   }
 
   return (
-    <ScreenPage title={SETTINGS_TITLE} navigation={props.navigation}>
+    <ScreenPage title={CONNECTIONS_TITLE} navigation={props.navigation}>
       <Section>
         <Note text="AI를 쓰는 모든 기능이 여기 등록한 연결을 사용함. 같은 종류의 연결을 여러 개 등록할 수 있고, 어떤 연결과 모델을 쓸지는 각 기능의 설정에서 고름." />
         {credentials.length ? null : <Note text="등록된 연결 없음. 아래에서 추가할 것." />}
@@ -864,6 +858,53 @@ function CredentialsScreen(props: {
           ))}
         </ButtonRow>
       </Section>
+      {ai.canExport ? (
+        <Section title="내보내기·가져오기">
+          <LinkRow
+            label={EXPORT_TITLE}
+            desc="모든 연결을 API 키와 로그인 토큰까지 비밀번호로 암호화해 파일로 저장하고, 그 파일에서 다시 가져옴."
+            onPress={props.openExport}
+          />
+        </Section>
+      ) : null}
+    </ScreenPage>
+  );
+}
+
+/** The plugin's settings: a row for each of its screens. */
+function SettingsScreen(props: {
+  ai: AiStore;
+  navigation: Navigation;
+  openConnections: () => void;
+  openModels: () => void;
+  openUsage: () => void;
+  openRuns: () => void;
+}) {
+  const { ai } = props;
+  const [, setTick] = useState(0);
+  // The rows count what is stored, which may only now have loaded.
+  useEffect(() => ai.onChange(() => setTick((tick) => tick + 1)), []);
+  // What the rows sum up may have changed on the screens they open.
+  useVisits(props.navigation);
+  const credentials = ai.credentials();
+  const answers = ai.usage().reduce((sum, row) => sum + row.answers, 0);
+  const customModels = ai.customModels().filter((entry) => entry.model);
+  const exempt = useBatteryExempt();
+  const runs = ai.transcripts();
+
+  return (
+    <ScreenPage title={SETTINGS_TITLE} navigation={props.navigation}>
+      <Section title="연결">
+        <LinkRow
+          label={CONNECTIONS_TITLE}
+          desc={
+            credentials.length
+              ? `등록된 연결 ${credentials.length}개 · ${credentials.map(credentialLabel).join(', ')}`
+              : '등록된 연결 없음. AI를 쓰는 기능이 사용할 연결을 추가할 것.'
+          }
+          onPress={props.openConnections}
+        />
+      </Section>
       <Section title="모델">
         <LinkRow
           label={MODELS_TITLE}
@@ -875,15 +916,6 @@ function CredentialsScreen(props: {
           onPress={props.openModels}
         />
       </Section>
-      {ai.canExport ? (
-        <Section title="내보내기·가져오기">
-          <LinkRow
-            label={EXPORT_TITLE}
-            desc="모든 연결을 API 키와 로그인 토큰까지 비밀번호로 암호화해 파일로 저장하고, 그 파일에서 다시 가져옴."
-            onPress={props.openExport}
-          />
-        </Section>
-      ) : null}
       <Section title="백그라운드 실행">
         <LinkRow
           label={BATTERY_TITLE}
@@ -920,7 +952,10 @@ function CredentialsScreen(props: {
 }
 
 /** Adds the settings screens, and the row that opens them to Crack's settings list. Returns what opens the screen of the connections, and the undo. */
-export function installSettingsUi(ai: AiStore): { open: () => void; remove: () => void } {
+export function installSettingsUi(ai: AiStore): {
+  openConnections: () => void;
+  remove: () => void;
+} {
   const modelsScreen = defineScreen('ai/models', (props) => (
     <CustomModelsScreen ai={ai} navigation={props.navigation} />
   ));
@@ -939,15 +974,22 @@ export function installSettingsUi(ai: AiStore): { open: () => void; remove: () =
   const featuresScreen = defineScreen<{ id: string }>('ai/features', (props) => (
     <ConnectionFeaturesScreen ai={ai} navigation={props.navigation} id={props.route.params.id} />
   ));
-  const screen = defineScreen('ai/credentials', (props) => (
+  const credentialsScreen = defineScreen('ai/credentials', (props) => (
     <CredentialsScreen
       ai={ai}
       navigation={props.navigation}
-      openModels={() => modelsScreen.open()}
       openExport={() => exportScreen.open()}
+      openFeatures={(id) => featuresScreen.open({ id })}
+    />
+  ));
+  const screen = defineScreen('ai/settings', (props) => (
+    <SettingsScreen
+      ai={ai}
+      navigation={props.navigation}
+      openConnections={() => credentialsScreen.open()}
+      openModels={() => modelsScreen.open()}
       openUsage={() => usageScreen.open()}
       openRuns={() => runsScreen.open()}
-      openFeatures={(id) => featuresScreen.open({ id })}
     />
   ));
   const unregisterModels = modelsScreen.register();
@@ -957,10 +999,11 @@ export function installSettingsUi(ai: AiStore): { open: () => void; remove: () =
   const unregisterRuns = runsScreen.register();
   const unregisterRun = runScreen.register();
   const unregisterFeatures = featuresScreen.register();
+  const unregisterCredentials = credentialsScreen.register();
   const unregister = screen.register();
   const unwrap = registerSettingRow(SETTINGS_TITLE, () => screen.open());
   return {
-    open: () => screen.open(),
+    openConnections: () => credentialsScreen.open(),
     remove() {
       unwrap();
       unregister();
@@ -971,6 +1014,7 @@ export function installSettingsUi(ai: AiStore): { open: () => void; remove: () =
       unregisterRuns();
       unregisterRun();
       unregisterFeatures();
+      unregisterCredentials();
     },
   };
 }

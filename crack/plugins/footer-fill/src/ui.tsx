@@ -104,7 +104,12 @@ function FooterFillScreen(props: {
       <Section title="작성 모델">
         <ai.AiModelPicker
           operation="generate"
-          selection={{ connection: writerChoice(settings), model: settings.model }}
+          selection={{
+            connection: writerChoice(settings),
+            model: settings.model,
+            reasoning: settings.reasoning,
+            reasoningBudget: settings.reasoningBudget,
+          }}
           labels={{ connection: '작성할 연결', model: '모델', defaultModel: DEFAULT_MODEL }}
           onChange={(selection, connection) =>
             edit({
@@ -112,6 +117,8 @@ function FooterFillScreen(props: {
                 ? { provider: connection.provider, credential: connection.id }
                 : {}),
               model: selection.model,
+              reasoning: selection.reasoning,
+              reasoningBudget: selection.reasoningBudget,
             })
           }
         />

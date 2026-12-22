@@ -547,6 +547,8 @@ export function createLearner(deps: LearnerDeps): Learner {
     const asked = {
       credential: choice.credential,
       ...(choice.model ? { model: choice.model } : {}),
+      reasoning: choice.reasoning,
+      reasoningBudget: choice.reasoningBudget,
       signal,
       feature: featureRef('learn'),
     };

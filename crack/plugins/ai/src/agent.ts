@@ -7,7 +7,8 @@ import { cancelled, isError, logged, missingConnection, unreadable } from './cal
 import { CODEX_INSTRUCTIONS } from './codex.ts';
 import { type Credential, normalizeOpenAIFormat } from './credentials.ts';
 import type { AiFeatureRef } from './features.ts';
-import type { Usage } from './generate.ts';
+import { reasoningFor, reasoningShapes, type Usage } from './generate.ts';
+import { type CustomModel, defaultModel } from './models.ts';
 import type { Renew } from './renew.ts';
 import type { AiError, AiResult } from './result.ts';
 import { nothingSent, reportedUsage, sdkModel } from './sdk.ts';
@@ -30,6 +31,9 @@ export interface AgentOptions {
   credential: string;
   /** Default: the provider's fast model. An OpenAI-compatible server has no default. */
   model?: string;
+  /** How hard the model is to think, and the thinking tokens for "budget", as `generate` takes them. */
+  reasoning?: string;
+  reasoningBudget?: number;
   /** The system prompt. */
   instructions?: string;
   tools: Record<string, AgentTool>;
@@ -136,6 +140,7 @@ export function createAgent(
   stored: (id: string) => Credential | undefined,
   renew: Renew,
   options: {
+    customModels?: () => readonly CustomModel[];
     warn?: (message: string) => void;
     record?: (transcript: AgentTranscript) => void;
   } = {},
@@ -174,6 +179,7 @@ export function createAgent(
         message: '이 OpenAI 호환 형식은 도구 호출을 지원하지 않음. Chat Completions 형식을 쓸 것',
         retryable: false,
       });
+    const reasoning = reasoningFor(opts, credential, options.customModels?.() ?? []);
     const made = sdkModel(
       {
         fetch,
@@ -181,6 +187,7 @@ export function createAgent(
         signal,
         credential,
         model: opts.model,
+        effort: reasoning.effort,
         renew,
         warn,
       },
@@ -189,8 +196,15 @@ export function createAgent(
     if (isError(made)) return failed(made);
     transcript.model = made.id;
 
+    // A run that asks for no reasoning states none, so the model thinks as it does by itself.
+    const shapes: ReturnType<typeof reasoningShapes> =
+      (opts.reasoning ?? (opts.reasoningBudget == null ? 'default' : 'budget')) === 'default'
+        ? [{ optional: false }]
+        : reasoningShapes(credential, opts.model || defaultModel(credential.provider), reasoning);
     let toolCalls = 0;
-    try {
+    const run = async ({
+      providerOptions,
+    }: (typeof shapes)[number]): Promise<AiResult<AgentRun>> => {
       const { text, steps, finishReason } = await generateText({
         model: made.model,
         // Codex's backend stores nothing, so the model's reasoning goes back to it with each step, and it takes instructions only as a field.
@@ -198,13 +212,14 @@ export function createAgent(
           ? {
               providerOptions: {
                 openai: {
+                  ...providerOptions?.openai,
                   store: false,
                   include: ['reasoning.encrypted_content'],
                   instructions: opts.instructions || CODEX_INSTRUCTIONS,
                 },
               },
             }
-          : { instructions: opts.instructions }),
+          : { instructions: opts.instructions, providerOptions }),
         tools: sdkTools(opts.tools, () => toolCalls++),
         stopWhen: isLoopFinished(),
         maxRetries: Math.max(0, Math.floor(opts.maxRetries ?? 1)),
@@ -256,11 +271,28 @@ export function createAgent(
         usage,
         retries: retries(),
       };
-    } catch (error) {
-      if (signal?.aborted) return failed(cancelled());
-      if (sent.failure) return failed(sent.failure);
-      warn(`The tool loop failed: ${logged(errorMessage(error))}`);
-      return failed(unreadable());
+    };
+    for (let index = 0; ; index++) {
+      const shape = shapes[index];
+      try {
+        return await run(shape);
+      } catch (error) {
+        if (signal?.aborted) return failed(cancelled());
+        // Only the first request may be refused for how it states the reasoning: no tool has run yet.
+        if (
+          sent.failure?.status === 400 &&
+          shape.optional &&
+          !usage.length &&
+          index < shapes.length - 1
+        ) {
+          sent.failure = undefined;
+          sent.failures--;
+          continue;
+        }
+        if (sent.failure) return failed(sent.failure);
+        warn(`The tool loop failed: ${logged(errorMessage(error))}`);
+        return failed(unreadable());
+      }
     }
   };
 }

@@ -1,7 +1,7 @@
 // The building blocks of a plugin's settings screens: Crack's components (crack.ts) put together
 // the way its own settings screens put them together, so a screen reads as rows and sections.
-import { crack, type Color } from './crack.ts';
-import { Fragment, h, native, type Node, useState } from './react.ts';
+import { crack, type Color, findStepSlider, type TouchEvent } from './crack.ts';
+import { Fragment, h, native, type Node, useRef, useState } from './react.ts';
 
 /** A choice as [label, value]. */
 export type Option = [label: string, value: string];
@@ -224,6 +224,128 @@ export function SelectRow(props: {
           ))}
         </Select.Content>
       </Select.Root>
+    </View>
+  );
+}
+
+/** The width of Crack's thumb, which stays within the ends of the track. */
+const THUMB = 18;
+/** How far a finger moves sideways before it drags the slider: less than Android's scroll views wait for. */
+const DRAG_START = 4;
+
+interface SliderRowProps {
+  label: string;
+  desc?: string;
+  value: string;
+  options: Option[];
+  onChange(value: string): void;
+}
+
+/** With more steps than this, every other stop has a dot in place of its label, so none overlap. */
+const MOST_LABELED = 6;
+
+/** One choice out of a few in order, on Crack's slider with a stop for each. A Crack without the slider gets a dropdown. */
+export function SliderRow(props: SliderRowProps) {
+  const StepSlider = findStepSlider();
+  return StepSlider ? <StopSlider {...props} StepSlider={StepSlider} /> : <SelectRow {...props} />;
+}
+
+function StopSlider(
+  props: SliderRowProps & { StepSlider: NonNullable<ReturnType<typeof findStepSlider>> },
+) {
+  const { Typo, View } = crack();
+  const { options, StepSlider } = props;
+  const [value, setValue] = useState(props.value);
+  const [seen, setSeen] = useState(props.value);
+  const [dragged, setDragged] = useState<number | null>(null);
+  const width = useRef(0);
+  const touch = useRef({ left: 0, x: 0, y: 0 });
+  // The value changed from outside, such as a model that does not take the one before.
+  if (seen !== props.value) {
+    setSeen(props.value);
+    if (value !== props.value) setValue(props.value);
+  }
+  const last = options.length - 1;
+  const chosen = options.findIndex(([, each]) => each === value);
+  const at = Math.min(last, dragged ?? Math.max(0, chosen));
+  const shown = dragged === null && chosen < 0 ? value : (options[at]?.[0] ?? value);
+
+  /** The stop nearest to a finger. */
+  const under = ({ nativeEvent }: TouchEvent): number => {
+    const length = width.current - THUMB;
+    if (length <= 0) return at;
+    const from = nativeEvent.pageX - touch.current.left - THUMB / 2;
+    return Math.max(0, Math.min(last, Math.round((from / length) * last)));
+  };
+  const drag = (event: TouchEvent) => setDragged(under(event));
+  const choose = (stop: number) => {
+    setDragged(null);
+    const next = options[Math.max(0, Math.min(last, stop))][1];
+    if (next === value) return;
+    setValue(next);
+    props.onChange(next);
+  };
+  const release = (event: TouchEvent) => choose(under(event));
+
+  return (
+    <View gap={8}>
+      <View row items="center" gap={12}>
+        <Label label={props.label} desc={props.desc} />
+        <Typo size="sm" weight="medium" fontColor="lineGray1">
+          {shown}
+        </Typo>
+      </View>
+      {last > 0 ? (
+        <View
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={props.label}
+          accessibilityValue={{ text: shown }}
+          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+          onAccessibilityAction={({ nativeEvent }) =>
+            choose(at + (nativeEvent.actionName === 'increment' ? 1 : -1))
+          }
+          onLayout={({ nativeEvent }) => {
+            width.current = nativeEvent.layout.width;
+          }}
+          // The view inside takes a touch as it starts and lets a scroll have it. Once the finger
+          // goes sideways this one takes it over and keeps it.
+          onMoveShouldSetResponder={({ nativeEvent }) => {
+            const across = Math.abs(nativeEvent.pageX - touch.current.x);
+            return across > DRAG_START && across > Math.abs(nativeEvent.pageY - touch.current.y);
+          }}
+          onResponderGrant={(event) => {
+            drag(event);
+            return true;
+          }}
+          onResponderMove={drag}
+          onResponderRelease={release}
+          onResponderTerminate={() => setDragged(null)}
+          onResponderTerminationRequest={() => false}
+        >
+          <View
+            onStartShouldSetResponder={() => true}
+            onResponderGrant={({ nativeEvent: { locationX, pageX, pageY } }) => {
+              touch.current = { left: pageX - locationX, x: pageX, y: pageY };
+            }}
+            onResponderRelease={release}
+          >
+            <View pointerEvents="none" pt={4}>
+              <StepSlider
+                stepCount={options.length}
+                step={at}
+                renderMarker={({ step }) => (
+                  <Typo size="xs" fontColor="mutedForeground" leading="none">
+                    {last > MOST_LABELED && step % 2
+                      ? '·'
+                      : options[step][0].replace(/ ?\(.*\)$/, '')}
+                  </Typo>
+                )}
+              />
+            </View>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }

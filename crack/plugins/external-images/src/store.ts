@@ -7,10 +7,15 @@ import type { StoredDocuments } from '../../lib/documents.ts';
 import { errorMessage, isRecord } from '../../lib/util.ts';
 import { readSetup, type Setup } from './template.ts';
 
-/** The connection and model that draft templates: '' for the first connection that writes, and for its default model. */
+/**
+ * The connection and model that draft templates: '' for the first connection that writes, and for
+ * its default model. `reasoning` is how hard the model thinks, with the thinking tokens for "budget".
+ */
 export interface AiSettings {
   credential: string;
   model: string;
+  reasoning: string;
+  reasoningBudget: number;
 }
 
 export const draftChoice = (settings: AiSettings): AiChoice =>
@@ -49,7 +54,7 @@ export function createStore(documents: StoredDocuments, warn: (message: string) 
   const rooms = new Map<string, Promise<Setup | null>>();
   const known = new Map<string, Setup | null>();
   const drafts = new Map<string, Setup>();
-  let ai: AiSettings = { credential: '', model: '' };
+  let ai: AiSettings = { credential: '', model: '', reasoning: 'default', reasoningBudget: 2048 };
   let aiChosen = false;
   let preventSpoilers = false;
   let spoilersChosen = false;
@@ -71,6 +76,11 @@ export function createStore(documents: StoredDocuments, warn: (message: string) 
         ai = {
           credential: typeof stored.credential === 'string' ? stored.credential : '',
           model: typeof stored.model === 'string' ? stored.model : '',
+          reasoning: typeof stored.reasoning === 'string' ? stored.reasoning : ai.reasoning,
+          reasoningBudget:
+            typeof stored.reasoningBudget === 'number'
+              ? stored.reasoningBudget
+              : ai.reasoningBudget,
         };
       if (!spoilersChosen) preventSpoilers = stored.preventSpoilers === true;
     })

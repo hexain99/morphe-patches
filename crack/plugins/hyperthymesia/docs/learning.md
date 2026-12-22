@@ -7,7 +7,7 @@ Hyperthymesia can ask an AI model to read completed turns in the background, sto
 Learning configuration lives in `src/room/learning.ts` and on the shared settings screen:
 
 - **"대화에서 배우기"**: shared switch with a per-chat override under "이 채팅만 따로". It turns on immediately with no dialog. The first time it turns on (from either screen), it starts with the first AI connection and its default model.
-- **Shared AI connection and model**: every chat that learns uses the same connection and model. Changing either on the shared screen restarts any requests under way.
+- **Shared AI connection, model, and thinking level**: every chat that learns uses the same connection and model, at the level "추론 강도" sets for both ways of learning. Changing any of them on the shared screen restarts any requests under way.
 - **"자동으로 배우기"**: shared switch (default on).
 - **"몇 턴마다 배울지(턴)"**: shared batch size for automatic learning (1 to 20, default 4).
 - **"지금 배우기에서 최근 제외(턴)"**: shared count of newest turns that a manual "지금 배우기" run holds back (0 to 50, default 0).

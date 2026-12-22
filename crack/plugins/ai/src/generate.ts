@@ -459,6 +459,34 @@ function requestOf(
   }
 }
 
+/** A call's reasoning as the provider takes it. A call that names none asks for the model's own. */
+export function reasoningFor(
+  opts: Pick<GenerateOptions, 'model' | 'reasoning' | 'reasoningBudget'>,
+  { provider }: Credential,
+  customModels: readonly CustomModel[],
+): ProviderReasoning {
+  const model = opts.model || defaultModel(provider);
+  const reasoning = opts.reasoning ?? (opts.reasoningBudget == null ? 'default' : 'budget');
+  return providerReasoning(
+    provider,
+    model,
+    reasoning,
+    opts.reasoningBudget,
+    reasoningOverride(provider, model, customModels),
+  );
+}
+
+/**
+ * The provider's own options that state a reasoning, as the shapes a request with it tries in turn:
+ * the next is for a server that rejects one that is `optional` with a 400.
+ */
+export const reasoningShapes = (
+  credential: Credential,
+  model: string,
+  reasoning: ProviderReasoning,
+): Pick<Shape, 'optional' | 'providerOptions'>[] =>
+  requestOf({ credential: credential.id, model }, credential, model, reasoning).shapes;
+
 /** The result of a call that was never sent. */
 const unsent = (error: AiError): AiResult<AiGeneration> => ({
   ok: false,
@@ -501,26 +529,13 @@ export function createGenerate(
     return { 'x-opencode-session': id, 'user-agent': 'crack-lore-injector/1.4' };
   }
 
-  /** The call's reasoning as the credential's provider takes it. A call that names none asks for the model's own. */
-  function reasoningOf(opts: GenerateOptions, { provider }: Credential): ProviderReasoning {
-    const model = opts.model || defaultModel(provider);
-    const reasoning = opts.reasoning ?? (opts.reasoningBudget == null ? 'default' : 'budget');
-    return providerReasoning(
-      provider,
-      model,
-      reasoning,
-      opts.reasoningBudget,
-      reasoningOverride(provider, model, options.customModels?.() ?? []),
-    );
-  }
-
   return async (prompt, opts) => {
     // Read when the call starts, so that it has the tokens a call before it renewed.
     const credential = stored(opts.credential);
     if (!credential) return unsent(missingConnection());
     const { signal } = opts;
     if (signal?.aborted) return unsent(cancelled());
-    const reasoning = reasoningOf(opts, credential);
+    const reasoning = reasoningFor(opts, credential, options.customModels?.() ?? []);
     const sent = nothingSent();
     const made = sdkModel(
       {

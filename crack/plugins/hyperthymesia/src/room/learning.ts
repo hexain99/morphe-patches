@@ -17,10 +17,15 @@ export interface RoomLearning {
   agent: boolean;
 }
 
-/** The AI connection every room learns with, by its ID, and the model's name, '' for the connection's default. */
+/**
+ * The AI connection every room learns with, by its ID, the model's name, '' for the connection's
+ * default, and how hard the model thinks, with the thinking tokens for "budget".
+ */
 export interface LearnModel {
   credential: string;
   model: string;
+  reasoning: string;
+  reasoningBudget: number;
 }
 
 /** What a room learns with. */
@@ -28,11 +33,14 @@ export type LearnChoice = RoomLearning & LearnModel;
 
 const CREDENTIAL = 'learn.credential';
 const MODEL = 'learn.model';
+const REASONING = 'learn.reasoning';
+const REASONING_BUDGET = 'learn.reasoning_budget';
 const AUTO = 'learn.auto';
 const TURNS = 'learn.turns';
 const HOLD_BACK = 'learn.hold_back';
 const AGENT = 'learn.agent';
 const DEFAULTS: RoomLearning = { auto: true, holdBack: 0, turns: 4, agent: false };
+const DEFAULT_REASONING = { reasoning: 'default', reasoningBudget: 2048 };
 
 export interface Learning {
   /** Resolves once the stored choices are in memory. It never rejects: what cannot load counts as never given. */
@@ -55,8 +63,11 @@ export interface Learning {
   setOwn(chatId: string, on: boolean | null): Promise<void>;
   /** Stores how every room learns, then puts it in force. Rejects, with it as it was, when it cannot be stored. */
   setSettings(next: Partial<RoomLearning>): Promise<void>;
-  /** Stores the model every room learns with, then puts it in force. Rejects, with it as it was, when it cannot be stored. */
-  setModel(model: LearnModel): Promise<void>;
+  /**
+   * Stores the model every room learns with, then puts it in force. One given without a reasoning
+   * thinks as it does by itself. Rejects, with it as it was, when it cannot be stored.
+   */
+  setModel(model: Pick<LearnModel, 'credential' | 'model'> & Partial<LearnModel>): Promise<void>;
   /** Calls back with the room whose own choice changed, and with null when the choices have loaded or every room's changed. */
   onChange(listener: (chatId: string | null) => void): () => void;
 }
@@ -81,7 +92,18 @@ export function createLearning(
   const notify = (chatId: string | null) => listeners.forEach((listener) => listener(chatId));
 
   const read = ready
-    .then(() => readSettings(orm, [CREDENTIAL, MODEL, AUTO, TURNS, HOLD_BACK, AGENT]))
+    .then(() =>
+      readSettings(orm, [
+        CREDENTIAL,
+        MODEL,
+        REASONING,
+        REASONING_BUDGET,
+        AUTO,
+        TURNS,
+        HOLD_BACK,
+        AGENT,
+      ]),
+    )
     .then(
       (named) => {
         const number = (name: string, fallback: number) => {
@@ -96,7 +118,14 @@ export function createLearning(
             holdBack: number(HOLD_BACK, DEFAULTS.holdBack),
             agent: named.get(AGENT) === '1',
           },
-          chosen: credential ? { credential, model: named.get(MODEL) || '' } : undefined,
+          chosen: credential
+            ? {
+                credential,
+                model: named.get(MODEL) || '',
+                reasoning: named.get(REASONING) || DEFAULT_REASONING.reasoning,
+                reasoningBudget: number(REASONING_BUDGET, DEFAULT_REASONING.reasoningBudget),
+              }
+            : undefined,
         });
       },
       (error) =>
@@ -136,10 +165,16 @@ export function createLearning(
       put({ settings: merged });
       notify(null);
     },
-    async setModel({ credential, model }) {
+    async setModel(model) {
       await loaded;
-      await storeSettings(orm, { [CREDENTIAL]: credential, [MODEL]: model });
-      put({ chosen: { credential, model } });
+      const next: LearnModel = { ...DEFAULT_REASONING, ...model };
+      await storeSettings(orm, {
+        [CREDENTIAL]: next.credential,
+        [MODEL]: next.model,
+        [REASONING]: next.reasoning,
+        [REASONING_BUDGET]: String(next.reasoningBudget),
+      });
+      put({ chosen: next });
       notify(null);
     },
     onChange(listener) {

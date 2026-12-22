@@ -3,7 +3,7 @@
 // The settings are this plugin's own: which provider to ask, with which of the ai plugin's
 // credentials, and the models. The credentials themselves are entered in the ai plugin's screen.
 import { type Ai, SETTINGS_PLACE } from '../../ai/src/api.ts';
-import { type Option, SelectRow } from '../../lib/kit.tsx';
+import { type Option, SelectRow, SliderRow } from '../../lib/kit.tsx';
 import { Fragment, h, type Node, useState } from '../../lib/react.ts';
 import {
   applyToNote,
@@ -151,7 +151,7 @@ function ModelRows(props: {
         }
         onChange={(model) => edit({ [modelKey]: model })}
       />
-      <SelectRow
+      <SliderRow
         label={review ? '검토 추론 강도' : '작성/압축 추론 강도'}
         value={draft[reasoningKey]}
         options={REASONING_OPTIONS}

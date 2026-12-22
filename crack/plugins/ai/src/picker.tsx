@@ -10,6 +10,7 @@ import {
   type Option,
   type OptionGroup,
   SelectRow,
+  SliderRow,
   TextRow,
 } from '../../lib/kit.tsx';
 import { type Component, Fragment, h, useEffect, useState } from '../../lib/react.ts';
@@ -24,8 +25,8 @@ import {
   noneFor,
 } from './connections.ts';
 import type { Provider } from './credentials.ts';
-import type { AiModel } from './models.ts';
-import { SETTINGS_TITLE } from './place.ts';
+import { type AiModel, defaultModel } from './models.ts';
+import { CONNECTIONS_TITLE } from './place.ts';
 import { effectiveReasoning } from './reasoning.ts';
 
 /**
@@ -84,7 +85,7 @@ export interface AiModelRowProps {
 export interface AiSelection {
   connection: AiPickerChoice;
   model: string;
-  /** The reasoning value, for a selection that has one: the picker then offers the model's values. */
+  /** The reasoning value, for a selection that has one: the picker then has a slider of the model's values. */
   reasoning?: string;
   reasoningBudget?: number;
 }
@@ -153,8 +154,8 @@ type PickerAi = Pick<
   'ready' | 'connections' | 'resolve' | 'models' | 'describeModel' | 'offeredModel' | 'onChange'
 >;
 
-/** The picker of one running plugin. `openSettings` opens the screen where the user edits the connections. */
-export function createPicker(ai: PickerAi, openSettings: () => void): AiPicker {
+/** The picker of one running plugin. `openConnections` opens the screen where the user edits the connections. */
+export function createPicker(ai: PickerAi, openConnections: () => void): AiPicker {
   let loaded = false;
   let version = 0;
   void ai.ready.then(() => (loaded = true));
@@ -199,9 +200,9 @@ export function createPicker(ai: PickerAi, openSettings: () => void): AiPicker {
   function Repair() {
     return (
       <LinkRow
-        label={`${SETTINGS_TITLE} 열기`}
+        label={`${CONNECTIONS_TITLE} 열기`}
         desc="연결을 추가하거나 고치고 돌아오면 바로 반영됩니다."
-        onPress={openSettings}
+        onPress={openConnections}
       />
     );
   }
@@ -354,9 +355,16 @@ export function createPicker(ai: PickerAi, openSettings: () => void): AiPicker {
   /** The writing model a selection asks, described, or undefined while none can be told. */
   function writerOf(selection: AiSelection, choice: AiChoice): AiModel | undefined {
     const of = modelsOf('generate', choice);
+    if (!of) return undefined;
     const connection = ai.resolve('generate', choice).connection;
-    const name = selection.model || (connection ? defaultModelOf('generate', connection) : '');
-    return of && name ? ai.describeModel('generate', of, name) : undefined;
+    const name =
+      selection.model ||
+      (connection
+        ? defaultModelOf('generate', connection)
+        : 'provider' in of
+          ? defaultModel(of.provider)
+          : '');
+    return name ? ai.describeModel('generate', of, name) : undefined;
   }
 
   /** A selection with the reasoning its model takes, for one that has a reasoning. */
@@ -383,7 +391,7 @@ export function createPicker(ai: PickerAi, openSettings: () => void): AiPicker {
     const value = effectiveReasoning(model, selection.reasoning, selection.reasoningBudget);
     return (
       <Fragment>
-        <SelectRow
+        <SliderRow
           label={label}
           value={value}
           options={model.reasoning}

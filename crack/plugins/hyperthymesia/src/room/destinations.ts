@@ -56,7 +56,7 @@ export function decidable(
 /** The stored choices the destinations are worked out from. */
 export interface Chosen {
   credentials: readonly AiConnection[];
-  learn: LearnModel | undefined;
+  learn: Pick<LearnModel, 'credential' | 'model'> | undefined;
   decider: string;
   decisionModel: string;
   semantic: SemanticState | undefined;

@@ -158,6 +158,8 @@ export function DraftScreen(props: {
     const asked = {
       credential: chosen.connection.id,
       model: store.ai().model || undefined,
+      reasoning: store.ai().reasoning,
+      reasoningBudget: store.ai().reasoningBudget,
       maxRetries: 1,
       signal,
       feature: DRAFT_FEATURE,
@@ -275,7 +277,12 @@ export function DraftScreen(props: {
         <Section title="보낼 곳">
           <ai.AiModelPicker
             operation="generate"
-            selection={{ connection: draftChoice(settings), model: settings.model }}
+            selection={{
+              connection: draftChoice(settings),
+              model: settings.model,
+              reasoning: settings.reasoning,
+              reasoningBudget: settings.reasoningBudget,
+            }}
             labels={{ connection: '사용할 연결', model: '모델', defaultModel: '기본 모델' }}
             consequence="그동안은 템플릿을 직접 입력해야 합니다."
             onChange={(selection, connection) => {
@@ -285,6 +292,8 @@ export function DraftScreen(props: {
                     ? connection.id
                     : settings.credential,
                 model: selection.model,
+                reasoning: selection.reasoning ?? settings.reasoning,
+                reasoningBudget: selection.reasoningBudget ?? settings.reasoningBudget,
               });
               redraw();
             }}

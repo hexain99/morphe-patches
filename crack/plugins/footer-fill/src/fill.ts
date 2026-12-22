@@ -36,6 +36,9 @@ function settingsSchema() {
       credential: id,
       /** The writing model, or '' for the provider's default. */
       model: id,
+      /** How hard the writing model thinks, and the thinking tokens for "budget". */
+      reasoning: v.fallback(v.string(), 'default'),
+      reasoningBudget: v.fallback(v.number(), 2048),
     }),
   );
 }
@@ -237,6 +240,8 @@ export function createFiller(deps: FillerDeps): Filler {
     const answer = await ai.generate(writerPrompt(earlier, reply.content), {
       credential: chosen.connection.id,
       model: settings.model || undefined,
+      reasoning: settings.reasoning,
+      reasoningBudget: settings.reasoningBudget,
       maxRetries: 1,
       timeoutMs: 90000,
       feature: WRITER,

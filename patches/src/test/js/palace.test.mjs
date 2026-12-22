@@ -156,6 +156,31 @@ test('finders match exports and default exports, for initialized and future modu
   assert.equal(lookupModules(withProps('open')).length, 3);
 });
 
+test('loadDependent runs the one uninitialized module with all the dependencies, and no other', () => {
+  const g = boot();
+  const { loadDependent, withName } = g.palace.modules;
+  const ran = [];
+  const component = (name, id, dependencies) =>
+    g.__d((global, require, importDefault, importAll, module) => {
+      ran.push(id);
+      module.exports = { __esModule: true, default: { name } };
+    }, id, dependencies);
+  component('Loaded', 3, [1, 2]);
+  component('Slider', 4, [9, 2, 1]);
+  component('Partial', 5, [1, 9]);
+  g.__r(3);
+
+  assert.deepEqual(loadDependent([1, 9, 2], withName('Other')), [], 'the filter refuses what ran');
+  component('Slider', 6, [1, 2]);
+  assert.deepEqual(loadDependent([1, 2], withName('Slider')), [{ name: 'Slider' }, 6]);
+  assert.deepEqual(ran, [3, 4, 6]);
+
+  component('Slider', 7, [1, 2]);
+  component('Slider', 8, [1, 2]);
+  assert.deepEqual(loadDependent([1, 2], withName('Slider')), [], 'two could be meant');
+  assert.deepEqual(ran, [3, 4, 6]);
+});
+
 test('finders never run getters or trust catch-all proxies', () => {
   const g = boot();
   const { getModules, withProps } = g.palace.modules;
