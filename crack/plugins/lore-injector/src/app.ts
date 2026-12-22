@@ -22,6 +22,8 @@ import type { Binary } from '../../lib/binary.ts';
 import type { UserFiles } from '../../lib/user-files.ts';
 import { createCrackChat } from '../../lib/crack-chat.ts';
 import type { CrackChat, CrackRequest, RawChatMessage, ShowMessage } from '../../lib/crack-chat.ts';
+import { createWikiReader } from '../../lib/story-wiki.ts';
+import type { WikiReader } from '../../lib/story-wiki.ts';
 import type { Ai } from '../../ai/src/api.ts';
 import type { BackgroundHold } from '../../lib/background.ts';
 import { createCostLog } from './providers/cost.ts';
@@ -93,6 +95,8 @@ export interface App {
   extractor: Extractor;
   consolidator: Consolidator;
   converter: Converter;
+  /** Reads the wiki of a chat's story. */
+  wiki: WikiReader;
   refiner: Refiner;
   cloud: CloudSave;
   /** What the plugin follows of a chat, as the chat plugin tells it. */
@@ -256,6 +260,7 @@ export function createApp(platform: Platform): App {
     extractor,
     consolidator: createConsolidator({ store, state, generate, resolve: ai.resolve, embeddings }),
     converter,
+    wiki: createWikiReader(platform.crack),
     refiner,
     cloud: createCloudSave(store, platform.binary, platform.fetch),
     hook: {

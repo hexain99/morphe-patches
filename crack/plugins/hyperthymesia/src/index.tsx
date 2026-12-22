@@ -8,7 +8,8 @@ import { crackChat } from './platform/crack.ts';
 import { nativeEncoder } from './platform/encoder.ts';
 import { cloudEncoder, PLUGIN } from './embed/cloud.ts';
 import { crackHistory } from './platform/history.ts';
-import { crackWiki } from './platform/wiki.ts';
+import { nativeCrackRequest } from '../../lib/crack-chat.ts';
+import { createWikiReader } from '../../lib/story-wiki.ts';
 import { keepRunning } from '../../lib/background.ts';
 import { nativeUserFiles } from '../../lib/user-files.ts';
 import { nativeBinary } from '../../lib/binary.ts';
@@ -51,7 +52,7 @@ palace.plugin({
       ai,
       agent: ai?.agent,
       history: crackHistory(),
-      wiki: crackWiki(),
+      wiki: createWikiReader(nativeCrackRequest()),
       notice: { keepRunning, title: chat.title, link: chat.link },
       encoder: nativeEncoder(),
       sha256: binary.sha256Sync,

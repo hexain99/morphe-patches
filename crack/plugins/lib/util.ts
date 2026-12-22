@@ -40,6 +40,11 @@ export function cursorTrail(): (cursor: unknown) => void {
   };
 }
 
+/** A count with thousands separators. Hermes's toLocaleString may leave them out. */
+export function formatCount(count: number): string {
+  return String(count).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);

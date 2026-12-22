@@ -14,7 +14,7 @@ import type {
   GenerateOptions,
   Provider,
 } from '../../ai/src/api.ts';
-import { isRecord } from '../../lib/util.ts';
+import { formatCount, isRecord } from '../../lib/util.ts';
 import {
   COMMON_COMPRESSION_PROMPT,
   CONTROLLED_COMPRESSION_PROMPT,
@@ -344,11 +344,6 @@ export function applyToNote(note: string, result: string, mode: 'append' | 'repl
   return mode === 'append'
     ? [note.trimEnd(), result.trim()].filter(Boolean).join('\n\n')
     : result.trim();
-}
-
-/** A count with thousands separators. Hermes's toLocaleString may leave them out. */
-export function formatCount(count: number): string {
-  return String(count).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
 /** How much shorter the result is than the source, as the stats line shows it. Empty when either is empty. */

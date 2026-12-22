@@ -28,7 +28,7 @@ interface Choice {
 
 const NONE: Choice = { order: [], on: [], off: [] };
 const ids = v.array(v.string());
-const stored = v.record(v.string(), v.object({ order: ids, on: ids, off: v.optional(ids, []) }));
+const stored = v.record(v.string(), v.object({ order: ids, on: ids, off: ids }));
 
 /** Whether a plugin is on in a room whose player never set its switch. */
 export type DefaultOn = (pluginId: string) => boolean;

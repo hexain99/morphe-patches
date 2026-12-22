@@ -5,10 +5,34 @@
 import { isRecord } from '../../lib/util.ts';
 import { wireModel } from './antigravity.ts';
 import { isError, logged, post, refused, unreadable } from './call.ts';
-import { firebaseApp, normalizeOpenAIFormat } from './credentials.ts';
-import { defaultModel } from './models.ts';
+import { CODEX_INSTRUCTIONS } from './codex.ts';
+import { firebaseApp } from './credentials.ts';
+import type {
+  Credential,
+  CredentialOf,
+  OpenAIFormat,
+  Provider,
+  SignInCredential,
+} from './credentials.ts';
+import { defaultModel, reasoningOverride } from './models.ts';
+import type { CustomModel } from './models.ts';
 import { PROTOCOLS } from './protocol.ts';
 import type { Answer, Ask, Format, Protocol } from './protocol.ts';
+import { providerReasoning } from './reasoning.ts';
+import type { ReasoningOf } from './reasoning.ts';
+import type { Renew } from './renew.ts';
+import {
+  anthropicRequest,
+  antigravityRequest,
+  codexRequest,
+  deepSeekRequest,
+  geminiRequest,
+  openAIChatRequest,
+  openAIMessagesRequest,
+  openAIResponsesRequest,
+  openRouterRequest,
+} from './request.ts';
+import type { ProviderRequest, RequestOptions } from './request.ts';
 import type { AiError } from './result.ts';
 import { antigravitySend, codexSend } from './signin.ts';
 import type { Outgoing, Send, SignIn } from './signin.ts';
@@ -21,7 +45,7 @@ const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const CODEX_URL = 'https://chatgpt.com/backend-api/codex/responses';
 const ANTHROPIC_VERSION = '2023-06-01';
 
-export function hostOf(url: string): string {
+function hostOf(url: string): string {
   const match = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#@]*@)?([^/?#:]+)/i.exec(url);
   return match ? match[1].toLowerCase() : '';
 }
@@ -31,23 +55,16 @@ function pathOf(url: string): string {
   return match ? match[1] : '';
 }
 
-export function normalizeOpenAICompatUrl(
-  baseUrl: string | undefined,
-  format: string | undefined,
-): string {
-  let base = (baseUrl || '').trim();
-  if (!base) {
-    return '';
+/** The address an OpenAI-compatible server is called at, or '' without a base URL. */
+export function openAIUrl(baseUrl: string, format: OpenAIFormat): string {
+  if (!baseUrl || format === 'custom') {
+    return baseUrl;
   }
-  const normalized = normalizeOpenAIFormat(format);
-  if (normalized === 'custom') {
-    return base;
-  }
-  base = base.replace(/\/+$/, '');
+  let base = baseUrl.replace(/\/+$/, '');
   const suffix =
-    normalized === 'responses'
+    format === 'responses'
       ? '/responses'
-      : normalized === 'anthropic_messages'
+      : format === 'anthropic_messages'
         ? '/messages'
         : '/chat/completions';
   if (base.toLowerCase().endsWith(suffix)) {
@@ -58,6 +75,19 @@ export function normalizeOpenAICompatUrl(
     base += '/v1';
   }
   return base + suffix;
+}
+
+/** Whom a call asks, how hard it is to think, and how its requests are sent. */
+interface ModelCall extends Omit<SignIn<SignInCredential>, 'credential' | 'renew'> {
+  credential: Credential;
+  renew: Renew;
+  customModels: ReadonlyArray<CustomModel>;
+  /** Default: the provider's fast model. An OpenAI-compatible server has no default. */
+  model?: string;
+  reasoning?: string;
+  reasoningBudget?: number;
+  /** The headers OpenCode's server gets besides the format's own, their names in lower case. */
+  openCodeHeaders?: () => Record<string, string>;
 }
 
 /** A Gemini model's name as part of an address. A name may hold slashes, as a tuned model's does. */
@@ -82,16 +112,25 @@ function firebaseRequest(request: Outgoing): Outgoing {
   return { ...request, body: JSON.stringify(body) };
 }
 
-/** Whom a call asks, and how its requests are sent. */
-export interface ModelCall extends Omit<SignIn, 'resent'> {
-  /** Default: the provider's fast model. An OpenAI-compatible server has no default. */
-  model?: string;
-  /** The thinking level that picks an Antigravity model's route. Default: the model's own. */
-  effort?: string;
-  /** Headers an OpenAI-compatible server gets besides the format's own, their names in lower case. */
-  headers?: Record<string, string>;
-  /** Told each time a sign-in sends a request again by itself: with a renewed token, or to another host. */
-  resent?: () => void;
+/** A credential with the reasoning of the same provider, which `provider` tells apart. */
+type ProviderCallOf<P extends Provider> = {
+  [K in P]: { provider: K; credential: CredentialOf<K>; reasoning: ReasoningOf<K> };
+}[P];
+/** A credential with a call's reasoning as its provider takes it. A call that names none asks for the model's own. */
+function providerCall<P extends Provider>(
+  credential: CredentialOf<P> & { provider: P },
+  opts: Pick<ModelCall, 'model' | 'reasoning' | 'reasoningBudget' | 'customModels'>,
+): ProviderCallOf<P> {
+  const provider: P = credential.provider;
+  const model = opts.model || defaultModel(provider);
+  const reasoning = providerReasoning(
+    provider,
+    model,
+    opts.reasoning ?? (opts.reasoningBudget == null ? 'default' : 'budget'),
+    opts.reasoningBudget,
+    reasoningOverride(provider, model, opts.customModels),
+  );
+  return { provider, credential, reasoning };
 }
 
 /** An answer that arrived and was read. */
@@ -102,10 +141,17 @@ export interface Asked {
   status: number;
 }
 
+/** A model to ask, with all that is particular to its provider settled: no caller asks which provider it is. */
 export interface ProviderModel {
   /** The model's name in the usage a call reports. */
   id: string;
   protocol: Protocol;
+  /** The instructions of a call that gives none, for a provider that requires some. */
+  instructions?: string;
+  /** Why it cannot call tools, for the user to read, when it cannot. */
+  toolless?: string;
+  /** What a request to write asks of this provider, with the call's reasoning. */
+  request(opts: RequestOptions): ProviderRequest;
   /** Sends one request with the conversation `turns`, and resolves to its answer or to why there is none. Never rejects. */
   ask(
     ask: Omit<Ask, 'model' | 'unstreamed'>,
@@ -124,29 +170,39 @@ const incomplete = (message: string): AiError => ({
   retryable: false,
 });
 
-/** The model of the call's credential, or why it has none. */
+/** The model of the call's credential, or why it has none. The one place that tells the providers apart to write a request. */
 export function providerModel(call: ModelCall): ProviderModel | AiError {
-  const { credential, warn } = call;
-  const { key } = credential;
-  const id = call.model || defaultModel(credential.provider);
-  const signIn: SignIn = { ...call, resent: call.resent ?? (() => {}) };
+  const { renew, warn } = call;
+  const { provider, credential, reasoning } = providerCall(call.credential, call);
+  const model = call.model || defaultModel(provider);
   const plain: Send = (request) => post(call.fetch, request, call.timeoutMs, call.signal);
-  // OpenRouter and the servers that copy Chat Completions may stream unless told not to.
-  const unstreamed = credential.provider === 'openrouter' || credential.provider === 'openai';
 
-  /** `wire` is the model's name in a request, and `name` its name in the usage. */
-  const made = (
-    format: Format,
-    url: string,
-    headers: Record<string, string>,
-    send: Send = plain,
-    wire = id,
-    name = id,
-  ): ProviderModel => {
+  const made = ({
+    format,
+    url,
+    headers = {},
+    send = plain,
+    id = model,
+    wire = model,
+    unstreamed,
+    ...rest
+  }: Pick<ProviderModel, 'request' | 'instructions' | 'toolless'> & {
+    format: Format;
+    url: string;
+    headers?: Record<string, string>;
+    send?: Send;
+    /** The model's name in the usage. */
+    id?: string;
+    /** The model's name in a request. */
+    wire?: string;
+    /** For OpenRouter and the servers that copy Chat Completions, which may stream unless told not to. */
+    unstreamed?: boolean;
+  }): ProviderModel => {
     const protocol = PROTOCOLS[format];
     return {
-      id: name,
+      id,
       protocol,
+      ...rest,
       async ask(ask, turns) {
         const response = await send({
           url,
@@ -176,13 +232,16 @@ export function providerModel(call: ModelCall): ProviderModel | AiError {
   };
   const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
-  switch (credential.provider) {
+  switch (provider) {
     case 'gemini':
-      if (!key) {
+      if (!credential.key) {
         return unsigned('API 키 누락');
       }
-      return made('gemini', `${GEMINI_BASE}/models/${geminiName(id)}:generateContent`, {
-        'x-goog-api-key': key,
+      return made({
+        format: 'gemini',
+        url: `${GEMINI_BASE}/models/${geminiName(model)}:generateContent`,
+        headers: { 'x-goog-api-key': credential.key },
+        request: (opts) => geminiRequest(opts, credential.id, model, reasoning),
       });
     case 'firebase': {
       const app = firebaseApp(credential.firebaseConfig);
@@ -194,79 +253,124 @@ export function providerModel(call: ModelCall): ProviderModel | AiError {
         credential.firebaseBackend === 'vertexAI'
           ? `${project}/locations/${encodeURIComponent(credential.firebaseLocation || 'global')}/publishers/google`
           : project;
-      return made(
-        'gemini',
-        `${FIREBASE_BASE}/${path}/models/${geminiName(id)}:generateContent`,
-        {
+      return made({
+        format: 'gemini',
+        url: `${FIREBASE_BASE}/${path}/models/${geminiName(model)}:generateContent`,
+        headers: {
           'x-goog-api-key': app.apiKey,
           'x-goog-api-client': 'gl-js/fire-cuai',
           ...(app.appId ? { 'x-firebase-appid': app.appId } : null),
         },
-        (request) => plain(firebaseRequest(request)),
-      );
+        send: (request) => plain(firebaseRequest(request)),
+        request: (opts) => geminiRequest(opts, credential.id, model, reasoning),
+      });
     }
     case 'deepseek':
-      if (!key) {
+      if (!credential.key) {
         return unsigned('DeepSeek API 키 누락');
       }
-      return made('chat', DEEPSEEK_URL, bearer(key));
+      return made({
+        format: 'chat',
+        url: DEEPSEEK_URL,
+        headers: bearer(credential.key),
+        request: (opts) => deepSeekRequest(opts, reasoning),
+      });
     case 'anthropic':
-      if (!key) {
+      if (!credential.key) {
         return unsigned('Anthropic API 키 누락');
       }
-      return made('messages', ANTHROPIC_URL, {
-        'x-api-key': key,
-        'anthropic-version': ANTHROPIC_VERSION,
+      return made({
+        format: 'messages',
+        url: ANTHROPIC_URL,
+        headers: { 'x-api-key': credential.key, 'anthropic-version': ANTHROPIC_VERSION },
+        request: (opts) => anthropicRequest(opts, reasoning),
       });
     case 'openrouter':
-      if (!key) {
+      if (!credential.key) {
         return unsigned('OpenRouter API 키 누락');
       }
-      return made('chat', OPENROUTER_URL, bearer(key));
+      return made({
+        format: 'chat',
+        url: OPENROUTER_URL,
+        headers: bearer(credential.key),
+        unstreamed: true,
+        request: (opts) => openRouterRequest(opts, model, reasoning),
+      });
     case 'openai': {
-      const format = normalizeOpenAIFormat(credential.format);
-      const url = normalizeOpenAICompatUrl(credential.baseUrl, format);
+      const { key, format } = credential;
+      const url = openAIUrl(credential.baseUrl, format);
       if (!url) {
         return incomplete('OpenAI 호환 URL 누락');
       }
       if (!key) {
         return unsigned('OpenAI 호환 API 키 누락');
       }
-      if (!id) {
+      if (!model) {
         return incomplete('OpenAI 호환 모델명 누락');
       }
+      const host = hostOf(url);
+      const extra = /(^|\.)opencode\.ai$/i.test(host) ? call.openCodeHeaders?.() : undefined;
       if (format === 'anthropic_messages') {
-        return made('messages', url, {
-          // Anthropic takes the key in a header of its own, and the servers that copy its format as a token.
-          ...(/(^|\.)anthropic\.com$/i.test(hostOf(url)) ? { 'x-api-key': key } : bearer(key)),
-          'anthropic-version': ANTHROPIC_VERSION,
-          ...call.headers,
+        return made({
+          format: 'messages',
+          url,
+          headers: {
+            // Anthropic takes the key in a header of its own, and the servers that copy its format as a token.
+            ...(/(^|\.)anthropic\.com$/i.test(host) ? { 'x-api-key': key } : bearer(key)),
+            'anthropic-version': ANTHROPIC_VERSION,
+            ...extra,
+          },
+          unstreamed: true,
+          request: openAIMessagesRequest,
         });
       }
-      return made(format === 'responses' ? 'responses' : 'chat', url, {
-        ...bearer(key),
-        ...call.headers,
+      const headers = { ...bearer(key), ...extra };
+      if (format === 'responses') {
+        return made({
+          format: 'responses',
+          url,
+          headers,
+          unstreamed: true,
+          request: (opts) => openAIResponsesRequest(opts, url, model, reasoning),
+        });
+      }
+      return made({
+        format: 'chat',
+        url,
+        headers,
+        unstreamed: true,
+        toolless:
+          format === 'custom'
+            ? '이 OpenAI 호환 형식은 도구 호출을 지원하지 않음. Chat Completions 형식을 쓸 것'
+            : undefined,
+        request: (opts) => openAIChatRequest(opts, url, model, reasoning),
       });
     }
     case 'codex':
       if (!credential.refreshToken) {
         return unsigned('ChatGPT 로그인 필요');
       }
-      return made('responses', CODEX_URL, {}, codexSend(signIn));
+      return made({
+        format: 'responses',
+        url: CODEX_URL,
+        send: codexSend({ ...call, credential, renew: renew.codex }),
+        instructions: CODEX_INSTRUCTIONS,
+        request: (opts) => codexRequest(opts, reasoning),
+      });
     case 'antigravity': {
       if (!credential.refreshToken) {
         return unsigned('Google 로그인 필요');
       }
-      const route = wireModel(id, call.effort);
-      // Under the catalog's name, which no price list prices: the calls count against the account's quota.
-      return made(
-        'gemini',
-        GEMINI_BASE,
-        {},
-        antigravitySend(signIn, route, id),
-        route,
-        `antigravity-${route}`,
-      );
+      const route = wireModel(model, reasoning.effort);
+      return made({
+        format: 'gemini',
+        url: GEMINI_BASE,
+        send: antigravitySend({ ...call, credential, renew: renew.antigravity }, route, model),
+        // Under the catalog's name, which no price list prices: the calls count against the account's quota.
+        id: `antigravity-${route}`,
+        wire: route,
+        request: antigravityRequest,
+      });
     }
   }
 }

@@ -8,7 +8,7 @@ import { ANTIGRAVITY_DEFAULT_MODEL, antigravityModels } from './antigravity.ts';
 import { CODEX_DEFAULT_MODEL, CODEX_MODELS } from './codex.ts';
 import type { AiOperation } from './connections.ts';
 import { providerSchema } from './credentials.ts';
-import type { Credential, Provider } from './credentials.ts';
+import type { CredentialOf, Provider } from './credentials.ts';
 import { decisionModels, decisionProviderOf } from './decide.ts';
 import { REASONING_OVERRIDES, reasoningControls } from './reasoning.ts';
 import type { AiBudget, ReasoningOverride } from './reasoning.ts';
@@ -116,7 +116,7 @@ const OPENROUTER_MIRRORS: Array<OptionGroup> = [
 /** Each provider's models. An Antigravity sign-in's account may have only some of its catalog. */
 const MODELS: Record<
   Provider,
-  (credential?: Pick<Credential, 'models'> | null) => Array<OptionGroup>
+  (credential?: Pick<CredentialOf<'antigravity'>, 'models'> | null) => Array<OptionGroup>
 > = {
   gemini: () => GEMINI,
   firebase: () => GEMINI,
@@ -172,7 +172,7 @@ const DEFAULT_MODEL: Record<Provider, string> = {
  */
 export function providerModels(
   provider: Provider,
-  credential?: Pick<Credential, 'models'> | null,
+  credential?: Pick<CredentialOf<'antigravity'>, 'models'> | null,
   customModels: ReadonlyArray<CustomModel> = [],
 ): Array<OptionGroup> {
   const builtIn = MODELS[provider](credential);

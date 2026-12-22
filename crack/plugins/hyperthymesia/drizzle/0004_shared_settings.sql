@@ -30,3 +30,40 @@ WITH `chats` AS (SELECT `chat_id` FROM `room` UNION SELECT `chat_id` FROM `opt_i
 INSERT INTO `chat_override` (`chat_id`, `name`, `on`)
 SELECT `chat_id`, 'learn', `on` FROM (SELECT `chat_id`, `chat_id` IN (SELECT `chat_id` FROM `learn_consent`) AS `on` FROM `chats`)
 WHERE `on` != (SELECT `value` = '1' FROM `setting` WHERE `name` = 'learn');
+--> statement-breakpoint
+DROP TABLE `encoder_choice`;--> statement-breakpoint
+DROP TABLE `inline_consent`;--> statement-breakpoint
+DROP TABLE `learn_consent`;--> statement-breakpoint
+DROP TABLE `recall_check`;--> statement-breakpoint
+DROP TABLE `reply_check`;--> statement-breakpoint
+DROP TABLE `reply_recall`;--> statement-breakpoint
+DROP TABLE `reroll_opt_out`;
+--> statement-breakpoint
+DELETE FROM `role` WHERE `rev` IN (SELECT r.`id` FROM `revision` r JOIN `node` n ON n.`id` = r.`node_id` WHERE n.`kind` = 'knowledge');
+--> statement-breakpoint
+DELETE FROM `evidence` WHERE `rev` IN (SELECT r.`id` FROM `revision` r JOIN `node` n ON n.`id` = r.`node_id` WHERE n.`kind` = 'knowledge');
+--> statement-breakpoint
+DELETE FROM `cue` WHERE `rev` IN (SELECT r.`id` FROM `revision` r JOIN `node` n ON n.`id` = r.`node_id` WHERE n.`kind` = 'knowledge');
+--> statement-breakpoint
+DELETE FROM `vector_ref` WHERE `rev` IN (SELECT r.`id` FROM `revision` r JOIN `node` n ON n.`id` = r.`node_id` WHERE n.`kind` = 'knowledge');
+--> statement-breakpoint
+DELETE FROM `revision` WHERE `node_id` IN (SELECT `id` FROM `node` WHERE `kind` = 'knowledge');
+--> statement-breakpoint
+DELETE FROM `node` WHERE `kind` = 'knowledge';
+--> statement-breakpoint
+UPDATE `revision` SET `audience` = 'public' WHERE `audience` = 'restricted';
+--> statement-breakpoint
+PRAGMA foreign_keys=OFF;--> statement-breakpoint
+CREATE TABLE `__new_delivery` (
+	`chat_id` text NOT NULL,
+	`message_id` text NOT NULL,
+	`addition` text DEFAULT '' NOT NULL,
+	`reminders` text DEFAULT '[]' NOT NULL,
+	`excluded` text DEFAULT '[]' NOT NULL,
+	PRIMARY KEY(`chat_id`, `message_id`)
+);
+--> statement-breakpoint
+INSERT INTO `__new_delivery`("chat_id", "message_id", "addition", "reminders", "excluded") SELECT "chat_id", "message_id", "addition", "reminders", "excluded" FROM `delivery`;--> statement-breakpoint
+DROP TABLE `delivery`;--> statement-breakpoint
+ALTER TABLE `__new_delivery` RENAME TO `delivery`;--> statement-breakpoint
+PRAGMA foreign_keys=ON;

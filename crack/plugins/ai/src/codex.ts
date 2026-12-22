@@ -8,7 +8,7 @@ import { AbortError } from '@azure/abort-controller';
 import type { AbortSignalLike } from '@azure/abort-controller';
 import { fromBase64Url, toBytes } from '../../lib/binary.ts';
 import { timeoutSignal } from '../../lib/timeout.ts';
-import type { Credential } from './credentials.ts';
+import type { CredentialOf } from './credentials.ts';
 import { isRecord } from '../../lib/util.ts';
 
 const ISSUER = 'https://auth.openai.com';
@@ -39,7 +39,7 @@ export const CODEX_INSTRUCTIONS =
 
 /** What a sign-in stores in its credential. */
 export type CodexTokens = Pick<
-  Credential,
+  CredentialOf<'codex'>,
   'accessToken' | 'refreshToken' | 'expiresAt' | 'accountId' | 'email'
 >;
 

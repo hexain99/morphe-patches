@@ -7,7 +7,8 @@
 // main page's title is left out: it is the story's name, which every rule would then be found by.
 import { size } from './compose/preview.ts';
 import type { RuleDraft } from './store/graph.ts';
-import type { StoryWiki } from './platform/wiki.ts';
+import { plainLine, withoutHtml } from '../../lib/story-wiki.ts';
+import type { StoryWiki } from '../../lib/story-wiki.ts';
 
 /** The rules one page makes. */
 export interface PageRules {
@@ -22,32 +23,6 @@ export interface PageRules {
  * reminders in all.
  */
 const PART = 300;
-
-const ENTITIES: Record<string, string> = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"' };
-
-/** The markdown with HTML tables, breaks, and embeds as plain lines, and character codes as characters. */
-const withoutHtml = (markdown: string): string =>
-  markdown
-    .replace(/<\/tr>|<\/p>|<br\s*\/?>/gi, '\n')
-    .replace(/<\/?(?:iframe|img|table|thead|tbody|tr|th|td|p|div|span)\b[^>]*>/gi, ' ')
-    .replace(/&#x([0-9a-f]{1,5});/gi, (_, code: string) =>
-      String.fromCodePoint(Number.parseInt(code, 16)),
-    )
-    .replace(/&(nbsp|amp|lt|gt|quot);/g, (_, name: string) => ENTITIES[name]);
-
-/** One line as text: links as their names, without images and emphasis. '' for a line that is only a link to another page, a table's rule, or a code fence. */
-function plain(line: string): string {
-  const text = line.replace(/!\[[^\]]*\]\([^)]*\)/g, '').trim();
-  if (/^\[[^[\]]*\]\([^)]*\)$/.test(text) || /^[|:\-\s]*$/.test(text) || text.startsWith('```')) {
-    return '';
-  }
-  return text
-    .replace(/\[([^[\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/(\*\*|~~)(.+?)\1/g, '$2')
-    .replace(/\\([^\p{L}\p{N}\s])/gu, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 /** The lines in parts of at most `PART` code points, where a table that goes on in another part repeats its first row. */
 function parts(lines: ReadonlyArray<string>): Array<string> {
@@ -88,9 +63,9 @@ function sections(name: string, content: string): Array<{ path: string; lines: A
     if (heading) {
       close();
       headings.length = Math.min(headings.length, heading[1].length - 1);
-      headings[heading[1].length - 1] = plain(heading[2]);
+      headings[heading[1].length - 1] = plainLine(heading[2]);
     } else {
-      const text = plain(line);
+      const text = plainLine(line);
       if (text) {
         lines.push(text);
       }

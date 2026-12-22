@@ -10,7 +10,8 @@ import {
   providerLabel,
 } from './credentials.ts';
 import type { Credential, Provider } from './credentials.ts';
-import { decisionProviderOf, defaultDecisionModel } from './decide.ts';
+import { decides, decisionProviderOf, defaultDecisionModel } from './decide.ts';
+import type { DecisionProvider } from './decide.ts';
 import { embeds } from './embed.ts';
 import { defaultModel, describeModel, modelDescriptors, providerModels } from './models.ts';
 import type { AiModel, CustomModel } from './models.ts';
@@ -71,19 +72,19 @@ export type AiResolution =
   | { ok: true; connection: AiConnection }
   | { ok: false; code: AiResolutionCode; reason: string; connection?: AiConnection };
 
-const KEY_NEEDED: Partial<Record<Provider, string>> = {
+const KEY_NEEDED: Record<DecisionProvider, string> = {
   gemini: 'Gemini API 키 필요.',
   openrouter: 'OpenRouter API 키 필요.',
   openai: 'OpenAI 호환 API 키 필요.',
 };
 
 function availabilityOf(credential: Credential): Record<AiOperation, string> {
-  const decide = !decisionProviderOf(credential.provider)
+  const decide = !decides(credential)
     ? '판단 모델 API가 없는 연결.'
     : credential.key
       ? ''
-      : (KEY_NEEDED[credential.provider] ?? 'API 키 필요.');
-  const embed = !embeds(credential.provider)
+      : KEY_NEEDED[credential.provider];
+  const embed = !embeds(credential)
     ? '임베딩 API가 없는 연결.'
     : credential.provider === 'openai'
       ? credential.baseUrl
@@ -109,11 +110,15 @@ export function connectionOf(
       OPERATIONS.filter(
         (operation) =>
           operation === 'generate' ||
-          (operation === 'decide' ? decisionProviderOf(provider) !== null : embeds(provider)),
+          (operation === 'decide' ? decides(credential) : embeds(credential)),
       ),
     ),
     availability: Object.freeze(availabilityOf(credential)),
-    models: providerModels(provider, credential, customModels),
+    models: providerModels(
+      provider,
+      credential.provider === 'antigravity' ? credential : undefined,
+      customModels,
+    ),
     defaultModel: defaultModel(provider),
   });
 }

@@ -28,7 +28,7 @@ import {
   providerLabel,
   readCredentials,
 } from './credentials.ts';
-import type { Credential, Provider } from './credentials.ts';
+import type { Credential, CredentialOf, Provider } from './credentials.ts';
 import { createGenerate } from './generate.ts';
 import { customModelOf, CUSTOM_MODELS_DOCUMENT, readCustomModels } from './models.ts';
 import type { CustomModel } from './models.ts';
@@ -88,7 +88,7 @@ export interface AiStore extends Omit<Ai, keyof AiHelpers | keyof AiPicker> {
   /** The credentials as they are now, with what a request is made with. Other plugins get `connections()`. */
   credentials(): ReadonlyArray<Credential>;
   /** Adds an empty credential for the provider, named after it, and returns it. */
-  add(provider: Provider): Credential;
+  add<P extends Provider>(provider: P): CredentialOf<P>;
   /** Stores a changed credential in place of the one with its ID. */
   change(credential: Credential): void;
   remove(id: string): void;
@@ -242,7 +242,9 @@ export function createAi(platform: AiPlatform): AiStore {
   function signedIn(id: string, tokens: Partial<Credential>): void {
     save(
       credentials.map((credential) =>
-        credential.id === id ? { ...credential, ...tokens } : credential,
+        credential.id === id
+          ? credentialOf(credential.id, credential.provider, { ...credential, ...tokens })
+          : credential,
       ),
     );
   }
@@ -450,11 +452,12 @@ export function createAi(platform: AiPlatform): AiStore {
       );
     },
     async antigravityQuota(id, signal) {
-      let credential = credentials.find((stored) => stored.id === id);
-      if (!credential?.refreshToken) {
+      const found = stored(id);
+      if (found?.provider !== 'antigravity' || !found.refreshToken) {
         throw new Error('Google 로그인 필요');
       }
-      const renew = async (from: Credential): Promise<Credential> => {
+      let credential = found;
+      const renew = async (from: typeof found): Promise<typeof found> => {
         const tokens = await refreshAntigravityTokens(fetch, from).catch((error: unknown) => {
           throw new Error(`Google 로그인 갱신 실패. 다시 로그인할 것: ${errorMessage(error)}`);
         });

@@ -1,27 +1,21 @@
 // A credential as the rows of the settings screen (ui.tsx), described as data.
 import type { Option } from '../../lib/kit.tsx';
+import type { AntigravityTokens } from './antigravity.ts';
+import type { CodexTokens } from './codex.ts';
 import { credentialOf } from './credentials.ts';
-import type { Credential, Provider } from './credentials.ts';
+import type { Credential, CredentialOf, Provider } from './credentials.ts';
 
-/** The fields of a credential that a row edits. A sign-in's are set by signing in. */
-type FieldKey = Exclude<
-  keyof Credential,
-  | 'id'
-  | 'provider'
-  | 'accessToken'
-  | 'refreshToken'
-  | 'expiresAt'
-  | 'accountId'
-  | 'email'
-  | 'projectId'
-  | 'models'
->;
+/** The fields of a provider's credential that a row edits. A sign-in's are set by signing in. */
+type FieldKeyOf<P extends Provider> = P extends Provider
+  ? Exclude<keyof CredentialOf<P>, 'id' | 'provider' | keyof CodexTokens | keyof AntigravityTokens>
+  : never;
+type FieldKey = FieldKeyOf<Provider>;
 
-export type CredentialField =
-  | { kind: 'select'; key: FieldKey; label: string; desc?: string; options: Array<Option> }
+export type CredentialField<Key extends FieldKey = FieldKey> =
+  | { kind: 'select'; key: Key; label: string; desc?: string; options: Array<Option> }
   | {
       kind: 'text';
-      key: FieldKey;
+      key: Key;
       label: string;
       desc?: string;
       placeholder?: string;
@@ -37,7 +31,7 @@ const NAME: CredentialField = {
 };
 
 /** What each provider takes. */
-const PROVIDER_FIELDS: Record<Provider, Array<CredentialField>> = {
+const PROVIDER_FIELDS: { [P in Provider]: Array<CredentialField<FieldKeyOf<P>>> } = {
   gemini: [
     { kind: 'text', key: 'key', label: 'Gemini API 키', placeholder: 'AIza...', secret: true },
   ],
@@ -120,7 +114,20 @@ export function credentialFields(provider: Provider): Array<CredentialField> {
   return [NAME, ...PROVIDER_FIELDS[provider]];
 }
 
+/** What a row shows: the credential's value of its field. */
+export function fieldValue(credential: Credential, key: FieldKey): string {
+  const values: Partial<Record<FieldKey, string>> = credential;
+  return values[key] ?? '';
+}
+
 /** The credential with one row's value changed. A value the row cannot take leaves its default. */
-export function withField(credential: Credential, key: FieldKey, value: string): Credential {
-  return credentialOf(credential.id, credential.provider, { ...credential, [key]: value });
+export function withField<C extends Credential>(
+  credential: C,
+  key: FieldKey,
+  value: string,
+): CredentialOf<C['provider']> {
+  return credentialOf<C['provider']>(credential.id, credential.provider, {
+    ...credential,
+    [key]: value,
+  });
 }

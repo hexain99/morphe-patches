@@ -5,7 +5,7 @@
 // A story chat's settings screen gets a "대화 텍스트 추출" row after its last settings row, which opens
 // the extractor, a screen of its own drawn with Crack's design system.
 //
-// Unlike the userscript, turns are counted as the "Number chat turns" patch labels them: turn N is
+// Unlike the userscript, turns are counted as the "Show reply details" patch labels them: turn N is
 // the story's Nth reply, with its regenerations and the messages sent before it since the reply
 // before. The opening message and the user's first message are therefore part of turn 1.
 //

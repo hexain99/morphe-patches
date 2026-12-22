@@ -46,7 +46,7 @@ The shared screen manages everything chats have in common:
 
 ## Importing a story's wiki
 
-**"스토리 위키에서 가져오기"** on a chat's "규칙 모음" page adds pages of the story's wiki (오리지널 위키) as rules (`src/platform/wiki.ts`, `src/wiki-rules.ts`). It asks no model and sends nothing but the requests for the pages to Crack.
+**"스토리 위키에서 가져오기"** on a chat's "규칙 모음" page adds pages of the story's wiki (오리지널 위키) as rules (`../lib/story-wiki.ts`, `src/wiki-rules.ts`). It asks no model and sends nothing but the requests for the pages to Crack.
 
 - **When it shows:** opening "규칙 모음" asks Crack for the wiki's main page. The row shows once that page has something to read outside spoilers. It stays hidden when the story has no wiki, and also when Crack cannot be asked; opening the page again asks again.
 - **Where rules go:** each story has one collection for its wiki, made on the first import with the story's name. Its ID is `wiki:<story ID>`, so every chat of the story imports into the same one, also after a rename. Importing turns it on in the chat, at its new release.

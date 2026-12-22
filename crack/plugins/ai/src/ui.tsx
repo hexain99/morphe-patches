@@ -23,10 +23,10 @@ import {
   PROVIDER_OPTIONS,
   providerLabel,
 } from './credentials.ts';
-import type { Credential, Provider } from './credentials.ts';
+import type { Credential, CredentialOf, Provider } from './credentials.ts';
 import { affectedBy, featureUses } from './features.ts';
 import type { FeatureUse } from './features.ts';
-import { credentialFields, withField } from './fields.ts';
+import { credentialFields, fieldValue, withField } from './fields.ts';
 import type { CredentialField } from './fields.ts';
 import { customModelLabel, providerModelIds } from './models.ts';
 import type { CustomModel } from './models.ts';
@@ -45,7 +45,7 @@ import { errorMessage } from '../../lib/util.ts';
 
 function FieldRow(props: { ai: AiStore; credential: Credential; field: CredentialField }) {
   const { ai, credential, field } = props;
-  const value = credential[field.key];
+  const value = fieldValue(credential, field.key);
   // Every edit is stored, so nothing typed is lost when the screen closes.
   const onChange = (next: string) => ai.change(withField(credential, field.key, next));
   return field.kind === 'select' ? (
@@ -74,7 +74,7 @@ function FieldRow(props: { ai: AiStore; credential: Credential; field: Credentia
  * signing in it shows the one-time code and opens the page to enter it at, as `codex login
  * --device-auth` prints them. Closing the screen stops waiting for the code.
  */
-function CodexLogin(props: { ai: AiStore; credential: Credential; children?: Node }) {
+function CodexLogin(props: { ai: AiStore; credential: CredentialOf<'codex'>; children?: Node }) {
   const { ai, credential } = props;
   const { Button, Typo } = crack();
   const { Linking } = native();
@@ -212,7 +212,7 @@ function QuotaBar(props: { reading: QuotaReading }) {
  * What remains of a signed-in Antigravity account's quota, read when the section shows and again on
  * request. Antigravity reports it as a share of each pool's 5-hour and weekly quota, not in tokens.
  */
-function AntigravityQuota(props: { ai: AiStore; credential: Credential }) {
+function AntigravityQuota(props: { ai: AiStore; credential: CredentialOf<'antigravity'> }) {
   const { ai, credential } = props;
   const { Button, View } = crack();
   const [reading, setReading] = useState<{ readings?: Array<QuotaReading>; error?: string } | null>(
@@ -262,7 +262,11 @@ function AntigravityQuota(props: { ai: AiStore; credential: Credential }) {
  * sends the browser to a localhost address that nothing on the phone serves, so the user copies that
  * address from the browser's error page into the box here, as antigravity-auth's paste sign-in asks.
  */
-function AntigravityLogin(props: { ai: AiStore; credential: Credential; children?: Node }) {
+function AntigravityLogin(props: {
+  ai: AiStore;
+  credential: CredentialOf<'antigravity'>;
+  children?: Node;
+}) {
   const { ai, credential } = props;
   const { Button } = crack();
   const { Linking } = native();
@@ -381,7 +385,11 @@ function AntigravityLogin(props: { ai: AiStore; credential: Credential; children
  * which creates a key for this app and shows a code, and the box the user pastes that code into.
  * The key it gives fills the key box.
  */
-function OpenRouterLogin(props: { ai: AiStore; credential: Credential; children?: Node }) {
+function OpenRouterLogin(props: {
+  ai: AiStore;
+  credential: CredentialOf<'openrouter'>;
+  children?: Node;
+}) {
   const { ai, credential } = props;
   const { Button } = crack();
   const { Linking } = native();

@@ -1,4 +1,5 @@
-// Numbers the turns of a story chat: a small "N턴" label at the bottom of each of the story's replies.
+// Labels each of the story's replies in a story chat, at its bottom, with its turn number, its length,
+// when it was written, and the crackers it cost: "4턴 · 2,381자 · 2026.12.21 17:18 · 크래커 163개".
 //
 // Turn N is the story's Nth reply since the chat started. A reply answers the turn named by its
 // parentTurnId: regenerated replies share it, so they keep the number of the reply they replace, and a
@@ -20,15 +21,47 @@
 // already seen, when a reply with a new turn appears, and again every few seconds until the server
 // lists that reply, which can lag behind the socket that delivered it. Until it has counted, replies
 // show no number rather than a wrong one.
+//
+// The length, the time, and the cost are those of the reply on screen, so they change when the player
+// looks at another regenerated reply of the turn. The length leaves out image links, which the chat
+// draws as pictures. The time is when Crack started the reply, which its ID holds. The API gives
+// messages no cost, so it is looked up in the account's usage history (costs.ts), for the messages
+// Crack has loaded. A reply without a charge there, such as a free one, shows no cost. What was found is
+// stored for each chat, so that no reply is looked up twice.
+//
+// A switch in a story chat's settings screen turns the label off for that chat, which also stops the
+// requests for it.
 import { defines } from '../../lib/modules.ts';
 import { Fragment, h, useSyncExternalStore } from '../../lib/react.ts';
 import type { Component, Node } from '../../lib/react.ts';
-import { cursorTrail, isFunction } from '../../lib/util.ts';
+import { registerChatSettingRow, STORY_ADVANCED_SETTINGS_TITLE } from '../../lib/chat-screen.ts';
+import { crackIcon } from '../../lib/crack.ts';
+import { createCrackChat, nativeCrackRequest } from '../../lib/crack-chat.ts';
+import { pluginDocuments } from '../../lib/documents.ts';
+import { cursorTrail, errorMessage, formatCount, isFunction, isRecord } from '../../lib/util.ts';
+import { costFinder, pricedReplies, startedAt, usageHistory } from './costs.ts';
+import { migrations } from './migrations.ts';
+
+const TITLE = '답변 정보';
+const SWITCH = '이 채팅에서 답변 정보 보기';
+
+/** Crack's InformationCircleStroke icon. */
+const SwitchIcon = crackIcon([
+  '0 0 24 24',
+  [
+    ['M11.21 6.51v2h1.6v-2zM14.01 17.1H10.3v-1.6h1.07v-4.02h-.7v-1.6h2.3v5.62h1.04z'],
+    [
+      'M12.01 1.99c-5.534 0-10.02 4.486-10.02 10.02s4.486 10.02 10.02 10.02 10.02-4.486 10.02-10.02S17.544 1.99 12.01 1.99M3.59 12.01a8.42 8.42 0 1 1 16.84 0 8.42 8.42 0 0 1-16.84 0',
+      true,
+    ],
+  ],
+]);
 
 /** A message of a chat, as far as numbering reads it. */
 interface Message {
   _id: string;
   role: string;
+  content?: string;
   parentTurnId?: string;
 }
 
@@ -55,6 +88,9 @@ type UseMessageList = (chatId?: string) => { data?: Array<Message | null> } | nu
 /** Crack's hook for the message being drawn. */
 type UseMessageState = () => { message?: Message | null };
 
+/** Crack's hook for the chat a message is drawn in. A branch's copied messages name the chat they came from. */
+type UseDataState = () => { chatId?: string };
+
 interface ChatState {
   /** Newest first. */
   messages: Array<Message>;
@@ -66,6 +102,16 @@ interface ChatState {
   requested: Set<string>;
   /** Fetches since a requested reply was last missing from the server's newest page. */
   refetches: number;
+  /** The story's name, which the usage history lists its charges under. */
+  title: string;
+  /** The messages Crack has loaded. */
+  loaded: Array<Message | null>;
+  /** What each reply that is not looked up again cost, null without a charge. Undefined until it is read. */
+  settled: Map<string, number | null> | undefined;
+  /** How often each other reply's charge was looked for. */
+  lookups: Map<string, number>;
+  pricing: boolean;
+  pricingFailedAt: number;
 }
 
 /** Crack's design system, as far as the label uses it. */
@@ -84,6 +130,53 @@ function isReply(message: Message | null | undefined): message is Reply {
   return !!message && message.role === 'assistant' && !!message.parentTurnId;
 }
 
+const IMAGE_LINK = /!\[[^\]]*\]\([^)]*\)/g;
+
+function letterCount(content: string): number {
+  return Array.from(content.replace(IMAGE_LINK, '').trim()).length;
+}
+
+function formatTime(time: number): string {
+  const date = new Date(time);
+  const two = (value: number) => String(value).padStart(2, '0');
+  return (
+    `${date.getFullYear()}.${two(date.getMonth() + 1)}.${two(date.getDate())} ` +
+    `${two(date.getHours())}:${two(date.getMinutes())}`
+  );
+}
+
+function labelText(message: Reply, turn: number | undefined, cost: number | undefined): string {
+  const started = startedAt(message._id);
+  return [
+    turn && `${turn}턴`,
+    // A reply still being written has a temporary ID.
+    started && message.content && `${formatCount(letterCount(message.content))}자`,
+    started && formatTime(started),
+    cost !== undefined && `크래커 ${formatCount(cost)}개`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** The chats a stored settings document turns the label off in. */
+function readOff(text: string | null): Array<string> {
+  const settings: unknown = text === null ? null : JSON.parse(text);
+  return isRecord(settings) && Array.isArray(settings.off)
+    ? settings.off.filter((id): id is string => typeof id === 'string')
+    : [];
+}
+
+/** The costs a chat's stored document holds, by reply ID. */
+function readCosts(text: string | null): Map<string, number | null> {
+  const stored: unknown = text === null ? null : JSON.parse(text);
+  return new Map(
+    Object.entries(isRecord(stored) ? stored : {}).filter(
+      (entry): entry is [string, number | null] =>
+        entry[1] === null || typeof entry[1] === 'number',
+    ),
+  );
+}
+
 function errorText(error: unknown): string {
   const stack: unknown =
     typeof error === 'object' && error !== null ? (error as { stack?: unknown }).stack : undefined;
@@ -91,10 +184,10 @@ function errorText(error: unknown): string {
 }
 
 palace.plugin({
-  id: 'chat-turn-numbers',
-  name: 'Number chat turns',
+  id: 'reply-details',
+  name: 'Reply details',
 
-  init({ onCleanup, logger }) {
+  init({ onCleanup, db, logger }) {
     const { getModules, withProps } = palace.modules;
     const { after, instead } = palace.patcher;
 
@@ -105,9 +198,13 @@ palace.plugin({
     // seconds later; Crack itself polls every 3 seconds for it.
     const REFETCH_AFTER_MS = 3 * 1000;
     const MAX_REFETCHES = 5;
+    // How long after its start a reply's charge may still be missing from the usage history.
+    const CHARGED_WITHIN_MS = 5 * 60 * 1000;
 
     // parentTurnId -> turn number, for every chat seen.
     const turnNumbers = new Map<string, number>();
+    // Message ID -> crackers, for every reply whose charge was found.
+    const costs = new Map<string, number>();
     const listeners = new Set<() => void>();
     let notifyScheduled = false;
 
@@ -133,6 +230,56 @@ palace.plugin({
     let getChatMessageList: GetChatMessageList | undefined;
     const chats = new Map<string, ChatState>();
 
+    const documents = pluginDocuments(db, migrations);
+    // The chats the label is turned off in. Undefined until they are read, when no chat shows it.
+    let off: Set<string> | undefined;
+    let writing: Promise<unknown> = Promise.resolve();
+    const isOn = (chatId: string) => off !== undefined && !off.has(chatId);
+    void documents
+      .read('settings')
+      .then(readOff)
+      .catch((error: unknown) => {
+        logger.error(`Cannot read the settings: ${errorMessage(error)}`);
+        return [];
+      })
+      .then((chatIds) => {
+        off = new Set(chatIds);
+        chats.forEach((chat, chatId) => follow(chatId, chat));
+        notify();
+      });
+
+    function toggle(chatId: string) {
+      if (!off) {
+        return;
+      }
+      if (!off.delete(chatId)) {
+        off.add(chatId);
+      }
+      const chat = chats.get(chatId);
+      if (chat) {
+        follow(chatId, chat);
+      }
+      notify();
+      const text = JSON.stringify({ off: [...off] });
+      writing = writing
+        .then(() => documents.write('settings', text))
+        .catch((error: unknown) =>
+          logger.error(`Cannot save the settings: ${errorMessage(error)}`),
+        );
+    }
+
+    onCleanup(
+      registerChatSettingRow({
+        section: TITLE,
+        crackSection: () => STORY_ADVANCED_SETTINGS_TITLE,
+        shows: (chat) => chat.kind === 'episode',
+        title: SWITCH,
+        icon: SwitchIcon,
+        value: (chat) => isOn(chat.chatId),
+        onPress: (chat) => toggle(chat.chatId),
+      }),
+    );
+
     function chatState(chatId: string): ChatState {
       let chat = chats.get(chatId);
       if (!chat) {
@@ -144,6 +291,12 @@ palace.plugin({
           failedAt: 0,
           requested: new Set(),
           refetches: 0,
+          title: '',
+          loaded: [],
+          settled: undefined,
+          lookups: new Map(),
+          pricing: false,
+          pricingFailedAt: 0,
         };
         chats.set(chatId, chat);
       }
@@ -174,7 +327,12 @@ palace.plugin({
     /** Fetches the chat's messages newer than those already seen, all of them the first time. */
     function sync(chatId: string, chat: ChatState): boolean {
       const fetchPage = getChatMessageList;
-      if (chat.syncing || !fetchPage || Date.now() - chat.failedAt < RETRY_AFTER_MS) {
+      if (
+        !isOn(chatId) ||
+        chat.syncing ||
+        !fetchPage ||
+        Date.now() - chat.failedAt < RETRY_AFTER_MS
+      ) {
         return false;
       }
       chat.syncing = true;
@@ -256,6 +414,111 @@ palace.plugin({
       timers.add(timer);
     }
 
+    const request = nativeCrackRequest();
+    const crack = createCrackChat(request);
+    const findCosts = costFinder(usageHistory(request));
+
+    /** The chat's stored costs, which the first call reads and shows. */
+    async function settledCosts(chatId: string, chat: ChatState) {
+      if (!chat.settled) {
+        chat.settled = await documents
+          .read(`costs:${chatId}`)
+          .then(readCosts)
+          .catch((error: unknown) => {
+            logger.error(`Cannot read the costs of chat ${chatId}: ${errorMessage(error)}`);
+            return new Map<string, number | null>();
+          });
+        chat.settled.forEach((cost, id) => {
+          if (cost !== null) {
+            costs.set(id, cost);
+          }
+        });
+        notify();
+      }
+      return chat.settled;
+    }
+
+    /** Looks up what the loaded replies cost, and a new reply's again until it is charged. */
+    async function price(chatId: string, chat: ChatState): Promise<void> {
+      if (!isOn(chatId)) {
+        return;
+      }
+      const unsettled = () =>
+        pricedReplies(chat.loaded.filter(isReply)).filter(
+          ({ id }) => !chat.settled?.has(id) && (chat.lookups.get(id) ?? 0) < MAX_REFETCHES,
+        );
+      if (
+        chat.pricing ||
+        !unsettled().length ||
+        Date.now() - chat.pricingFailedAt < RETRY_AFTER_MS
+      ) {
+        return;
+      }
+      chat.pricing = true;
+      try {
+        const settled = await settledCosts(chatId, chat);
+        const wanted = unsettled();
+        if (wanted.length) {
+          chat.title ||= await crack.title(chatId);
+          if (!chat.title) {
+            throw new Error('the story has no name');
+          }
+          const found = await findCosts(wanted, chat.title);
+          const settledBefore = settled.size;
+          for (const { id, start } of wanted) {
+            const cost = found.get(id);
+            if (cost !== undefined) {
+              costs.set(id, cost);
+            }
+            if (cost !== undefined || Date.now() - start > CHARGED_WITHIN_MS) {
+              settled.set(id, cost ?? null);
+            } else {
+              chat.lookups.set(id, (chat.lookups.get(id) ?? 0) + 1);
+            }
+          }
+          if (found.size) {
+            notify();
+          }
+          if (settled.size > settledBefore) {
+            await documents
+              .write(`costs:${chatId}`, JSON.stringify(Object.fromEntries(settled)))
+              .catch((error: unknown) =>
+                logger.error(`Cannot save the costs of chat ${chatId}: ${errorMessage(error)}`),
+              );
+          }
+        }
+      } catch (error) {
+        chat.pricing = false;
+        chat.pricingFailedAt = Date.now();
+        logger.error(`Cannot read what chat ${chatId} cost: ${errorText(error)}`);
+        return;
+      }
+      // Replies loaded meanwhile wait for this too.
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        chat.pricing = false;
+        void price(chatId, chat);
+      }, REFETCH_AFTER_MS);
+      timers.add(timer);
+    }
+
+    /** Counts and prices what Crack has loaded of a chat and is not counted or priced yet. */
+    function follow(chatId: string, chat: ChatState) {
+      void price(chatId, chat);
+      // Replies of turns not counted yet, such as one just sent. Each starts one fetch, which
+      // refetchLater repeats while the server does not list the reply.
+      const unknown = chat.loaded
+        .filter(isReply)
+        .map((message) => message.parentTurnId)
+        .filter((key) => !turnNumbers.has(key) && !chat.requested.has(key));
+      if ((!chat.synced || unknown.length) && sync(chatId, chat)) {
+        unknown.forEach((key) => chat.requested.add(key));
+        if (unknown.length) {
+          chat.refetches = 0;
+        }
+      }
+    }
+
     onCleanup(
       getModules(
         defines<{ getChatMessageList: GetChatMessageList }>({ getChatMessageList: isFunction }),
@@ -280,22 +543,8 @@ palace.plugin({
                 return;
               }
               const chat = chatState(chatId);
-              // Replies of turns not counted yet, such as one just sent. Each starts one fetch, which
-              // refetchLater repeats while the server does not list the reply.
-              const unknown = data
-                .filter(
-                  (message): message is Reply =>
-                    isReply(message) &&
-                    !turnNumbers.has(message.parentTurnId) &&
-                    !chat.requested.has(message.parentTurnId),
-                )
-                .map((message) => message.parentTurnId);
-              if ((!chat.synced || unknown.length) && sync(chatId, chat)) {
-                unknown.forEach((key) => chat.requested.add(key));
-                if (unknown.length) {
-                  chat.refetches = 0;
-                }
-              }
+              chat.loaded = data;
+              follow(chatId, chat);
             }),
           );
           logger.log(`Counting story chat turns in module ${id}`);
@@ -330,16 +579,29 @@ palace.plugin({
       ),
     );
 
+    let useEpisodeChatDataState: UseDataState | undefined;
+    onCleanup(
+      getModules(
+        defines<{ useEpisodeChatDataState: UseDataState }>({ useEpisodeChatDataState: isFunction }),
+        (exports) => {
+          useEpisodeChatDataState = exports.useEpisodeChatDataState;
+        },
+        { max: 1 },
+      ),
+    );
+
     // Inside the footer's 16-point side padding, lines up with the story text's 20. The text is styled
     // like the reroll counter in the footer (RerollStatus), one size smaller.
-    function TurnLabel({ turn }: { turn: number }) {
+    function ReplyLabel({ text }: { text: string }) {
       if (!designSystem) {
         return null;
       }
       const { View, Typo } = designSystem;
       return (
         <View ph={4} pt={8}>
-          <Typo size="xs" weight="medium" leading="none" fontColor="lineGray2">{`${turn}턴`}</Typo>
+          <Typo size="xs" weight="medium" leading="none" fontColor="lineGray2">
+            {text}
+          </Typo>
         </View>
       );
     }
@@ -362,23 +624,29 @@ palace.plugin({
               const message = useEpisodeChatMessageState
                 ? useEpisodeChatMessageState().message
                 : undefined;
-              const key = isReply(message) ? message.parentTurnId : undefined;
+              const reply = isReply(message) ? message : undefined;
+              const chatId = useEpisodeChatDataState?.().chatId;
+              const on = useSyncExternalStore(subscribe, () => !!chatId && isOn(chatId));
               const turn = useSyncExternalStore(subscribe, () =>
-                key ? turnNumbers.get(key) : undefined,
+                reply ? turnNumbers.get(reply.parentTurnId) : undefined,
+              );
+              const cost = useSyncExternalStore(subscribe, () =>
+                reply ? costs.get(reply._id) : undefined,
               );
               const footer = original(...args);
-              if (!turn) {
+              const text = on && reply && labelText(reply, turn, cost);
+              if (!text) {
                 return footer;
               }
               return (
                 <Fragment>
                   {footer}
-                  <TurnLabel turn={turn} />
+                  <ReplyLabel text={text} />
                 </Fragment>
               );
             }),
           );
-          logger.log(`Numbering story chat turns in module ${id}`);
+          logger.log(`Labeling story chat replies in module ${id}`);
         },
         { max: 1 },
       ),

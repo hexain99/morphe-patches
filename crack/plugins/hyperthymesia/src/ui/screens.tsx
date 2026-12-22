@@ -8,7 +8,7 @@
 // opens and when it comes back on top, so it shows what the screens above it changed.
 import { wikiCollectionId } from '../app.ts';
 import type { App } from '../app.ts';
-import type { StoryWiki } from '../platform/wiki.ts';
+import type { StoryWiki } from '../../../lib/story-wiki.ts';
 import { packBytes } from '../embed/packs.ts';
 import { indexStatus } from '../embed/semantic.ts';
 import type { IndexStatus, PackState } from '../embed/semantic.ts';

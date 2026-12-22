@@ -12,9 +12,8 @@ import {
 } from './antigravity.ts';
 import { isError, logged, post } from './call.ts';
 import type { Answered } from './call.ts';
-import type { Credential } from './credentials.ts';
+import type { CredentialOf, SignInCredential } from './credentials.ts';
 import { needsRenewal } from './renew.ts';
-import type { Renew } from './renew.ts';
 import type { AiError } from './result.ts';
 import { sseData } from './util.ts';
 import {
@@ -33,13 +32,14 @@ export interface Outgoing {
 /** Sends one request, and resolves to its answer or to why there is none. Never rejects. */
 export type Send = (request: Outgoing) => Promise<Answered | AiError>;
 
-export interface SignIn {
+export interface SignIn<C extends SignInCredential> {
   fetch: typeof globalThis.fetch;
   /** Per request. */
   timeoutMs: number;
   signal?: AbortSignalLike | null;
-  credential: Credential;
-  renew: Renew;
+  credential: C;
+  /** The sign-in with a new access token. Rejects when the provider turns the refresh token away. */
+  renew: (credential: C) => Promise<C>;
   /** Told what the result of a call leaves out: what a provider wrote, and why a renewal failed. */
   warn: (message: string) => void;
   /** Told each time a request is sent again with a renewed token or to another host. */
@@ -59,9 +59,9 @@ function parse(body: string): Record<string, unknown> {
  * Sends with the sign-in's access token: renewed first when it is about to expire, and once more,
  * with the request sent again, when the server turns it away.
  */
-function signedSend(
-  signIn: SignIn,
-  attempt: (signedIn: Credential, request: Outgoing) => Promise<Answered | AiError>,
+function signedSend<C extends SignInCredential>(
+  signIn: SignIn<C>,
+  attempt: (signedIn: C, request: Outgoing) => Promise<Answered | AiError>,
   renewalFailed: string,
 ): Send {
   let signedIn = signIn.credential;
@@ -120,7 +120,7 @@ export function readCodexResponse(body: string): Record<string, unknown> {
 }
 
 /** A ChatGPT sign-in: the Responses request, streamed as Codex's backend requires, with the Codex CLI's headers. */
-export function codexSend(signIn: SignIn): Send {
+export function codexSend(signIn: SignIn<CredentialOf<'codex'>>): Send {
   return signedSend(
     signIn,
     async (tokens, request) => {
@@ -164,7 +164,11 @@ export function codexSend(signIn: SignIn): Send {
  * the route `model`, to the daily host and then, when that is out of capacity, down, or out of
  * reach, to production. One Send is one conversation.
  */
-export function antigravitySend(signIn: SignIn, model: string, requested: string): Send {
+export function antigravitySend(
+  signIn: SignIn<CredentialOf<'antigravity'>>,
+  model: string,
+  requested: string,
+): Send {
   const session = antigravitySession();
   return signedSend(
     signIn,

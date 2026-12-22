@@ -6,7 +6,7 @@
 import type { AbortSignalLike } from '@azure/abort-controller';
 import { isRecord } from '../../lib/util.ts';
 import { isError, logged, missingConnection, post, refused, retrying, unreadable } from './call.ts';
-import type { Credential, Provider } from './credentials.ts';
+import type { Credential, CredentialOf } from './credentials.ts';
 import type { AiFeatureRef } from './features.ts';
 import type { Usage } from './generate.ts';
 import type { AiEmbedding, AiError, AiResult } from './result.ts';
@@ -44,9 +44,9 @@ export type Embed = (
   options: EmbedOptions,
 ) => Promise<AiResult<AiEmbedding>>;
 
-/** Whether a provider has an embedding API this plugin calls. */
-export const embeds = (provider: Provider): provider is 'gemini' | 'openai' =>
-  provider === 'gemini' || provider === 'openai';
+/** Whether a credential's provider has an embedding API this plugin calls. */
+export const embeds = (credential: Credential): credential is CredentialOf<'gemini' | 'openai'> =>
+  credential.provider === 'gemini' || credential.provider === 'openai';
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const MAX_RETRIES = 5;
@@ -117,7 +117,7 @@ function geminiWire(
 }
 
 function openAIWire(
-  credential: Credential,
+  credential: CredentialOf<'openai'>,
   texts: ReadonlyArray<string>,
   { model, dimensions }: EmbedOptions,
 ): Wire {
@@ -148,6 +148,30 @@ function openAIWire(
     },
     tokens: (body) => num(fieldOf(body.usage, 'prompt_tokens')),
   };
+}
+
+/** The request to the credential's embedding API, or why it cannot be asked. */
+function wireOf(
+  credential: Credential,
+  texts: ReadonlyArray<string>,
+  opts: EmbedOptions,
+): Wire | AiError {
+  switch (credential.provider) {
+    case 'gemini':
+      return credential.key
+        ? geminiWire(credential.key, texts, opts)
+        : { code: 'authentication', message: 'API 키 없음', retryable: false };
+    case 'openai':
+      return credential.baseUrl
+        ? openAIWire(credential, texts, opts)
+        : { code: 'unsupported-operation', message: '연결에 URL 없음', retryable: false };
+    default:
+      return {
+        code: 'unsupported-operation',
+        message: '임베딩 API가 없는 연결',
+        retryable: false,
+      };
+  }
 }
 
 /** The vectors of an answer, or why they cannot be used. */
@@ -202,31 +226,14 @@ export function createEmbed(
     if (!credential) {
       return failed(missingConnection());
     }
-    if (!embeds(credential.provider)) {
-      return failed({
-        code: 'unsupported-operation',
-        message: '임베딩 API가 없는 연결',
-        retryable: false,
-      });
-    }
-    if (credential.provider === 'gemini' && !credential.key) {
-      return failed({ code: 'authentication', message: 'API 키 없음', retryable: false });
-    }
-    if (credential.provider === 'openai' && !credential.baseUrl) {
-      return failed({
-        code: 'unsupported-operation',
-        message: '연결에 URL 없음',
-        retryable: false,
-      });
+    const wire = wireOf(credential, texts, opts);
+    if (isError(wire)) {
+      return failed(wire);
     }
     if (!texts.length) {
       return { ok: true, value: { vectors: [] }, usage, retries: 0 };
     }
 
-    const wire =
-      credential.provider === 'gemini'
-        ? geminiWire(credential.key, texts, opts)
-        : openAIWire(credential, texts, opts);
     const body = JSON.stringify(wire.body);
     /** Sends the request once. */
     const attempt = async (): Promise<{ value: AiEmbedding } | AiError> => {

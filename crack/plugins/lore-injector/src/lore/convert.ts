@@ -1,10 +1,12 @@
-// 로어 추출/변환 > 지식 변환: turns source material, pasted text or a web page, into a new lore pack
-// with a model. Follows the userscript's importFromText and importFromUrl: the text goes in pieces
-// of 3,000 characters, each asked about with its import prompt, and the entries every piece gave
-// are stored together only when every piece answered.
+// 로어 추출/변환 > 지식 변환: turns source material, pasted text, a web page, or the wiki of the
+// chat's story, into a new lore pack with a model. Follows the userscript's importFromText and
+// importFromUrl: the text goes in pieces of 3,000 characters, each asked about with its import
+// prompt, and the entries every piece gave are stored together only when every piece answered.
 import type { Ai } from '../../../ai/src/api.ts';
 import type { BackgroundHold } from '../../../lib/background.ts';
 import type { AbortSignalLike } from '@azure/abort-controller';
+import { plainLine, withoutHtml } from '../../../lib/story-wiki.ts';
+import type { StoryWiki } from '../../../lib/story-wiki.ts';
 import { timedOut, timeoutSignal } from '../../../lib/timeout.ts';
 import { errorMessage, sleep } from '../../../lib/util.ts';
 import { mergeImportedEntries, normalizeLoreEntry } from '../core/lore.ts';
@@ -68,23 +70,38 @@ export interface ConvertReport {
   embed: EmbedResult | null;
 }
 
+const CONVERTING = {
+  textImport: '텍스트를 로어로 변환 중',
+  urlImport: 'URL 내용을 로어로 변환 중',
+  wikiImport: '위키를 로어로 변환 중',
+};
+
+/** What a conversion turns into lore, as the cost log names it. */
+export type ConvertSource = keyof typeof CONVERTING;
+
+/** A conversion, going or finished. A new object each time it changes. */
+export interface Conversion {
+  source: ConvertSource;
+  /** The chat it was started in. */
+  chatKey: string;
+  startedAt: number;
+  /** What it is doing, or did last. */
+  step: string;
+  /** What it did, or the reason it failed to show the user. Null while it goes. */
+  outcome: { report: ConvertReport } | { error: string } | null;
+}
+
 export interface Converter {
   /** Converts the text into entries of the pack, which it switches on for the chat. Rejects with the reason to show the user. */
-  fromText(
-    text: string,
-    packName: string,
-    chatKey: string,
-    onProgress?: (step: string) => void,
-  ): Promise<ConvertReport>;
+  fromText(text: string, packName: string, chatKey: string): Promise<ConvertReport>;
   /** Reads the page at the URL as text and converts it as fromText does. */
-  fromUrl(
-    url: string,
-    packName: string,
-    chatKey: string,
-    onProgress?: (step: string) => void,
-  ): Promise<ConvertReport>;
-  /** Whether a conversion is going. One runs at a time. */
-  running(): boolean;
+  fromUrl(url: string, packName: string, chatKey: string): Promise<ConvertReport>;
+  /** Converts the text of a story's wiki pages (`wikiText`) as fromText does. */
+  fromWiki(text: string, packName: string, chatKey: string): Promise<ConvertReport>;
+  /** The conversion going, or else the last one since the app started. One runs at a time. */
+  conversion(): Conversion | null;
+  /** Calls back when `conversion` changes. Returns the undo. */
+  onChange(listener: () => void): () => void;
   /** Cuts off the conversion in progress, which then stores nothing. */
   stop(): void;
 }
@@ -99,6 +116,15 @@ function htmlToText(html: string): string {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
+
+/** The text of a wiki's pages: each under its title, without images, embeds, and the addresses of links. '' for pages that hold nothing else. */
+export const wikiText = (pages: StoryWiki['pages']): string =>
+  pages
+    .flatMap(({ title, content }) => {
+      const lines = withoutHtml(content).split('\n').map(plainLine).filter(Boolean);
+      return lines.length ? [[`# ${title.trim()}`, ...lines].join('\n')] : [];
+    })
+    .join('\n\n');
 
 /** The prompt for one piece: the user's import prompt and schema when they wrote them, and DeepSeek's own prompt for DeepSeek. */
 function importPrompt(config: Config, source: string): string {
@@ -160,26 +186,48 @@ export function createConverter(deps: ConverterDeps): Converter {
   const wait = deps.wait || sleep;
   const backoffMs = deps.backoffMs ?? 1000;
   let current: { abort(): void } | null = null;
+  let conversion: Conversion | null = null;
+  const listeners = new Set<() => void>();
+  const show = (next: Conversion) => {
+    conversion = next;
+    listeners.forEach((listener) => listener());
+  };
 
-  async function run<T>(
-    title: string,
-    onProgress: (step: string) => void,
-    task: (signal: AbortSignalLike, onProgress: (step: string) => void) => Promise<T>,
-  ): Promise<T> {
+  async function run(
+    source: ConvertSource,
+    chatKey: string,
+    task: (signal: AbortSignalLike, onProgress: (step: string) => void) => Promise<ConvertReport>,
+  ): Promise<ConvertReport> {
     if (current) {
       throw new Error('이미 지식 변환이 진행 중입니다. 완료 후 다시 시도해 주세요.');
     }
     const control = new AbortController();
     current = control;
-    const hold = deps.keepRunning?.(title) ?? null;
+    const hold = deps.keepRunning?.('로어 변환 중') ?? null;
+    let shown: Conversion = {
+      source,
+      chatKey,
+      startedAt: now(),
+      step: '준비 중',
+      outcome: null,
+    };
+    show(shown);
+    let outcome: Conversion['outcome'] = null;
     try {
-      return await task(control.signal, (step) => {
+      const report = await task(control.signal, (step) => {
         hold?.progress(step);
-        onProgress(step);
+        shown = { ...shown, step };
+        show(shown);
       });
+      outcome = { report };
+      return report;
+    } catch (error) {
+      outcome = { error: errorMessage(error) };
+      throw error;
     } finally {
       hold?.release();
       current = null;
+      show({ ...shown, outcome });
     }
   }
 
@@ -213,7 +261,7 @@ export function createConverter(deps: ConverterDeps): Converter {
     text: string,
     requestedName: string,
     chatKey: string,
-    feature: 'textImport' | 'urlImport',
+    feature: ConvertSource,
     signal: AbortSignalLike,
     onProgress: (step: string) => void,
   ): Promise<ConvertReport> {
@@ -239,7 +287,7 @@ export function createConverter(deps: ConverterDeps): Converter {
     for (let at = 0; at < text.length; at += CHUNK_CHARS) {
       chunks.push(text.slice(at, at + CHUNK_CHARS));
     }
-    const label = feature === 'urlImport' ? 'URL 내용을 로어로 변환 중' : '텍스트를 로어로 변환 중';
+    const label = CONVERTING[feature];
     const apiType = config.autoExtApiType || 'key';
     const opts = buildGenerationOpts(
       config,
@@ -369,12 +417,12 @@ export function createConverter(deps: ConverterDeps): Converter {
   }
 
   return {
-    fromText: (text, packName, chatKey, onProgress = () => {}) =>
-      run('로어 변환 중', onProgress, (signal, step) =>
-        convert(text.trim(), packName, chatKey, 'textImport', signal, step),
+    fromText: (text, packName, chatKey) =>
+      run('textImport', chatKey, (signal, onProgress) =>
+        convert(text.trim(), packName, chatKey, 'textImport', signal, onProgress),
       ),
-    fromUrl: (url, packName, chatKey, onProgress = () => {}) =>
-      run('로어 변환 중', onProgress, async (signal, onProgress) => {
+    fromUrl: (url, packName, chatKey) =>
+      run('urlImport', chatKey, async (signal, onProgress) => {
         if (!packName.trim()) {
           throw new Error('저장할 로어팩 이름을 입력해 주세요.');
         }
@@ -386,7 +434,15 @@ export function createConverter(deps: ConverterDeps): Converter {
         }
         return convert(text, packName, chatKey, 'urlImport', signal, onProgress);
       }),
-    running: () => !!current,
+    fromWiki: (text, packName, chatKey) =>
+      run('wikiImport', chatKey, (signal, onProgress) =>
+        convert(text, packName, chatKey, 'wikiImport', signal, onProgress),
+      ),
+    conversion: () => conversion,
+    onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     stop: () => current?.abort(),
   };
 }

@@ -14,7 +14,6 @@ import {
   buildReviewPrompt,
   cleanupOutput,
   connectionChoice,
-  formatCount,
   generate,
   LEVEL_LABELS,
   modelSetting,
@@ -24,6 +23,7 @@ import {
   ratioText,
 } from './ai.ts';
 import type { Level, Purpose, Settings } from './ai.ts';
+import { formatCount } from '../../lib/util.ts';
 import { crack, findCopy } from './crack.ts';
 
 /** Crack's user note field, as the screen renders it now. */

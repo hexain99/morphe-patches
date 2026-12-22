@@ -25,7 +25,7 @@ export interface ChatMemories {
  * `status` is the HTTP status when the server answered with an error.
  */
 export type CrackRequest = (
-  client: 'CrackGen' | 'Crack',
+  client: 'CrackGen' | 'Crack' | 'CrackCash',
   method: 'get' | 'patch',
   path: string,
   data?: Record<string, unknown>,

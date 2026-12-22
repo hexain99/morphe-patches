@@ -158,6 +158,7 @@ const FEATURE_LABELS: Partial<Record<string, string>> = {
   batchExtractRetry: '실패 구간 재시도',
   temporalExtract: '장면 기억',
   urlImport: 'URL 가져오기',
+  wikiImport: '위키 가져오기',
   textImport: '텍스트 변환',
   refine: '교정',
   refineDecision: '교정 판단',

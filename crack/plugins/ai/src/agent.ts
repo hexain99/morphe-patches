@@ -6,18 +6,15 @@ import type { AbortSignalLike } from '@azure/abort-controller';
 import { Flow, Node } from 'pocketflow';
 import { errorMessage } from '../../lib/util.ts';
 import { cancelled, isError, logged, missingConnection, retrying, unreadable } from './call.ts';
-import { CODEX_INSTRUCTIONS } from './codex.ts';
-import { normalizeOpenAIFormat } from './credentials.ts';
 import type { Credential } from './credentials.ts';
 import type { AiFeatureRef } from './features.ts';
-import { reasoningFor, reasoningShapes } from './generate.ts';
 import type { Usage } from './generate.ts';
-import { defaultModel } from './models.ts';
 import type { CustomModel } from './models.ts';
 import { textOf } from './protocol.ts';
 import type { Answer, Said, ToolOutcome } from './protocol.ts';
 import { providerModel } from './provider.ts';
 import type { Renew } from './renew.ts';
+import type { Shape } from './request.ts';
 import type { AiError, AiResult } from './result.ts';
 
 /** A tool the model may call. */
@@ -162,23 +159,15 @@ export function createAgent(
     if (signal?.aborted) {
       return failed(cancelled());
     }
-    const format =
-      credential.provider === 'openai' ? normalizeOpenAIFormat(credential.format) : undefined;
-    if (format === 'custom') {
-      return failed({
-        code: 'unsupported-operation',
-        message: '이 OpenAI 호환 형식은 도구 호출을 지원하지 않음. Chat Completions 형식을 쓸 것',
-        retryable: false,
-      });
-    }
-    const reasoning = reasoningFor(opts, credential, options.customModels?.() ?? []);
     const made = providerModel({
+      credential,
+      customModels: options.customModels?.() ?? [],
       fetch,
       timeoutMs: opts.timeoutMs ?? 90_000,
       signal,
-      credential,
       model: opts.model,
-      effort: reasoning.effort,
+      reasoning: opts.reasoning,
+      reasoningBudget: opts.reasoningBudget,
       renew,
       warn,
       resent: () => {
@@ -188,21 +177,19 @@ export function createAgent(
     if (isError(made)) {
       return failed(made);
     }
+    if (made.toolless) {
+      return failed({ code: 'unsupported-operation', message: made.toolless, retryable: false });
+    }
     transcript.model = made.id;
     changed();
 
     // A run that asks for no reasoning states none, so the model thinks as it does by itself.
-    const shapes: ReturnType<typeof reasoningShapes> =
+    const shapes: Array<Pick<Shape, 'optional' | 'reasoning'>> =
       (opts.reasoning ?? (opts.reasoningBudget == null ? 'default' : 'budget')) === 'default'
         ? [{ optional: false }]
-        : reasoningShapes(credential, opts.model || defaultModel(credential.provider), reasoning);
-    const codex = credential.provider === 'codex';
-    // Codex requires instructions.
-    const system = codex
-      ? [opts.instructions || CODEX_INSTRUCTIONS]
-      : opts.instructions
-        ? [opts.instructions]
-        : [];
+        : made.request({ json: false }).shapes;
+    const instructions = opts.instructions || made.instructions;
+    const system = instructions ? [instructions] : [];
     const tools = Object.entries(opts.tools).map(([name, { description, parameters }]) => ({
       name,
       description,

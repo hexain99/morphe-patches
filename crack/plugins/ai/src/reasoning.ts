@@ -223,56 +223,80 @@ function geminiThinking(
   return thinkingBudget === undefined ? {} : { thinkingBudget };
 }
 
-/** A call's reasoning in its provider's own request options. A provider reads only its own. */
-export interface ProviderReasoning {
-  /** Gemini, also through Firebase. */
-  thinkingConfig?: ThinkingConfig;
-  /** DeepSeek: false turns its thinking off, and `deepSeekReasoning` is "high" or "max" while it is on. */
-  deepSeekThinking?: boolean;
-  deepSeekReasoning?: 'high' | 'max';
-  /** Every other provider: the level, or "off" to leave it out of the request. */
-  effort?: string;
+/** Gemini, also through Firebase. The options are empty when nothing is to be asked. */
+interface GeminiReasoning {
+  thinkingConfig: ThinkingConfig;
 }
+/** DeepSeek's thinking is on at one of two efforts, or off. */
+type DeepSeekReasoning = { thinking: true; effort: 'high' | 'max' } | { thinking: false };
+/** Every other provider takes a level, or "off" to leave it out of the request. */
+interface EffortReasoning {
+  effort: string;
+}
+
+interface Reasonings {
+  gemini: GeminiReasoning;
+  firebase: GeminiReasoning;
+  deepseek: DeepSeekReasoning;
+  anthropic: EffortReasoning;
+  openrouter: EffortReasoning;
+  openai: EffortReasoning;
+  codex: EffortReasoning;
+  antigravity: EffortReasoning;
+}
+/** A call's reasoning in the request options of one provider. */
+export type ReasoningOf<P extends Provider> = Reasonings[P];
+
+/** A call's reasoning as the call names it. */
+interface NamedReasoning {
+  model: string;
+  value: string;
+  budget: number;
+  override?: ReasoningOverride | '';
+}
+
+const geminiReasoning = ({ model, value, budget, override }: NamedReasoning): GeminiReasoning => ({
+  thinkingConfig: geminiThinking(model, geminiKind(model, override), value, budget),
+});
+
+const effortReasoning = ({ value, override }: NamedReasoning): EffortReasoning => ({
+  effort: override === 'none' || value === 'default' || value === 'budget' ? 'off' : value,
+});
+
+const PROVIDER_REASONING: { [P in Provider]: (named: NamedReasoning) => ReasoningOf<P> } = {
+  gemini: geminiReasoning,
+  firebase: geminiReasoning,
+  deepseek: ({ value }) =>
+    value === 'off'
+      ? { thinking: false }
+      : { thinking: true, effort: value === 'max' || value === 'xhigh' ? 'max' : 'high' },
+  anthropic: effortReasoning,
+  openrouter: effortReasoning,
+  openai: effortReasoning,
+  codex: effortReasoning,
+  antigravity: effortReasoning,
+};
 
 /**
  * What a call's reasoning becomes for its provider's request:
  * - Gemini, also through Firebase: a thinking level or a token budget, as the model takes it.
- * - DeepSeek: thinking off, or on at "high" or "max".
+ * - DeepSeek: thinking off, or on at "high" or "max". Any other value is asked at "high".
  * - Claude: its effort. OpenRouter, an OpenAI-compatible server, and Codex: the reasoning effort,
  *   left out for "default" and "off". Antigravity: the model's thinking tier.
- * A value the model does not take asks nothing, so the model thinks as it does by itself.
+ * Apart from DeepSeek's, a value the model does not take asks nothing, so the model thinks as it
+ * does by itself.
  */
-export function providerReasoning(
-  provider: Provider,
+export function providerReasoning<P extends Provider>(
+  provider: P,
   model: string,
   reasoning: string | undefined,
   budget?: number,
   override?: ReasoningOverride | '',
-): ProviderReasoning {
-  const value = clean(reasoning);
-  switch (provider) {
-    case 'gemini':
-    case 'firebase':
-      return {
-        thinkingConfig:
-          override === 'none'
-            ? {}
-            : geminiThinking(model, geminiKind(model, override), value, budget ?? DEFAULT_BUDGET),
-      };
-    case 'deepseek':
-      if (value === 'off') {
-        return { deepSeekThinking: false };
-      }
-      return value === 'high' || value === 'max' || value === 'xhigh'
-        ? { deepSeekThinking: true, deepSeekReasoning: value === 'high' ? 'high' : 'max' }
-        : {};
-    case 'anthropic':
-    case 'antigravity':
-    case 'openrouter':
-    case 'openai':
-    case 'codex':
-      return {
-        effort: override === 'none' || value === 'default' || value === 'budget' ? 'off' : value,
-      };
-  }
+): ReasoningOf<P> {
+  return PROVIDER_REASONING[provider]({
+    model,
+    value: clean(reasoning),
+    budget: budget ?? DEFAULT_BUDGET,
+    override,
+  });
 }

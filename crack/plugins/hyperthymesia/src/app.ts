@@ -16,7 +16,7 @@ import type { Learner } from './learn/learner.ts';
 import { createRanker } from './learn/relevance.ts';
 import type { ChatNotice } from './platform/crack.ts';
 import type { HistoryReader } from './platform/history.ts';
-import type { StoryWiki, WikiReader } from './platform/wiki.ts';
+import type { StoryWiki, WikiReader } from '../../lib/story-wiki.ts';
 import { createRoomChoices, everyRoomChoices } from './room/choice.ts';
 import type { RoomChoices } from './room/choice.ts';
 import { createSwitch } from './room/consent.ts';

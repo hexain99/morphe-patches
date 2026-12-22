@@ -242,7 +242,12 @@ function featureThinkingKey(feature: string | undefined): ThinkingFeature {
   if (feature === 'temporalExtract') {
     return 'temporalExtract';
   }
-  if (feature === 'urlImport' || feature === 'textImport' || feature === 'import') {
+  if (
+    feature === 'urlImport' ||
+    feature === 'wikiImport' ||
+    feature === 'textImport' ||
+    feature === 'import'
+  ) {
     return 'import';
   }
   if (feature === 'merge') {

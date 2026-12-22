@@ -40,7 +40,7 @@ import { encode } from 'qss';
 import { AbortError } from '@azure/abort-controller';
 import type { AbortSignalLike } from '@azure/abort-controller';
 import { timeoutSignal } from '../../lib/timeout.ts';
-import type { Credential } from './credentials.ts';
+import type { CredentialOf } from './credentials.ts';
 import { isRecord } from '../../lib/util.ts';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -122,7 +122,7 @@ function offeredModels(answer: unknown): Array<string> {
 
 /** The catalog as [label, model], without the models a sign-in's account cannot call when it knows which. */
 export function antigravityModels(
-  credential?: Pick<Credential, 'models'> | null,
+  credential?: Pick<CredentialOf<'antigravity'>, 'models'> | null,
 ): Array<[label: string, model: string]> {
   const offered = credential?.models.length ? credential.models : null;
   return offered ? ANTIGRAVITY_MODELS.filter(([, id]) => offered.includes(id)) : ANTIGRAVITY_MODELS;
@@ -146,7 +146,7 @@ export function modelUnavailable(status: number, body: string | undefined): bool
 
 /** What a sign-in stores in its credential. */
 export type AntigravityTokens = Pick<
-  Credential,
+  CredentialOf<'antigravity'>,
   'accessToken' | 'refreshToken' | 'expiresAt' | 'email' | 'projectId' | 'models'
 >;
 
@@ -415,12 +415,15 @@ export async function fetchAntigravityModels(
 }
 
 /** What renewing a sign-in changes. */
-export type RenewedTokens = Pick<Credential, 'accessToken' | 'refreshToken' | 'expiresAt'>;
+export type RenewedTokens = Pick<
+  CredentialOf<'antigravity'>,
+  'accessToken' | 'refreshToken' | 'expiresAt'
+>;
 
 /** A new access token for a sign-in. Google keeps the refresh token unless it sends another. */
 export async function refreshAntigravityTokens(
   fetch: typeof globalThis.fetch,
-  credential: Pick<Credential, 'refreshToken'>,
+  credential: Pick<CredentialOf<'antigravity'>, 'refreshToken'>,
   now = Date.now(),
 ): Promise<RenewedTokens> {
   const r = await fetch(TOKEN_URL, {
@@ -468,7 +471,7 @@ export interface QuotaReading {
  */
 export async function fetchAntigravityQuota(
   fetch: typeof globalThis.fetch,
-  credential: Pick<Credential, 'accessToken' | 'projectId'>,
+  credential: Pick<CredentialOf<'antigravity'>, 'accessToken' | 'projectId'>,
   signal?: AbortSignalLike | null,
 ): Promise<Array<QuotaReading> | null> {
   const body = JSON.stringify({ project: credential.projectId || DEFAULT_PROJECT });

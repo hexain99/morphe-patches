@@ -1,8 +1,9 @@
 // 로어 추출/변환: where, when, and what the injector extracts from a chat, and the button that does it now.
 import type { App } from '../../app.ts';
 import type { ExtractTopic } from '../../defaults.ts';
-import { convertReportLine } from '../../lore/convert.ts';
-import type { ConvertReport } from '../../lore/convert.ts';
+import { CHUNK_CHARS, convertReportLine, wikiText } from '../../lore/convert.ts';
+import type { Conversion, ConvertReport, ConvertSource } from '../../lore/convert.ts';
+import type { StoryWiki } from '../../../../lib/story-wiki.ts';
 import type { BatchOptions, BatchReport, ExtractProgress } from '../../lore/extract.ts';
 import { listPacks } from '../../lore/library.ts';
 import { chatKeyOf } from '../../types.ts';
@@ -11,9 +12,16 @@ import { errorMessage } from '../../../../lib/util.ts';
 import { Fields, note, number, toggle } from '../fields.tsx';
 import type { Field, FieldSection } from '../fields.tsx';
 import { crack } from '../../../../lib/crack.ts';
-import { Note, NumberRow, Section, SelectRow, TextRow } from '../../../../lib/kit.tsx';
+import { LinkRow, Note, NumberRow, Section, SelectRow, TextRow } from '../../../../lib/kit.tsx';
 import type { Option } from '../../../../lib/kit.tsx';
-import { Fragment, h, useEffect, useState, useSyncExternalStore } from '../../../../lib/react.ts';
+import {
+  Fragment,
+  h,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from '../../../../lib/react.ts';
 import type { Screen, Ui } from '../ui.ts';
 
 const TOPICS: Array<[key: ExtractTopic, label: string]> = [
@@ -264,25 +272,26 @@ function BatchExtract(props: { ui: Ui; running: boolean; onDone(): void }) {
   );
 }
 
-/** One way into 지식 변환: a field for the source, the pack's name, and the button that converts. */
-function ConvertForm(props: {
-  ui: Ui;
-  source: { label: string; placeholder: string; multiline?: boolean; missing: string };
-  button: string;
-  busy: boolean;
-  onBusy(busy: boolean): void;
-  convert(
-    source: string,
-    packName: string,
-    onProgress: (step: string) => void,
-  ): Promise<ConvertReport>;
-}) {
-  const { ui, busy } = props;
-  const { Button } = crack();
-  const [source, setSource] = useState('');
-  const [packName, setPackName] = useState('');
-  const [running, setRunning] = useState<{ step: string; startedAt: number } | null>(null);
-  const [status, setStatus] = useState<{ text: string; ok: boolean } | null>(null);
+/** The conversion going, or the last one. Renders again when it changes. */
+const useConversion = (app: App): Conversion | null =>
+  useSyncExternalStore(
+    (onChange) => app.converter.onChange(onChange),
+    () => app.converter.conversion(),
+  );
+
+/** Whether a conversion is going, which holds every convert button. */
+const useConverting = (app: App): boolean => {
+  const conversion = useConversion(app);
+  return !!conversion && !conversion.outcome;
+};
+
+/** How this chat's conversion of the source goes, or went when it was the last one. Nothing otherwise. */
+function ConversionNote(props: { ui: Ui; from: ConvertSource }) {
+  const { ui } = props;
+  const last = useConversion(ui.app);
+  const conversion =
+    last?.source === props.from && last.chatKey === chatKeyOf(ui.chat.chatId) ? last : null;
+  const running = !!conversion && !conversion.outcome;
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!running) {
@@ -291,40 +300,63 @@ function ConvertForm(props: {
     const timer = setTimeout(() => setTick(tick + 1), 1000);
     return () => clearTimeout(timer);
   }, [running, tick]);
+  if (!conversion) {
+    return null;
+  }
+  const { outcome } = conversion;
+  if (!outcome) {
+    const seconds = Math.max(0, Math.floor((Date.now() - conversion.startedAt) / 1000));
+    return <Note text={`에리가 ${conversion.step} (${seconds}초)`} />;
+  }
+  if ('error' in outcome) {
+    return <Note text={outcome.error} tone="error" />;
+  }
+  const { report } = outcome;
+  const ok = report.added > 0 && !(report.embed && 'failed' in report.embed);
+  return <Note text={convertReportLine(report)} tone={ok ? 'ok' : 'error'} />;
+}
 
-  async function run() {
-    if (!source.trim() || !packName.trim()) {
-      ui.alert(props.source.missing);
+/** One way into 지식 변환: a field for the source when the user gives it, the pack's name, and the button that converts. */
+function ConvertForm(props: {
+  ui: Ui;
+  from: ConvertSource;
+  source?: { label: string; placeholder: string; multiline?: boolean };
+  /** What to say when a field is empty. */
+  missing: string;
+  /** The pack's name to start with. */
+  packName?: string;
+  button: string;
+  /** Whether there is nothing to convert yet. */
+  disabled?: boolean;
+  convert(source: string, packName: string): Promise<ConvertReport>;
+}) {
+  const { ui } = props;
+  const { Button } = crack();
+  const [source, setSource] = useState('');
+  const [packName, setPackName] = useState(props.packName ?? '');
+  const conversion = useConversion(ui.app);
+  const converting = useConverting(ui.app);
+
+  function run() {
+    if ((props.source && !source.trim()) || !packName.trim()) {
+      ui.alert(props.missing);
       return;
     }
-    const startedAt = Date.now();
-    props.onBusy(true);
-    setStatus(null);
-    setRunning({ step: '준비 중', startedAt });
-    try {
-      const report = await props.convert(source.trim(), packName.trim(), (step) =>
-        setRunning({ step, startedAt }),
-      );
-      setStatus({
-        text: convertReportLine(report),
-        ok: report.added > 0 && !(report.embed && 'failed' in report.embed),
-      });
-    } catch (error) {
-      setStatus({ text: errorMessage(error), ok: false });
-    }
-    setRunning(null);
-    props.onBusy(false);
+    // ConversionNote shows how it ends, also on a screen opened after this one closed.
+    props.convert(source.trim(), packName.trim()).catch(() => {});
   }
 
   return (
     <Fragment>
-      <TextRow
-        label={props.source.label}
-        placeholder={props.source.placeholder}
-        multiline={props.source.multiline}
-        value={source}
-        onChange={setSource}
-      />
+      {props.source ? (
+        <TextRow
+          label={props.source.label}
+          placeholder={props.source.placeholder}
+          multiline={props.source.multiline}
+          value={source}
+          onChange={setSource}
+        />
+      ) : null}
       <TextRow
         label="저장할 로어팩 이름"
         placeholder="팩 이름"
@@ -335,67 +367,188 @@ function ConvertForm(props: {
         variant="primary"
         size="default"
         fullWidth
-        label={running ? '변환중...' : props.button}
-        disabled={busy}
-        onPress={() => void run()}
+        label={converting && conversion?.source === props.from ? '변환중...' : props.button}
+        disabled={converting || !!props.disabled}
+        onPress={run}
       />
-      {running ? (
-        <Note
-          text={`에리가 ${running.step} (${Math.max(0, Math.floor((Date.now() - running.startedAt) / 1000))}초)`}
-        />
-      ) : status ? (
-        <Note text={status.text} tone={status.ok ? 'ok' : 'error'} />
-      ) : null}
+      <ConversionNote ui={ui} from={props.from} />
     </Fragment>
   );
 }
 
-/** 지식 변환: a web page or pasted text, turned into a new lore pack that goes on for this chat. */
+/** What reading the wiki came to. */
+type WikiRead =
+  | { state: 'reading'; pages: number }
+  | { state: 'none' }
+  | { state: 'failed'; error: string }
+  | { state: 'read'; wiki: StoryWiki };
+
+/** 위키 문서 골라 변환: the pages of the wiki of the chat's story, each with a switch, and converting the ones switched on. */
+function Wiki(props: { ui: Ui }) {
+  const { ui } = props;
+  const { app } = ui;
+  const { chatId } = ui.chat;
+  const { Switch } = crack();
+  const [read, setRead] = useState<WikiRead>({ state: 'reading', pages: 0 });
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const converting = useConverting(app);
+  useEffect(() => {
+    let shown = true;
+    app.wiki
+      .read(
+        chatId,
+        (pages) => shown && setRead({ state: 'reading', pages }),
+        () => !shown,
+      )
+      .then(
+        (wiki) => shown && setRead(wiki ? { state: 'read', wiki } : { state: 'none' }),
+        (error: unknown) => shown && setRead({ state: 'failed', error: errorMessage(error) }),
+      );
+    return () => {
+      shown = false;
+    };
+  }, []);
+  if (read.state !== 'read') {
+    return (
+      <Section>
+        {read.state === 'reading' ? (
+          <Note text={`위키 읽는 중 · 문서 ${read.pages}개 읽음`} />
+        ) : read.state === 'none' ? (
+          <Note text="이 스토리에는 위키가 없음." />
+        ) : (
+          <Note text={`위키를 읽지 못함: ${read.error}`} tone="error" />
+        )}
+        <ConversionNote ui={ui} from="wikiImport" />
+      </Section>
+    );
+  }
+  const { story, unread } = read.wiki;
+  const pages = read.wiki.pages.filter((page) => wikiText([page]));
+  const chosen = pages.filter((page) => picked.has(page.id));
+  const text = wikiText(chosen);
+  return (
+    <Fragment>
+      <Section>
+        <Note text="고른 문서를 AI로 로어로 바꿔 로어팩에 저장하고 이 채팅에서 켬. 스포일러로 가려진 내용과 그림은 제외하며, 한 구간이라도 실패하면 아무것도 저장하지 않음." />
+        {unread ? <Note text={`문서 ${unread}개는 읽지 못해 목록에 없음.`} tone="error" /> : null}
+        {chosen.length ? (
+          <Note
+            text={`고른 문서 ${text.length.toLocaleString()}자 · 생성 API ${Math.ceil(text.length / CHUNK_CHARS)}번 이상 호출`}
+          />
+        ) : null}
+        <ConvertForm
+          ui={ui}
+          from="wikiImport"
+          packName={`${story.name} 위키`}
+          missing="저장할 로어팩 이름을 입력해 주세요."
+          button={chosen.length ? `문서 ${chosen.length}개 변환` : '변환할 문서를 고르세요'}
+          disabled={!chosen.length}
+          convert={(_source, packName) => app.converter.fromWiki(text, packName, chatKeyOf(chatId))}
+        />
+      </Section>
+      <Section title="문서">
+        {pages.length ? null : <Note text="위키에 변환할 글이 없음." />}
+        {pages.length > 1 ? (
+          <Switch
+            accessibilityLabel="모두 고르기"
+            label="모두 고르기"
+            disabled={converting}
+            value={chosen.length === pages.length}
+            onValueChange={(on) => setPicked(new Set(on ? pages.map((page) => page.id) : []))}
+          />
+        ) : null}
+        {pages.map((page) => {
+          const title = page.title.trim() || '제목 없음';
+          return (
+            <Switch
+              key={page.id}
+              accessibilityLabel={title}
+              label={title}
+              description={`${wikiText([page]).length.toLocaleString()}자`}
+              disabled={converting}
+              value={picked.has(page.id)}
+              onValueChange={(on) => {
+                const next = new Set(picked);
+                if (on) {
+                  next.add(page.id);
+                } else {
+                  next.delete(page.id);
+                }
+                setPicked(next);
+              }}
+            />
+          );
+        })}
+      </Section>
+    </Fragment>
+  );
+}
+
+const wikiScreen: Screen = { title: '위키 문서 골라 변환', body: Wiki };
+
+/** 지식 변환: a web page, the wiki of the chat's story when it has one, or pasted text, turned into a new lore pack that goes on for this chat. */
 function Convert(props: { ui: Ui; onDone(): void }) {
   const { ui } = props;
   const { app } = ui;
   const chatKey = chatKeyOf(ui.chat.chatId);
-  const [busy, setBusy] = useState(app.converter.running());
-  const onBusy = (next: boolean) => {
-    setBusy(next);
-    if (!next) {
+  const converting = useConverting(app);
+  const wasConverting = useRef(converting);
+  const [hasWiki, setHasWiki] = useState(false);
+  useEffect(() => {
+    let shown = true;
+    app.wiki.has(ui.chat.chatId).then(
+      (has) => shown && setHasWiki(has),
+      // A wiki that cannot be asked about is not offered.
+      () => {},
+    );
+    return () => {
+      shown = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (wasConverting.current && !converting) {
       props.onDone();
     }
-  };
+    wasConverting.current = converting;
+  }, [converting]);
   return (
     <Fragment>
       <Section title="지식 변환 (URL/텍스트 → 로어)">
         <Note text="웹 페이지나 설정, 소설 텍스트를 AI로 로어로 바꿔 새 로어팩에 저장하고 이 채팅에서 켬. 3,000자마다 생성 API를 한 번 이상 호출하며, 한 구간이라도 실패하면 아무것도 저장하지 않음." />
         <ConvertForm
           ui={ui}
+          from="urlImport"
           source={{
             label: 'URL',
             placeholder: 'URL 입력',
-            missing: 'URL과 저장할 로어팩 이름을 입력해 주세요.',
           }}
+          missing="URL과 저장할 로어팩 이름을 입력해 주세요."
           button="URL 변환"
-          busy={busy}
-          onBusy={onBusy}
-          convert={(url, packName, onProgress) =>
-            app.converter.fromUrl(url, packName, chatKey, onProgress)
-          }
+          convert={(url, packName) => app.converter.fromUrl(url, packName, chatKey)}
         />
       </Section>
+      {hasWiki ? (
+        <Section title="스토리 위키 → 로어 팩">
+          <LinkRow
+            label={wikiScreen.title}
+            desc="이 스토리의 위키에서 고른 문서를 로어로 바꿈."
+            onPress={() => ui.open(wikiScreen)}
+          />
+          <ConversionNote ui={ui} from="wikiImport" />
+        </Section>
+      ) : null}
       <Section title="텍스트 → 로어 팩">
         <ConvertForm
           ui={ui}
+          from="textImport"
           source={{
             label: '변환할 텍스트',
             placeholder: '설정, 소설 텍스트 등',
             multiline: true,
-            missing: '변환할 텍스트와 저장할 로어팩 이름을 입력해 주세요.',
           }}
+          missing="변환할 텍스트와 저장할 로어팩 이름을 입력해 주세요."
           button="텍스트 변환"
-          busy={busy}
-          onBusy={onBusy}
-          convert={(text, packName, onProgress) =>
-            app.converter.fromText(text, packName, chatKey, onProgress)
-          }
+          convert={(text, packName) => app.converter.fromText(text, packName, chatKey)}
         />
       </Section>
     </Fragment>
