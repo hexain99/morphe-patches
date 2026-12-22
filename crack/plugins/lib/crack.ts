@@ -26,6 +26,7 @@ import { isRecord } from './util.ts';
 /** A color of Crack's theme, by token name. */
 export type Color =
   | 'background'
+  | 'blackAllMode'
   | 'border'
   | 'brandForeground'
   | 'brandStroke'
@@ -35,6 +36,7 @@ export type Color =
   | 'green'
   | 'lineGray1'
   | 'lineGray2'
+  | 'lineGray4'
   | 'mutedForeground'
   | 'primary'
   | 'secondary'
@@ -272,6 +274,8 @@ interface IconButtonProps extends Spacing {
   variant?: 'primary' | 'secondary' | 'outline' | 'plain';
   /** Boxes 48, 36, 28; icons 24, 16, 16. Default "large". */
   size?: 'large' | 'medium' | 'small';
+  /** In place of the variant's. */
+  iconColor?: Color;
   disabled?: boolean;
   onPress(): void;
 }
@@ -363,6 +367,12 @@ interface DesignSystem {
     variant: 'modal' | 'back';
     title: Node;
     onBackPress(): void;
+    /** Default "primary". */
+    titleColor?: Color;
+    /** Default "primary". */
+    backIconColor?: Color;
+    /** Default "background". */
+    bg?: Color;
     divider?: boolean;
     /** Drawn at the header's right end, such as an IconButton. */
     rightSlot?: Node;

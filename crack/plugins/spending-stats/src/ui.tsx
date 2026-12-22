@@ -382,7 +382,7 @@ export function spendingScreens(store: SpendingStore) {
     const { breakdown, history, payments, period } = snapshot;
     useEffect(() => {
       store.open();
-      return () => store.close();
+      return () => store.leave();
     }, []);
     const reading = history.failed ? FAILED : READING;
     const money = payments.state === 'ready' ? payments.value : undefined;

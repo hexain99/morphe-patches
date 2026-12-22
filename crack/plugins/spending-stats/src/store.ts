@@ -8,6 +8,11 @@
 //
 // The last two are the chosen period's, and wait until the history covers it. Everything read is kept in
 // the plugin's database, so a visit asks Crack only for what may have changed since the last one.
+//
+// Working out the breakdown keeps the app running, and goes on after the page closes: the visit ends once
+// it is done or has failed. Logging out fails it, as Crack then refuses every request.
+import { keepRunning } from '../../lib/background.ts';
+import type { BackgroundHold } from '../../lib/background.ts';
 import type { Orm } from '../../lib/database.ts';
 import { errorMessage } from '../../lib/util.ts';
 import type { Payment, SpendingApi } from './api.ts';
@@ -112,7 +117,11 @@ export function spendingStore(
   let refreshed = false;
   let paid: Array<Payment> = [];
   let chatsSince: ReturnType<typeof openChats> | undefined;
-  let snapshot = blank();
+  let snapshot = blank('week');
+  /** Keeps the app running while the breakdown is worked out. */
+  let hold: BackgroundHold | undefined;
+  /** Whether the page closed before the breakdown was done. */
+  let left = false;
 
   function historyView(period: Period, failed: boolean): HistoryView {
     const starts = barStarts(period, now);
@@ -128,19 +137,47 @@ export function spendingStore(
     };
   }
 
-  function blank(): Snapshot {
+  function blank(period: Period): Snapshot {
     return {
-      period: 'week',
-      history: historyView('week', false),
+      period,
+      history: historyView(period, false),
       payments: IDLE,
       links: IDLE,
       breakdown: IDLE,
     };
   }
 
+  /** Whether the breakdown is being worked out, or will be once the history covers the period. */
+  function isBreakingDown() {
+    const { breakdown: load, history: view } = snapshot;
+    return load.state === 'loading' || (load.state === 'waiting' && !view.failed);
+  }
+
+  function updateHold() {
+    if (!isBreakingDown()) {
+      hold?.release();
+      hold = undefined;
+      return;
+    }
+    hold ??= keepRunning('통계 계산 중');
+    const { breakdown: load } = snapshot;
+    if (load.state === 'loading' && load.progress) {
+      const { read, of } = load.progress;
+      hold.progress(`채팅방 ${read}/${of} 확인 중`, read, of);
+    } else {
+      hold.progress(
+        load.state === 'waiting' ? '이용내역을 불러오는 중' : '채팅방 목록을 불러오는 중',
+      );
+    }
+  }
+
   function update(fields: Partial<Snapshot>) {
     snapshot = { ...snapshot, ...fields };
+    updateHold();
     listeners.forEach((listener) => listener());
+    if (left && !isBreakingDown()) {
+      close();
+    }
   }
 
   function showHistory(failed = false) {
@@ -297,7 +334,9 @@ export function spendingStore(
     payments.start();
   }
 
-  function close() {
+  /** Forgets the visit, except for what is in the database. */
+  function reset(period: Period, breakdownLoad: Snapshot['breakdown']) {
+    left = false;
     history.stop();
     payments.stop();
     stopPeriod();
@@ -307,7 +346,11 @@ export function spendingStore(
     refreshed = false;
     paid = [];
     now = Date.now();
-    update(blank());
+    update({ ...blank(period), breakdown: breakdownLoad });
+  }
+
+  function close() {
+    reset('week', IDLE);
   }
 
   return {
@@ -318,13 +361,28 @@ export function spendingStore(
       };
     },
     snapshot: () => snapshot,
-    /** Starts a visit, from nothing: the account may be another one than before. */
+    /**
+     * Starts a visit, from nothing: the account may be another one than before. A breakdown the last
+     * visit left running is started again, and goes on from what is in the database.
+     */
     open() {
-      close();
+      if (left) {
+        reset(snapshot.period, { state: 'waiting' });
+      } else {
+        close();
+      }
       loadHistory();
       loadPayments();
     },
-    /** Ends the visit. What was read stays in the database. */
+    /** Ends the visit, once a breakdown being worked out is done. */
+    leave() {
+      if (isBreakingDown()) {
+        left = true;
+      } else {
+        close();
+      }
+    },
+    /** Ends the visit now. What was read stays in the database. */
     close,
     choose(period: Period) {
       stopPeriod();

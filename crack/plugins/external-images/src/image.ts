@@ -9,9 +9,9 @@ import { defines } from '../../lib/modules.ts';
 
 export type CrackImage = Component<{
   source: { uri: string };
-  contentFit: 'contain';
-  /** Keeps a view that is reused for another address from showing the one before. */
-  recyclingKey: string;
+  contentFit: 'contain' | 'cover';
+  /** A view whose key changes empties at once; else it shows the image before until the next loads. */
+  recyclingKey: string | undefined;
   style: Style;
   /** The image's size in pixels is in `source`. */
   onLoad(event: { source: { width: number; height: number } }): void;

@@ -49,7 +49,7 @@
     "@types/react": "19.2.2",
     "drizzle-kit": "0.31.11",
     "hermes-compiler": "0.14.1",
-    "knip": "6.56.2",
+    "knip": "6.57.0",
     "mixpanel-react-native": "3.2.1",
     "oxc-parser": "0.163.0",
     "oxfmt": "0.83.0",
