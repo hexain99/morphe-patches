@@ -8,13 +8,18 @@ import { uid } from 'uid/single';
 import { isRecord } from '../../lib/util.ts';
 import { cancelled, isError, logged, missingConnection, reasonWord, retrying } from './call.ts';
 import { CODEX_INSTRUCTIONS } from './codex.ts';
-import { type Credential, normalizeOpenAIFormat } from './credentials.ts';
+import { normalizeOpenAIFormat } from './credentials.ts';
+import type { Credential } from './credentials.ts';
 import type { AiFeatureRef } from './features.ts';
-import { type CustomModel, defaultModel, reasoningOverride } from './models.ts';
-import { type ProviderReasoning, providerReasoning } from './reasoning.ts';
-import { createRenew, type Renew } from './renew.ts';
+import { defaultModel, reasoningOverride } from './models.ts';
+import type { CustomModel } from './models.ts';
+import { providerReasoning } from './reasoning.ts';
+import type { ProviderReasoning } from './reasoning.ts';
+import { createRenew } from './renew.ts';
+import type { Renew } from './renew.ts';
 import type { AiError, AiGeneration, AiResult } from './result.ts';
-import { type Ask, type AskReasoning, textOf } from './protocol.ts';
+import { textOf } from './protocol.ts';
+import type { Ask, AskReasoning } from './protocol.ts';
 import { hostOf, providerModel } from './provider.ts';
 
 /** What one call asks for. An option for another provider than the credential's is ignored. */
@@ -80,11 +85,11 @@ const OPENAI_JSON_SYSTEM =
 const DEEPSEEK_JSON_SYSTEM =
   'You are a strict JSON API. Return only one valid json object that matches the requested shape. Do not output markdown fences, explanations, comments, or trailing text. If there is no useful result, return the empty object shape requested by the user.';
 /** Claude's effort levels. A call that names none of them gets the model's default. */
-const ANTHROPIC_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const ANTHROPIC_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 /** Claude's answer and its thinking share max_tokens, so a call that sets no limit leaves room for both. */
-const ANTHROPIC_MAX_TOKENS = 16000;
+const ANTHROPIC_MAX_TOKENS = 16_000;
 /** OpenRouter's normalized reasoning effort levels. A call that names none of them leaves reasoning unset. */
-const OPENROUTER_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+const OPENROUTER_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 
 /** One form of a request to try, for servers that differ in what they accept. */
 interface Shape {
@@ -124,8 +129,8 @@ function variantId(variant: Variant): string {
 function buildOpenAICompatVariants(
   jsonMode: boolean,
   limited: boolean,
-  reasoningStyles: ('flat' | 'nested')[],
-): Variant[] {
+  reasoningStyles: Array<'flat' | 'nested'>,
+): Array<Variant> {
   const token = limited ? 'max_tokens' : null;
   const jsonModes = jsonMode ? [true, false] : [false];
   return [
@@ -160,20 +165,20 @@ interface Empty {
 /** One provider's request. */
 interface ProviderRequest {
   /** The system prompts, in order. */
-  system?: string[];
+  system?: Array<string>;
   /** Asks for JSON in every shape. A shape's own `json` is for servers that may not take it. */
   json?: boolean;
   temperature?: number;
   unfiltered?: boolean;
   /** The shapes each attempt tries in turn. The one a server answered is tried first by later calls with the same `cacheKey`. */
-  shapes: Shape[];
+  shapes: Array<Shape>;
   cacheKey?: string;
   /** The message for an answer without a text. */
   empty: (answer: Empty) => string;
 }
 
 /** The one shape of a request that servers all take the same way. */
-const only = (shape: Partial<Shape>): Shape[] => [
+const only = (shape: Partial<Shape>): Array<Shape> => [
   { id: '', json: false, optional: false, ...shape },
 ];
 
@@ -214,8 +219,9 @@ function geminiRequest(
     unfiltered: opts.unfiltered,
     empty: emptyGemini,
   };
-  if (thinkingConfig.thinkingLevel !== 'minimal')
+  if (thinkingConfig.thinkingLevel !== 'minimal') {
     return { ...request, shapes: only(google(thinkingConfig)) };
+  }
   // A model that does not take the "minimal" thinking level is asked with "low".
   return {
     ...request,
@@ -243,7 +249,7 @@ function deepSeekRequest(
       maxOutputTokens: opts.maxOutputTokens ?? undefined,
       reasoning: {
         thinking,
-        ...(thinking ? { effort: reasoning.deepSeekReasoning ?? 'high' } : {}),
+        ...(thinking ? { effort: reasoning.deepSeekReasoning ?? 'high' } : null),
       },
     }),
     empty: ({ reason, thought }) =>
@@ -263,7 +269,7 @@ function anthropicRequest(
     shapes: only({
       maxOutputTokens: opts.maxOutputTokens ?? ANTHROPIC_MAX_TOKENS,
       // Current models think adaptively and take no thinking budget: the effort sets how much.
-      ...(ANTHROPIC_EFFORTS.includes(effort) ? { reasoning: { effort } } : {}),
+      ...(ANTHROPIC_EFFORTS.has(effort) ? { reasoning: { effort } } : null),
     }),
     empty: emptyClaude,
   };
@@ -275,7 +281,7 @@ function openRouterRequest(
   reasoning: ProviderReasoning,
   json: boolean,
 ): ProviderRequest {
-  const effort = OPENROUTER_EFFORTS.includes(reasoning.effort || '') ? reasoning.effort : undefined;
+  const effort = OPENROUTER_EFFORTS.has(reasoning.effort || '') ? reasoning.effort : undefined;
   const limited = opts.maxOutputTokens != null;
   const shape = (withJson: boolean, withReasoning: boolean): Shape => ({
     id: `${withJson ? 'json' : 'plain'}|${withReasoning ? 'reasoning' : 'none'}`,
@@ -313,12 +319,13 @@ function openAIRequest(
   const format = normalizeOpenAIFormat(credential.format);
   const system = json ? [OPENAI_JSON_SYSTEM] : undefined;
   const limit = opts.maxOutputTokens ?? undefined;
-  if (format === 'anthropic_messages')
+  if (format === 'anthropic_messages') {
     return {
       system,
       shapes: only({ maxOutputTokens: Math.max(1, limit || 4096) }),
       empty: emptyOpenAI,
     };
+  }
   const cacheKey = [credential.baseUrl, format, opts.model, json, limit != null, effort].join('|');
   if (format === 'responses') {
     const reasoning = responsesEffort(effort);
@@ -341,7 +348,7 @@ function openAIRequest(
     };
   }
   // OpenRouter documents the nested form; most other servers take the flat one.
-  const styles: ('flat' | 'nested')[] =
+  const styles: Array<'flat' | 'nested'> =
     !effort || effort === 'off'
       ? []
       : /openrouter\.ai/i.test(credential.baseUrl)
@@ -411,7 +418,7 @@ function requestOf(
 export function reasoningFor(
   opts: Pick<GenerateOptions, 'model' | 'reasoning' | 'reasoningBudget'>,
   { provider }: Credential,
-  customModels: readonly CustomModel[],
+  customModels: ReadonlyArray<CustomModel>,
 ): ProviderReasoning {
   const model = opts.model || defaultModel(provider);
   const reasoning = opts.reasoning ?? (opts.reasoningBudget == null ? 'default' : 'budget');
@@ -432,7 +439,7 @@ export const reasoningShapes = (
   credential: Credential,
   model: string,
   reasoning: ProviderReasoning,
-): Pick<Shape, 'optional' | 'reasoning'>[] =>
+): Array<Pick<Shape, 'optional' | 'reasoning'>> =>
   requestOf({ credential: credential.id, model }, credential, model, reasoning).shapes;
 
 /** The result of a call that was never sent. */
@@ -457,7 +464,7 @@ export function createGenerate(
     renewed?: (id: string, tokens: Partial<Credential>) => void;
     renew?: Renew;
     backoffMs?: number;
-    customModels?: () => readonly CustomModel[];
+    customModels?: () => ReadonlyArray<CustomModel>;
     warn?: (message: string) => void;
   } = {},
 ): Generate {
@@ -480,14 +487,18 @@ export function createGenerate(
   return async (prompt, opts) => {
     // Read when the call starts, so that it has the tokens a call before it renewed.
     const credential = stored(opts.credential);
-    if (!credential) return unsent(missingConnection());
+    if (!credential) {
+      return unsent(missingConnection());
+    }
     const { signal } = opts;
-    if (signal?.aborted) return unsent(cancelled());
+    if (signal?.aborted) {
+      return unsent(cancelled());
+    }
     const reasoning = reasoningFor(opts, credential, options.customModels?.() ?? []);
     let resent = 0;
     const made = providerModel({
       fetch,
-      timeoutMs: opts.timeoutMs ?? 90000,
+      timeoutMs: opts.timeoutMs ?? 90_000,
       signal,
       credential,
       model: opts.model,
@@ -503,7 +514,9 @@ export function createGenerate(
         resent++;
       },
     });
-    if (isError(made)) return unsent(made);
+    if (isError(made)) {
+      return unsent(made);
+    }
     const model = made;
 
     const request = requestOf(
@@ -518,7 +531,7 @@ export function createGenerate(
       ...request.shapes.filter((shape) => shape.id === cached),
       ...request.shapes.filter((shape) => shape.id !== cached),
     ];
-    const usage: Usage[] = [];
+    const usage: Array<Usage> = [];
 
     /**
      * Tries the request's shapes in turn, going on to the next when a server rejects an optional one
@@ -541,7 +554,9 @@ export function createGenerate(
           model.protocol.start(prompt),
         );
         if (isError(asked)) {
-          if (asked.status === 400 && shape.optional && more) continue;
+          if (asked.status === 400 && shape.optional && more) {
+            continue;
+          }
           return asked;
         }
         const { answer, body, status } = asked;
@@ -561,15 +576,20 @@ export function createGenerate(
         );
         const { finishReason } = answer;
         if (text) {
-          if (cacheKey) shapeCache.set(cacheKey, shape.id);
-          return { value: { text, ...(finishReason ? { finishReason } : {}) } };
+          if (cacheKey) {
+            shapeCache.set(cacheKey, shape.id);
+          }
+          return { value: { text, ...(finishReason ? { finishReason } : null) } };
         }
-        if (shape.json && more) continue;
+        if (shape.json && more) {
+          continue;
+        }
         const feedback = isRecord(body.promptFeedback) ? body.promptFeedback : {};
         const said =
           answer.refusal || feedback.blockReasonMessage || firstOf(body.candidates).finishMessage;
-        if (typeof said === 'string' && said)
+        if (typeof said === 'string' && said) {
           warn(`The model answered without a text: ${logged(said)}`);
+        }
         return {
           code: 'invalid-response',
           message: empty({

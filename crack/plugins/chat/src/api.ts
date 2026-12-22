@@ -1,5 +1,5 @@
 // What the chat plugin offers the plugins that add to an outgoing message, and the only file of the
-// chat plugin they import. A plugin gets the API with useChat() in its init stage, which runs the
+// chat plugin they import. A plugin gets the API with getChat() in its init stage, which runs the
 // chat plugin's own init first when that has not run yet. Everything else here is a type, so
 // importing this file adds none of the chat plugin's code to a plugin's script.
 import type { AbortSignalLike } from '@azure/abort-controller';
@@ -46,7 +46,11 @@ export type ChatEvent = Readonly<
 >;
 
 /** One row of what a chip's dialog shows under its text. */
-export type Detail = Readonly<{ label: string; value: string | readonly string[]; quote?: string }>;
+export type Detail = Readonly<{
+  label: string;
+  value: string | ReadonlyArray<string>;
+  quote?: string;
+}>;
 
 /** One thing a block adds, as the composer shows it. The ID is unique within its plugin and names the revision shown. */
 export type Chip = Readonly<{
@@ -63,14 +67,14 @@ export type Chip = Readonly<{
    * changed since: a word or two for the chip, and a sentence for its dialog.
    */
   unsent?: Readonly<{ label: string; note: string }>;
-  details?: () => Promise<readonly Detail[]>;
+  details?: () => Promise<ReadonlyArray<Detail>>;
 }>;
 
 /** A complete addition with its own framing, sent whole or not at all. */
 export type Block = Readonly<{
   text: string;
   /** The chips the text holds. */
-  chips: readonly Chip[];
+  chips: ReadonlyArray<Chip>;
   /**
    * Called at most once: after the message this block went out with is stored, or after Crack took
    * the reroll this block was written onto its message for.
@@ -94,7 +98,7 @@ export type Fit = (maxCodePoints: number) => Block | null;
 /** What a contributor can add to one draft, read from its local state without waiting. */
 export type Snapshot = Readonly<{
   /** Every chip the plugin would add given the space. */
-  chips: readonly Chip[];
+  chips: ReadonlyArray<Chip>;
   /** Whether the snapshot still holds: the room's permission was not interrupted and its input did not change. */
   current: () => boolean;
   /** Read as the message leaves, after `prepare`. */
@@ -109,7 +113,7 @@ export type Snapshot = Readonly<{
 }>;
 
 /** Picks that cannot go out as shown, for the player to resolve before the message is sent. */
-export type Held = Readonly<{ problem: string; picks: readonly Chip[] }>;
+export type Held = Readonly<{ problem: string; picks: ReadonlyArray<Chip> }>;
 
 export interface Contributor {
   /** The name the player knows the plugin by. */
@@ -146,7 +150,7 @@ export interface Contributor {
    */
   settle?: (room: Room) => Promise<void> | null;
   /** The work the plugin does for the room in the background now, each named in a few words, which show next to the chips. */
-  busy?: (room: Room) => readonly string[];
+  busy?: (room: Room) => ReadonlyArray<string>;
   /** Null when the plugin adds nothing to the draft. Must start no work and tell the player nothing for a 'draft' or an 'edit'. */
   snapshot: (draft: Draft) => Snapshot | Held | null;
 }
@@ -182,7 +186,7 @@ export interface Chat {
   holds: (
     messageId: string,
     content: string,
-  ) => Readonly<{ typed: string; plugins: readonly string[] }> | undefined;
+  ) => Readonly<{ typed: string; plugins: ReadonlyArray<string> }> | undefined;
   /**
    * What the chat's screen shows in place of `content` while the message holds a block that leaves
    * with the reply: the message without such blocks. Undefined for any other text. `onChange` tells
@@ -197,13 +201,17 @@ const CHAT_PLUGIN = 'chat';
  * The chat plugin's API as it runs now. Throws an error that says why when the plugin is not in the
  * app, has stopped, or has not started yet.
  */
-export function useChat(): Chat {
-  const chat = palace.plugins.use(CHAT_PLUGIN);
+export function getChat(): Chat {
+  const chat = palace.plugins.use<Chat>(CHAT_PLUGIN);
   if (chat === undefined) {
     const plugin = palace.plugins.list().find((each) => each.id === CHAT_PLUGIN);
-    if (!plugin) throw new Error(`The ${CHAT_PLUGIN} plugin is not in the app`);
-    if (plugin.stopped) throw new Error(`The ${CHAT_PLUGIN} plugin has stopped`);
-    throw new Error(`The ${CHAT_PLUGIN} plugin has not started: call useChat() in init or later`);
+    if (!plugin) {
+      throw new Error(`The ${CHAT_PLUGIN} plugin is not in the app`);
+    }
+    if (plugin.stopped) {
+      throw new Error(`The ${CHAT_PLUGIN} plugin has stopped`);
+    }
+    throw new Error(`The ${CHAT_PLUGIN} plugin has not started: call getChat() in init or later`);
   }
-  return chat as Chat;
+  return chat;
 }

@@ -1,17 +1,13 @@
 // What a plugin needs to add to a chat's own screens: the chat whose screen is showing, and Crack's
 // components for a chat's settings screen, which load with that screen, and adding a row to that
 // screen.
-import { findDesignSystem, type IconProps } from './crack.ts';
-import {
-  type Component,
-  type Context,
-  Fragment,
-  h,
-  type Node,
-  useContext,
-  useEffect,
-  useState,
-} from './react.ts';
+import { findDesignSystem } from './crack.ts';
+import type { IconProps } from './crack.ts';
+import { createContext, Fragment, h, useContext, useEffect, useState } from './react.ts';
+import type { Context } from 'react';
+import type { LayoutChangeEvent } from 'react-native';
+import type { EdgeInsets } from 'react-native-safe-area-context';
+import type { Component, Node } from './react.ts';
 import { isRecord } from './util.ts';
 
 /** Which of Crack's two chat products a chat belongs to. They have separate message APIs. */
@@ -44,17 +40,22 @@ export type ChatSettingItemProps = { title: string; Icon?: Component<IconProps> 
   | { type: 'toggle'; value: boolean; onPress(): void }
 );
 
-function hasExport<Name extends string, Value>(
-  exports: unknown,
-  name: Name,
-): exports is Record<Name, Value> {
-  return isRecord(exports) && exports[name] != null;
-}
-
 /** What Crack exports under `name` from a module that has loaded, or undefined. `Value` is what Crack 2.2.12 exports there. */
 export function crackExport<Value>(name: string): Value | undefined {
-  const [exports] = palace.modules.lookupModule(palace.modules.withProps(name));
-  return hasExport<string, Value>(exports, name) ? exports[name] : undefined;
+  const [exports] = palace.modules.lookupModule(
+    palace.modules.withProps<Record<string, Value | undefined>>(name),
+  );
+  return exports?.[name] ?? undefined;
+}
+
+const noHook = () => undefined;
+
+/**
+ * The hook Crack exports under `name`, or one that returns undefined when Crack exports none, so a
+ * component calls a hook on every render either way. `Result` is what Crack 2.2.12's hook returns.
+ */
+export function crackHook<Result>(name: string): () => Result | undefined {
+  return crackExport<() => Result>(name) ?? noHook;
 }
 
 /**
@@ -66,18 +67,22 @@ function useCrackComponent<Props>(name: string): Component<Props> | undefined {
   const [, setChecked] = useState(false);
   const component = crackExport<Component<Props>>(name);
   useEffect(() => {
-    if (!component && crackExport(name)) setChecked(true);
+    if (!component && crackExport(name)) {
+      setChecked(true);
+    }
   }, []);
   return component;
 }
 
 /** Crack's hook for the current screen's route, found when a chat's screen first renders. */
-let useRootRoute: (() => unknown) | null | undefined;
+let useRootRoute: (() => object | undefined) | undefined;
 
-/** A hook: the route of the screen that is showing, or null when Crack's hook for it cannot be found. */
-export function useScreenRoute(): unknown {
-  if (useRootRoute === undefined) useRootRoute = crackExport<() => unknown>('useRootRoute') || null;
-  return useRootRoute ? useRootRoute() : null;
+/** A hook: the route of the screen that is showing, or undefined when Crack's hook for it cannot be found. */
+export function useScreenRoute(): object | undefined {
+  if (!useRootRoute) {
+    useRootRoute = crackHook<object>('useRootRoute');
+  }
+  return useRootRoute();
 }
 
 /** A hook: the ID of the chat whose screen is showing, or null on a screen that is not a chat's. */
@@ -93,7 +98,9 @@ export function useChatIdOfScreen(): string | null {
 export function useChatOfSettingsScreen(): ScreenChat | null {
   const route = useScreenRoute();
   const params = isRecord(route) ? route.params : null;
-  if (!isRecord(params) || typeof params.chatId !== 'string' || !params.chatId) return null;
+  if (!isRecord(params) || typeof params.chatId !== 'string' || !params.chatId) {
+    return null;
+  }
   // An episode chat's screen gets the story's character with the chat; a character chat's only an ID.
   // The character's ID is the story's: Crack's settings screen asks for the story with it.
   const { characterInfo } = params;
@@ -101,40 +108,25 @@ export function useChatOfSettingsScreen(): ScreenChat | null {
   return {
     chatId: params.chatId,
     kind: characterInfo || params.baseSetId ? 'episode' : 'character',
-    ...(typeof storyId === 'string' && storyId ? { storyId } : {}),
+    ...(typeof storyId === 'string' && storyId ? { storyId } : null),
   };
 }
 
 /**
  * A hook: the stored message the player is editing in a story chat's input, their own or a reply
  * (Crack 2.2.12, modules 7100 and 8152), or null. Its fields are as Crack holds them, unchecked.
+ * Crack's hook throws outside a story chat, so call it only there, under an ErrorBoundary.
  */
 export function useEditedMessage(): { id: unknown; role: unknown; content: unknown } | null {
-  const useDataState = crackExport<() => unknown>('useEpisodeChatDataState');
-  if (!useDataState) return null;
-  try {
-    const state = useDataState();
-    return isRecord(state) && isRecord(state.editingMessage)
-      ? {
-          id: state.editingMessage._id,
-          role: state.editingMessage.role,
-          content: state.editingMessage.content,
-        }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-interface Insets {
-  top: number;
-  bottom: number;
-  left: number;
-  right: number;
-}
-
-interface ProvidingContext<T> extends Context<T> {
-  Provider: Component<{ value: T; children?: Node }>;
+  const useDataState = crackHook<unknown>('useEpisodeChatDataState');
+  const state = useDataState();
+  return isRecord(state) && isRecord(state.editingMessage)
+    ? {
+        id: state.editingMessage._id,
+        role: state.editingMessage.role,
+        content: state.editingMessage.content,
+      }
+    : null;
 }
 
 /**
@@ -143,21 +135,23 @@ interface ProvidingContext<T> extends Context<T> {
  * larger by the bar's height, which keeps the bar on screen above it.
  */
 export function AboveChatInput(props: { bar: Node; children?: Node }): Node {
-  const [insetsContext] = useState(() =>
-    crackExport<ProvidingContext<Insets | null>>('SafeAreaInsetsContext'),
-  );
-  const insets = insetsContext ? useContext(insetsContext) : null;
+  const [[insetsContext, readInsets]] = useState(() => {
+    const crackContext = crackExport<Context<EdgeInsets | null>>('SafeAreaInsetsContext');
+    return [crackContext, crackContext ?? createContext<EdgeInsets | null>(null)] as const;
+  });
+  const insets = useContext(readInsets);
   const [height, setHeight] = useState(0);
   const ds = findDesignSystem();
-  if (!ds) return h(Fragment, null, props.children);
+  if (!ds) {
+    return h(Fragment, null, props.children);
+  }
   return h(
     Fragment,
     null,
     h(
       ds.View,
       {
-        onLayout: (event: { nativeEvent: { layout: { height: number } } }) =>
-          setHeight(event.nativeEvent.layout.height),
+        onLayout: (event: LayoutChangeEvent) => setHeight(event.nativeEvent.layout.height),
       },
       props.bar,
     ),
@@ -202,7 +196,7 @@ export interface ChatSettingRow {
 /** A section title's props as the wrappers pass them on. */
 interface PassedTitleProps extends ChatSettingTitleProps {
   /** The sections that the wrappers around this one added above Crack's first. */
-  pluginSections?: readonly string[];
+  pluginSections?: ReadonlyArray<string>;
 }
 
 /**
@@ -224,8 +218,9 @@ export function registerChatSettingRow(row: ChatSettingRow): PalaceUndo {
         const chat = useChatOfSettingsScreen();
         const Row = useCrackComponent<ChatSettingItemProps>('ChatRoomSettingItemMenu');
         const [, setTick] = useState(0);
-        if (!registered || !chat || !Row || !findDesignSystem() || row.shows?.(chat) === false)
+        if (!registered || !chat || !Row || !findDesignSystem() || row.shows?.(chat) === false) {
           return h(Title, props);
+        }
         const item = row.value
           ? h(Row, {
               title: row.title,
@@ -244,14 +239,17 @@ export function registerChatSettingRow(row: ChatSettingRow): PalaceUndo {
               onPress: () => row.onPress(chat),
             });
         const section = row.crackSection?.(chat) ?? row.section;
-        if (props.title === section) return h(Fragment, null, h(Title, props), item);
+        if (props.title === section) {
+          return h(Fragment, null, h(Title, props), item);
+        }
         const added = props.pluginSections ?? [];
         if (
           section !== row.section ||
           props.title !== CHAT_SETTINGS_FIRST_TITLE ||
           added.includes(section)
-        )
+        ) {
           return h(Title, props);
+        }
         return h(
           Fragment,
           null,

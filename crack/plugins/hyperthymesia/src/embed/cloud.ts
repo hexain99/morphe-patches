@@ -32,13 +32,13 @@ export interface CloudEncoder {
   missing(model: CloudModel, credential?: string): string;
   embed(
     model: CloudModel,
-    texts: readonly string[],
+    texts: ReadonlyArray<string>,
     side: Side,
     credential?: string,
-  ): Promise<number[][]>;
+  ): Promise<Array<Array<number>>>;
 }
 
-const TIMEOUT_MS = 20000;
+const TIMEOUT_MS = 20_000;
 
 export const PLUGIN = { id: 'hyperthymesia', name: 'Hyperthymesia' };
 /** A cloud pack's feature as the ai plugin's usage counts it, by its model: the call that encodes has the model and not the pack. */
@@ -49,7 +49,7 @@ export const packFeatureRef = (model: Pick<CloudModel, 'model'>): AiFeatureRef =
 
 /** The connection chosen for a model, when it is still there and of the model's provider. No other stands in for it. */
 export const packConnection = (
-  connections: readonly AiConnection[],
+  connections: ReadonlyArray<AiConnection>,
   model: Pick<CloudModel, 'provider'>,
   id: string | undefined,
 ): AiConnection | undefined =>
@@ -66,15 +66,19 @@ export function cloudEncoder(ai: Pick<Ai, 'connections' | 'embed'>): CloudEncode
   return {
     missing(model, id) {
       const credential = connection(model, id);
-      if (credential && usable(credential)) return '';
-      if (credential)
+      if (credential && usable(credential)) {
+        return '';
+      }
+      if (credential) {
         return model.provider === 'gemini'
           ? '고른 연결에 API 키가 없습니다.'
           : '고른 연결에 URL이 없습니다.';
-      if (!ai.connections().some((each) => each.provider === model.provider && usable(each)))
+      }
+      if (!ai.connections().some((each) => each.provider === model.provider && usable(each))) {
         return model.provider === 'gemini'
           ? 'AI 설정에 API 키가 있는 Gemini 연결이 필요합니다.'
           : 'AI 설정에 URL이 있는 OpenAI 호환 연결이 필요합니다.';
+      }
       return id
         ? '고른 연결이 사라졌습니다. 다시 골라 주세요.'
         : '보낼 AI 연결을 아직 고르지 않았습니다.';
@@ -82,8 +86,9 @@ export function cloudEncoder(ai: Pick<Ai, 'connections' | 'embed'>): CloudEncode
 
     async embed(model, texts, side, id) {
       const credential = connection(model, id);
-      if (!credential || !usable(credential))
+      if (!credential || !usable(credential)) {
         throw new Error(`The chosen ${model.provider} connection is missing or unusable`);
+      }
       // A pack words its texts for its task itself (its prefixes), so a task is named only for a model that takes one as a request field.
       const result = await ai.embed(texts, {
         credential: credential.id,

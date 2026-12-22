@@ -10,9 +10,11 @@ import {
   ANTIGRAVITY_MODELS,
   modelUnavailable,
 } from './antigravity.ts';
-import { type Answered, isError, logged, post } from './call.ts';
+import { isError, logged, post } from './call.ts';
+import type { Answered } from './call.ts';
 import type { Credential } from './credentials.ts';
-import { needsRenewal, type Renew } from './renew.ts';
+import { needsRenewal } from './renew.ts';
+import type { Renew } from './renew.ts';
 import type { AiError } from './result.ts';
 import { sseData } from './util.ts';
 import {
@@ -65,7 +67,9 @@ function signedSend(
   let signedIn = signIn.credential;
   return async (request) => {
     try {
-      if (needsRenewal(signedIn)) signedIn = await signIn.renew(signedIn);
+      if (needsRenewal(signedIn)) {
+        signedIn = await signIn.renew(signedIn);
+      }
       let response = await attempt(signedIn, request);
       if (!isError(response) && response.status === 401) {
         signedIn = await signIn.renew(signedIn);
@@ -87,17 +91,18 @@ function signedSend(
  */
 export function readCodexResponse(body: string): Record<string, unknown> {
   let response: Record<string, unknown> | null = null;
-  const items: unknown[] = [];
+  const items: Array<unknown> = [];
   for (const data of sseData(body)) {
     const event = parse(data);
     const { type } = event;
-    if (type === 'response.output_item.done' && isRecord(event.item)) items.push(event.item);
-    else if (
+    if (type === 'response.output_item.done' && isRecord(event.item)) {
+      items.push(event.item);
+    } else if (
       (type === 'response.completed' || type === 'response.incomplete') &&
       isRecord(event.response)
-    )
+    ) {
       response = event.response;
-    else if (type === 'response.failed' || type === 'error') {
+    } else if (type === 'response.failed' || type === 'error') {
       const failed =
         isRecord(event.response) && isRecord(event.response.error) ? event.response.error : event;
       throw new Error(
@@ -106,7 +111,9 @@ export function readCodexResponse(body: string): Record<string, unknown> {
     }
   }
   // A server that answered with plain JSON.
-  if (!response) response = items.length ? {} : parse(body);
+  if (!response) {
+    response = items.length ? {} : parse(body);
+  }
   return Array.isArray(response.output) && response.output.length
     ? response
     : { ...response, output: items };
@@ -123,7 +130,9 @@ export function codexSend(signIn: SignIn): Send {
         Authorization: `Bearer ${tokens.accessToken}`,
         originator: 'codex_cli_rs',
       };
-      if (tokens.accountId) headers['ChatGPT-Account-ID'] = tokens.accountId;
+      if (tokens.accountId) {
+        headers['ChatGPT-Account-ID'] = tokens.accountId;
+      }
       const body = JSON.stringify({ ...parse(request.body), stream: true });
       const response = await post(
         signIn.fetch,
@@ -131,7 +140,9 @@ export function codexSend(signIn: SignIn): Send {
         signIn.timeoutMs,
         signIn.signal,
       );
-      if (isError(response) || !response.ok) return response;
+      if (isError(response) || !response.ok) {
+        return response;
+      }
       try {
         return { ...response, text: JSON.stringify(readCodexResponse(response.text)) };
       } catch (error) {
@@ -185,7 +196,9 @@ export function antigravitySend(signIn: SignIn, model: string, requested: string
         signIn.resent();
         response = await at(prod);
       }
-      if (isError(response)) return response;
+      if (isError(response)) {
+        return response;
+      }
       if (modelUnavailable(response.status, response.text)) {
         const label = ANTIGRAVITY_MODELS.find(([, id]) => id === requested)?.[0] ?? requested;
         return {

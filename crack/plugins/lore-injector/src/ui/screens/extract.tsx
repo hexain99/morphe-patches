@@ -1,18 +1,22 @@
 // 로어 추출/변환: where, when, and what the injector extracts from a chat, and the button that does it now.
 import type { App } from '../../app.ts';
 import type { ExtractTopic } from '../../defaults.ts';
-import { type ConvertReport, convertReportLine } from '../../lore/convert.ts';
+import { convertReportLine } from '../../lore/convert.ts';
+import type { ConvertReport } from '../../lore/convert.ts';
 import type { BatchOptions, BatchReport, ExtractProgress } from '../../lore/extract.ts';
 import { listPacks } from '../../lore/library.ts';
-import { type ChatRef, chatKeyOf } from '../../types.ts';
+import { chatKeyOf } from '../../types.ts';
+import type { ChatRef } from '../../types.ts';
 import { errorMessage } from '../../../../lib/util.ts';
-import { type Field, type FieldSection, Fields, note, number, toggle } from '../fields.tsx';
+import { Fields, note, number, toggle } from '../fields.tsx';
+import type { Field, FieldSection } from '../fields.tsx';
 import { crack } from '../../../../lib/crack.ts';
-import { Note, NumberRow, type Option, Section, SelectRow, TextRow } from '../../../../lib/kit.tsx';
+import { Note, NumberRow, Section, SelectRow, TextRow } from '../../../../lib/kit.tsx';
+import type { Option } from '../../../../lib/kit.tsx';
 import { Fragment, h, useEffect, useState, useSyncExternalStore } from '../../../../lib/react.ts';
 import type { Screen, Ui } from '../ui.ts';
 
-const TOPICS: [key: ExtractTopic, label: string][] = [
+const TOPICS: Array<[key: ExtractTopic, label: string]> = [
   ['identityState', '인물·현재 상태'],
   ['relationships', '관계·호칭'],
   ['obligations', '약속·의무'],
@@ -22,8 +26,8 @@ const TOPICS: [key: ExtractTopic, label: string][] = [
 ];
 
 /** The switches for what to extract. A topic is on unless it was turned off. */
-function topicFields(settingKey: 'autoExtractTopics' | 'manualExtractTopics'): Field[] {
-  const fields: Field[] = TOPICS.map(([key, label]) => ({
+function topicFields(settingKey: 'autoExtractTopics' | 'manualExtractTopics'): Array<Field> {
+  const fields: Array<Field> = TOPICS.map(([key, label]) => ({
     kind: 'toggle',
     label: `추출할 항목: ${label}`,
     get: (config) => config[settingKey][key] !== false,
@@ -39,7 +43,7 @@ function topicFields(settingKey: 'autoExtractTopics' | 'manualExtractTopics'): F
 function extractSections(): {
   auto: FieldSection;
   manual: FieldSection;
-  rest: FieldSection[];
+  rest: Array<FieldSection>;
 } {
   return {
     auto: {
@@ -111,7 +115,7 @@ function extractSections(): {
             '관련 장면을 한 번 더 추려 정확도를 높임. 시간이 조금 더 걸릴 수 있음.',
             'temporalRecallJudgeEnabled',
           ),
-          number('판단 제한 시간(ms)', 'temporalRecallJudgeTimeoutMs', { min: 1000, max: 60000 }),
+          number('판단 제한 시간(ms)', 'temporalRecallJudgeTimeoutMs', { min: 1000, max: 60_000 }),
           number('검토할 장면 수', 'temporalRecallJudgeCandidateLimit', { min: 1, max: 30 }),
         ],
       },
@@ -133,7 +137,9 @@ function useExtractProgress(app: App): ExtractProgress | null {
   );
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    if (!progress) return undefined;
+    if (!progress) {
+      return undefined;
+    }
     const timer = setTimeout(() => setTick(tick + 1), 1000);
     return () => clearTimeout(timer);
   }, [progress, tick]);
@@ -143,8 +149,12 @@ function useExtractProgress(app: App): ExtractProgress | null {
 /** What a whole-chat run did, in one line. */
 function batchReportLine(report: BatchReport, seconds: number): string {
   let line = `완료 (${seconds}초) · 이번 실행 ${report.attemptedBatches}개 구간 / 내용 있음 ${report.ok} / 변경 없음 ${report.empty} / 저장 ${report.entriesAdded}건`;
-  if (report.failed > 0) line += ` / 다시 시도 ${report.failedBatchIndexes.join(', ')}`;
-  if (report.embedError) line += ` / 검색 준비 실패: ${report.embedError.slice(0, 60)}`;
+  if (report.failed > 0) {
+    line += ` / 다시 시도 ${report.failedBatchIndexes.join(', ')}`;
+  }
+  if (report.embedError) {
+    line += ` / 검색 준비 실패: ${report.embedError.slice(0, 60)}`;
+  }
   return line;
 }
 
@@ -160,7 +170,9 @@ function BatchExtract(props: { ui: Ui; running: boolean; onDone(): void }) {
   const disabled = running || busy;
 
   async function run(question: string, options: BatchOptions) {
-    if (!(await ui.confirm(question))) return;
+    if (!(await ui.confirm(question))) {
+      return;
+    }
     const started = Date.now();
     setBusy(true);
     setStatus(null);
@@ -273,7 +285,9 @@ function ConvertForm(props: {
   const [status, setStatus] = useState<{ text: string; ok: boolean } | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    if (!running) return undefined;
+    if (!running) {
+      return undefined;
+    }
     const timer = setTimeout(() => setTick(tick + 1), 1000);
     return () => clearTimeout(timer);
   }, [running, tick]);
@@ -344,7 +358,9 @@ function Convert(props: { ui: Ui; onDone(): void }) {
   const [busy, setBusy] = useState(app.converter.running());
   const onBusy = (next: boolean) => {
     setBusy(next);
-    if (!next) props.onDone();
+    if (!next) {
+      props.onDone();
+    }
   };
   return (
     <Fragment>
@@ -420,7 +436,9 @@ function Extract(props: { ui: Ui }) {
     // Naming the pack after the chat reads the chat's title, which takes a moment.
     Promise.all([app.state.autoExtPack(chatKey, title), app.state.defaultPackName(chatKey, title)])
       .then(([name, newName]) => {
-        if (!shown) return;
+        if (!shown) {
+          return;
+        }
         setPackName(name);
         setDefaultName(newName);
         setTyped(name);
@@ -436,12 +454,16 @@ function Extract(props: { ui: Ui }) {
   async function reloadPacks() {
     const list = listPacks(app.store);
     setPacks(list);
-    if (packName && isPack(packName, list)) setNaming(false);
+    if (packName && isPack(packName, list)) {
+      setNaming(false);
+    }
     setDefaultName(await app.state.defaultPackName(chatKey, title));
   }
 
   async function run(target: ChatRef) {
-    if (!(await ui.confirm('설정한 범위의 최근 대화에서 로어를 추출할까요?'))) return;
+    if (!(await ui.confirm('설정한 범위의 최근 대화에서 로어를 추출할까요?'))) {
+      return;
+    }
     const started = Date.now();
     const seconds = () => Math.floor((Date.now() - started) / 1000);
     setBusy(true);
@@ -465,7 +487,10 @@ function Extract(props: { ui: Ui }) {
   }
 
   // No pack is named '' (names are trimmed and never empty), so it stands for a new pack.
-  const options: Option[] = packs.map((pack) => [`${pack.name} (${pack.entryCount}개)`, pack.name]);
+  const options: Array<Option> = packs.map((pack) => [
+    `${pack.name} (${pack.entryCount}개)`,
+    pack.name,
+  ]);
   options.push(['새 로어팩 만들기', '']);
 
   return (
@@ -502,7 +527,9 @@ function Extract(props: { ui: Ui }) {
                     setTyped(value);
                     // Emptying the field on the way to a new name keeps the last name until one is typed.
                     const name = value.trim();
-                    if (name) save(name);
+                    if (name) {
+                      save(name);
+                    }
                   }}
                 />
                 <Note

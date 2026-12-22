@@ -4,26 +4,24 @@
 // tools (agent.ts): it sees the check of each draft against the replies' and the openings'
 // addresses and corrects it, until it is done or the user stops it or leaves. A connection that
 // cannot call tools is asked once instead. The last draft goes to the editor unsaved.
-import { type Ai, type AiFeatureRef, SETTINGS_PLACE } from '../../ai/src/api.ts';
+import { SETTINGS_PLACE } from '../../ai/src/api.ts';
+import type { Ai, AiFeatureRef } from '../../ai/src/api.ts';
 import { crack } from '../../lib/crack.ts';
 import { ButtonRow, Note, Section } from '../../lib/kit.tsx';
 import { h, useEffect, useRef, useState } from '../../lib/react.ts';
-import { type Navigation, ScreenPage } from '../../lib/screen.tsx';
+import { ScreenPage } from '../../lib/screen.tsx';
+import type { Navigation } from '../../lib/screen.tsx';
 import { errorMessage } from '../../lib/util.ts';
 import { draftTools } from './agent.ts';
-import { type AuthorReplies, type CrackGet, readAuthorReplies, REPLY_LIMIT } from './comments.ts';
-import {
-  checkDraft,
-  type DraftCheck,
-  draftPrompt,
-  isClean,
-  listSetup,
-  parseDraft,
-  sourcesOf,
-} from './draft.ts';
+import { readAuthorReplies, REPLY_LIMIT } from './comments.ts';
+import type { AuthorReplies, CrackGet } from './comments.ts';
+import { checkDraft, draftPrompt, isClean, listSetup, parseDraft, sourcesOf } from './draft.ts';
+import type { DraftCheck } from './draft.ts';
 import { AI_TITLE } from './editor.tsx';
-import { readStoryInfo, type StoryInfo } from './story.ts';
-import { draftChoice, type Store } from './store.ts';
+import { readStoryInfo } from './story.ts';
+import type { StoryInfo } from './story.ts';
+import { draftChoice } from './store.ts';
+import type { Store } from './store.ts';
 import type { Setup } from './template.ts';
 
 export const PLUGIN = { id: 'external-images', name: '외부 이미지' };
@@ -55,9 +53,11 @@ interface Run {
   check?: DraftCheck;
 }
 
-function Addresses(props: { title: string; urls: string[] }) {
+function Addresses(props: { title: string; urls: Array<string> }) {
   const { Typo, View } = crack();
-  if (!props.urls.length) return null;
+  if (!props.urls.length) {
+    return null;
+  }
   const more = props.urls.length - SHOWN;
   return (
     <View gap={4}>
@@ -86,13 +86,15 @@ function storyRead(story: StoryInfo): string {
 
 /** How the draft compares with the addresses the replies and the openings hold. */
 function summary(check: DraftCheck, found: AuthorReplies): string {
-  if (check.unfilled.length)
+  if (check.unfilled.length) {
     return `답글과 스토리 정보에 값이 없는 변수: ${check.unfilled.join(', ')}. 편집기에서 값을 입력해야 이미지를 볼 수 있습니다.`;
+  }
   const examples = check.examples.length
     ? ` · 시작 설정의 이미지 ${check.examples.length.toLocaleString()}개 중 ${(check.examples.length - check.examplesMissing.length).toLocaleString()}개`
     : '';
-  if (found.urls.length)
+  if (found.urls.length) {
     return `답글의 주소 ${found.urls.length.toLocaleString()}개 중 ${check.reproduced.toLocaleString()}개를 만듭니다 · 이미지 ${check.count.toLocaleString()}장 · 답글에 없는 주소 ${check.extra.length.toLocaleString()}개${examples}`;
+  }
   return `답글의 규칙으로 만든 초안입니다 · 이미지 ${check.count.toLocaleString()}장${examples}. 나머지 이미지가 있는지는 미리보기에서 확인하세요.`;
 }
 
@@ -144,7 +146,9 @@ export function DraftScreen(props: {
 
   async function draft(replies: AuthorReplies) {
     const chosen = ai.resolve('generate', draftChoice(store.ai()));
-    if (!chosen.ok) return setAttempt({ state: 'failed', reason: chosen.reason });
+    if (!chosen.ok) {
+      return setAttempt({ state: 'failed', reason: chosen.reason });
+    }
     const request = new AbortController();
     const { signal } = request;
     const stopped = () => signal.aborted;
@@ -152,7 +156,9 @@ export function DraftScreen(props: {
     running.current = run;
     const progress = { drafts: 0, pages: 0 };
     const report = () => {
-      if (!stopped()) setAttempt({ state: 'asking', ...progress });
+      if (!stopped()) {
+        setAttempt({ state: 'asking', ...progress });
+      }
     };
     report();
     const asked = {
@@ -171,7 +177,9 @@ export function DraftScreen(props: {
         story,
         props.get,
         (check) => {
-          if (stopped()) return;
+          if (stopped()) {
+            return;
+          }
           run.check = check;
           progress.drafts++;
           report();
@@ -182,27 +190,37 @@ export function DraftScreen(props: {
         },
       ),
     });
-    if (stopped()) return;
-    if (run.check)
+    if (stopped()) {
+      return;
+    }
+    if (run.check) {
       return setAttempt({
         state: 'checked',
         check: run.check,
         cut: ran.ok ? undefined : ran.error.message,
       });
-    if (ran.ok)
+    }
+    if (ran.ok) {
       return setAttempt({ state: 'failed', reason: '모델이 쓸 수 있는 템플릿을 내지 않았습니다.' });
-    if (ran.error.code !== 'unsupported-operation')
+    }
+    if (ran.error.code !== 'unsupported-operation') {
       return setAttempt({ state: 'failed', reason: ran.error.message });
+    }
 
     const answer = await ai.generate(draftPrompt(replies.replies, replies.urls, story), {
       ...asked,
       responseMimeType: 'application/json',
     });
-    if (stopped()) return;
-    if (!answer.ok) return setAttempt({ state: 'failed', reason: answer.error.message });
+    if (stopped()) {
+      return;
+    }
+    if (!answer.ok) {
+      return setAttempt({ state: 'failed', reason: answer.error.message });
+    }
     const setup = parseDraft(answer.value.text);
-    if (!setup)
+    if (!setup) {
       return setAttempt({ state: 'failed', reason: '모델의 답에서 템플릿을 읽지 못했습니다.' });
+    }
     const checked = checkDraft(setup, replies.urls, sourcesOf(replies.replies, story));
     setAttempt(
       checked.ok
@@ -214,7 +232,9 @@ export function DraftScreen(props: {
   /** Stops the model, and keeps the last draft it handed in. */
   function stop() {
     const run = running.current;
-    if (!run) return;
+    if (!run) {
+      return;
+    }
     run.request.abort();
     setAttempt(
       run.check

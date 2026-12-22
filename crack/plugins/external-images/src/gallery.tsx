@@ -11,13 +11,17 @@ import { findCopy } from '../../usernote-ai/src/crack.ts';
 import { crack, crackIcon, keyboardScreenLayout, showToast } from '../../lib/crack.ts';
 import type { ScreenChat } from '../../lib/chat-screen.ts';
 import { ButtonRow, Note } from '../../lib/kit.tsx';
-import { h, native, type Node, useEffect, useState } from '../../lib/react.ts';
-import { type Navigation, useVisits } from '../../lib/screen.tsx';
+import { h, native, useEffect, useState } from '../../lib/react.ts';
+import type { Node } from '../../lib/react.ts';
+import { useVisits } from '../../lib/screen.tsx';
+import type { Navigation } from '../../lib/screen.tsx';
 import { errorMessage } from '../../lib/util.ts';
-import { type CrackImage, useCrackImage } from './image.ts';
+import { useCrackImage } from './image.ts';
+import type { CrackImage } from './image.ts';
 import type { Seen, Shown } from './seen.ts';
 import type { Room, Store } from './store.ts';
-import { expand, type Gallery, type GalleryGroup, type GalleryImage } from './template.ts';
+import { expand } from './template.ts';
+import type { Gallery, GalleryGroup, GalleryImage } from './template.ts';
 
 const COLUMNS = 2;
 const INITIAL_ROWS = 6;
@@ -99,7 +103,9 @@ function useSpoilers(props: { room: ScreenChat; store: Store; seen: Seen }): Spo
   const [failure, setFailure] = useState<string | null>(null);
   const on = props.store.preventSpoilers();
   useEffect(() => {
-    if (!on) return undefined;
+    if (!on) {
+      return undefined;
+    }
     let showing = true;
     setFailure(null);
     props.seen.read(props.room).then(
@@ -142,7 +148,7 @@ function Picture(props: {
   const { Button, Typo, View } = crack();
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
-  if (failed)
+  if (failed) {
     return (
       <View flex items="center" justify="center" gap={6} p={4}>
         <Typo size="xs" fontColor="mutedForeground" leading="none">
@@ -159,6 +165,7 @@ function Picture(props: {
         />
       </View>
     );
+  }
   const { Image } = native();
   return props.blurred ? (
     <Image
@@ -169,7 +176,9 @@ function Picture(props: {
       blurRadius={BLUR}
       style={{ width: '100%', height: '100%' }}
       onLoad={({ nativeEvent: { source } }) => {
-        if (source.width > 0 && source.height > 0) props.onRatio?.(source.width / source.height);
+        if (source.width > 0 && source.height > 0) {
+          props.onRatio?.(source.width / source.height);
+        }
       }}
       onError={() => setFailed(true)}
     />
@@ -181,7 +190,9 @@ function Picture(props: {
       recyclingKey={props.uri}
       style={{ width: '100%', height: '100%' }}
       onLoad={({ source }) => {
-        if (source.width > 0 && source.height > 0) props.onRatio?.(source.width / source.height);
+        if (source.width > 0 && source.height > 0) {
+          props.onRatio?.(source.width / source.height);
+        }
       }}
       onError={() => setFailed(true)}
     />
@@ -198,12 +209,17 @@ interface TileItem {
 }
 
 /** Items in order, two to a row; a banner, wider than BANNER_RATIO, takes a row of its own. */
-function rowsOf(items: TileItem[], ratioOf: (item: TileItem) => number): TileItem[][] {
-  const rows: TileItem[][] = [];
-  let row: TileItem[] = [];
+function rowsOf(
+  items: Array<TileItem>,
+  ratioOf: (item: TileItem) => number,
+): Array<Array<TileItem>> {
+  const rows: Array<Array<TileItem>> = [];
+  let row: Array<TileItem> = [];
   for (const item of items) {
     if (ratioOf(item) > BANNER_RATIO) {
-      if (row.length) rows.push(row);
+      if (row.length) {
+        rows.push(row);
+      }
       rows.push([item]);
       row = [];
       continue;
@@ -214,7 +230,9 @@ function rowsOf(items: TileItem[], ratioOf: (item: TileItem) => number): TileIte
       row = [];
     }
   }
-  if (row.length) rows.push(row);
+  if (row.length) {
+    rows.push(row);
+  }
   return rows;
 }
 
@@ -262,12 +280,14 @@ function Tile(props: {
  * Tiles in template order, two to a row, each showing its whole image: a row is as tall as the
  * mean shape of its images, and a banner spans the row alone so it stays legible.
  */
-function Tiles(props: { header: Node; summary: string; items: TileItem[]; cover?: boolean }) {
+function Tiles(props: { header: Node; summary: string; items: Array<TileItem>; cover?: boolean }) {
   const { FlatList } = native();
   const { Typo, View } = crack();
   const Image = useCrackImage();
   const [ratios, setRatios] = useState<Record<string, number>>({});
-  if (!Image) return <Message text={UNSUPPORTED} />;
+  if (!Image) {
+    return <Message text={UNSUPPORTED} />;
+  }
   const cover = props.cover ?? false;
   const ratioOf = (item: TileItem) => Math.max(MIN_RATIO, ratios[item.uri] ?? PLACEHOLDER_RATIO);
   const rows = rowsOf(props.items, ratioOf);
@@ -430,7 +450,7 @@ interface Size {
  */
 function Pager(props: {
   Image: CrackImage;
-  images: readonly GalleryImage[];
+  images: ReadonlyArray<GalleryImage>;
   index: number;
   hides(url: string): boolean;
   onSettle(index: number): void;
@@ -496,12 +516,13 @@ export function ViewerScreen(props: {
   const spoilers = useSpoilers(props);
   const group = galleryOf(props.store, props.room)?.groups[props.group];
   const image = group?.images[index];
-  if (!group || !image || !Image)
+  if (!group || !image || !Image) {
     return (
       <Page title={props.title} navigation={props.navigation}>
         <Message text={Image ? '저장된 템플릿이 없습니다.' : UNSUPPORTED} />
       </Page>
     );
+  }
   const name = [group.label, image.label].filter(Boolean).join(' · ');
   return (
     <Page
@@ -514,7 +535,9 @@ export function ViewerScreen(props: {
         index={props.index}
         hides={(url) => spoilers.hides(url)}
         onSettle={(at) => {
-          if (group.images[at]) setIndex(at);
+          if (group.images[at]) {
+            setIndex(at);
+          }
         }}
       />
       <View ph={20} pb={20} gap={12}>
@@ -527,7 +550,9 @@ export function ViewerScreen(props: {
           size="default"
           onPress={() => {
             const copy = findCopy();
-            if (copy) copy(image.url);
+            if (copy) {
+              copy(image.url);
+            }
             showToast(
               copy ? '주소를 복사했습니다' : '주소를 복사할 수 없습니다',
               copy ? 'ok' : 'error',

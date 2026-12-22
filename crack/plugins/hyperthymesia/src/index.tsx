@@ -16,10 +16,11 @@ import { nodeOfChip } from './deliver/delivery.ts';
 import { chipDetails, installComposerUi } from './ui/composer.tsx';
 import { installSettingsUi } from './ui/entry.tsx';
 import { openRoom, UI_TITLE } from './ui/screens.tsx';
-import { useChat } from '../../chat/src/api.ts';
+import { getChat } from '../../chat/src/api.ts';
 import { aiFeatures } from './ui/screens.tsx';
 import { installMessageUi } from './ui/message.tsx';
-import { type Ai, useAi } from '../../ai/src/api.ts';
+import { getAi } from '../../ai/src/api.ts';
+import type { Ai } from '../../ai/src/api.ts';
 import { showToast } from '../../lib/crack.ts';
 import { errorMessage } from '../../lib/util.ts';
 
@@ -32,14 +33,14 @@ palace.plugin({
     const chat = crackChat();
     let ai: Ai | undefined;
     try {
-      ai = useAi();
+      ai = getAi();
     } catch {
       logger.warn('The ai plugin is not in the app, so nothing is learned from chats');
     }
     // Every embedded plugin registers before Crack's bundle runs, so one missing now is not in the app.
     const everyRoom = !palace.plugins.list().some((plugin) => plugin.id === 'lore-injector');
     const binary = nativeBinary();
-    const outgoing = useChat();
+    const outgoing = getChat();
     const app = createApp(db, warn, {
       everyRoom,
       switchedOn: (chatId) => outgoing.enabled('hyperthymesia', { chatId, kind: 'episode' }),
@@ -63,7 +64,9 @@ palace.plugin({
     onCleanup(
       outgoing.onSend((draft) => {
         const { chatId } = draft.room;
-        if (app.choices.uses(chatId)) app.sessions.sent(chatId);
+        if (app.choices.uses(chatId)) {
+          app.sessions.sent(chatId);
+        }
         app.continuity?.sent(chatId, draft.original);
         app.delivery.outgoing(draft);
       }),
@@ -90,7 +93,9 @@ palace.plugin({
         remove: (room, chipId) => app.composer.remove(room.chatId, nodeOfChip(chipId)),
         settle: (room) => app.recalling(room.chatId),
         busy({ chatId }) {
-          if (!app.choices.uses(chatId)) return [];
+          if (!app.choices.uses(chatId)) {
+            return [];
+          }
           const indexing = app.semantic?.state().indexing.get(chatId);
           return [
             app.learner.status(chatId).state === 'working' ? '기억 배우는 중' : '',
@@ -106,20 +111,32 @@ palace.plugin({
       outgoing.onEvent((event) => {
         const { chatId } = event.room;
         switch (event.kind) {
+          case 'entered':
+            return;
           case 'refused':
             return app.delivery.refused(chatId);
           case 'stored':
             return app.delivery.stored(chatId);
           case 'reroll':
-            if (event.by === 'reroll') app.continuity?.rerolled(chatId);
+            if (event.by === 'reroll') {
+              app.continuity?.rerolled(chatId);
+            }
             return app.delivery.reroll(chatId);
           case 'rerolled':
-            if (event.by === 'reroll') app.delivery.rerolled(chatId, event.accepted);
+            if (event.by === 'reroll') {
+              app.delivery.rerolled(chatId, event.accepted);
+            }
             return;
           case 'replied': {
             const { _id: id, content, isSummaryCreated } = event.data;
-            if (event.ok && typeof id === 'string' && typeof content === 'string' && content.trim())
+            if (
+              event.ok &&
+              typeof id === 'string' &&
+              typeof content === 'string' &&
+              content.trim()
+            ) {
               app.continuity?.replied(chatId, id, content);
+            }
             app.sessions.replied(chatId, isSummaryCreated === true);
             void app.learner.wake(chatId);
           }
@@ -141,7 +158,9 @@ palace.plugin({
     });
     onCleanup(unwatchEdits);
     onCleanup(installSettingsUi(app));
-    if (ai) onCleanup(ai.registerFeatures(PLUGIN, () => aiFeatures(app)));
+    if (ai) {
+      onCleanup(ai.registerFeatures(PLUGIN, () => aiFeatures(app)));
+    }
     onCleanup(installComposerUi(app));
     onCleanup(installMessageUi(app));
     app.ready.catch((error: unknown) =>

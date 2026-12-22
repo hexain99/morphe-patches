@@ -57,7 +57,7 @@ export function createRoomChoices(
         byDefault = settings.get(DEFAULT) === '1';
         return rows.map((row): [string, boolean] => [row.chatId, row.on]);
       },
-      (error) => {
+      (error: unknown) => {
         warn(`Cannot read which chats use this plugin, so none does: ${errorMessage(error)}`);
         byDefault = false;
         return [];
@@ -83,7 +83,9 @@ export function createRoomChoices(
     },
     async set(chatId, on) {
       await loaded;
-      if (!switched || uses(chatId) === on) return;
+      if (!switched || uses(chatId) === on) {
+        return;
+      }
       await orm
         .insert(optIn)
         .values({ chatId, on })
@@ -94,7 +96,9 @@ export function createRoomChoices(
     byDefault: () => byDefault,
     async setDefault(on) {
       await loaded;
-      if (!switched || byDefault === on) return;
+      if (!switched || byDefault === on) {
+        return;
+      }
       await storeSettings(orm, { [DEFAULT]: on ? '1' : '0' });
       byDefault = on;
       [...asked].filter((chatId) => !switched?.has(chatId)).forEach(notify);

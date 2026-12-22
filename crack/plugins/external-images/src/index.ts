@@ -12,7 +12,7 @@
 // every chat of the story, forks included, shows the same images; a character chat keeps its own,
 // "room:<chatId>".
 // Image hosts get plain image requests from Crack's image loader and nothing else.
-import { useAi } from '../../ai/src/api.ts';
+import { getAi } from '../../ai/src/api.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
 import { nativeCrackRequest } from '../../lib/crack-chat.ts';
 import { DRAFT_FEATURE, PLUGIN } from './draft-screen.tsx';
@@ -27,7 +27,7 @@ palace.plugin({
   name: 'External images',
 
   init({ onCleanup, db, logger }) {
-    const ai = useAi();
+    const ai = getAi();
     const store = createStore(pluginDocuments(db, migrations), (message) => logger.warn(message));
     const request = nativeCrackRequest();
     onCleanup(

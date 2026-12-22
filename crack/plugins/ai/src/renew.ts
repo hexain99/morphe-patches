@@ -36,7 +36,9 @@ export function createRenew(
         if (credential.provider === 'antigravity') {
           void fetchAntigravityModels(fetch, tokens.accessToken, credential.projectId).then(
             (models) => {
-              if (models) renewed(credential.id, { models });
+              if (models) {
+                renewed(credential.id, { models });
+              }
             },
           );
         }

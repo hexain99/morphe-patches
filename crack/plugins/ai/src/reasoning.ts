@@ -33,7 +33,7 @@ export interface AiBudget {
 
 /** What a custom model says of its own reasoning, in place of what its provider and name suggest: none, levels, or a token budget. */
 export type ReasoningOverride = 'none' | 'levels' | 'budget';
-export const REASONING_OVERRIDES: readonly ReasoningOverride[] = ['none', 'levels', 'budget'];
+export const REASONING_OVERRIDES: ReadonlyArray<ReasoningOverride> = ['none', 'levels', 'budget'];
 
 /** Gemini's thinking options: a level for Gemini 3, a token budget for Gemini 2.5. */
 export interface ThinkingConfig {
@@ -43,25 +43,25 @@ export interface ThinkingConfig {
 
 /** The values a model takes, as the options a picker shows, with the limits of its budget when it takes one. */
 export interface ReasoningControls {
-  reasoning: Option[];
+  reasoning: Array<Option>;
   budget?: AiBudget;
 }
 
 const DEFAULT: Option = ['기본값', 'default'];
 const MODEL_DEFAULT: Option = ['기본값 (모델 기본)', 'default'];
-const GEMINI_LEVELS: Option[] = [
+const GEMINI_LEVELS: Array<Option> = [
   ['최소', 'minimal'],
   ['낮음', 'low'],
   ['보통', 'medium'],
   ['높음', 'high'],
 ];
-const EFFORTS: Option[] = [
+const EFFORTS: Array<Option> = [
   ['Low', 'low'],
   ['Medium', 'medium'],
   ['High', 'high'],
 ];
 /** An OpenAI-style request leaves the effort out for the first two, and states each of the others. */
-const OPENAI_STYLE: Option[] = [
+const OPENAI_STYLE: Array<Option> = [
   DEFAULT,
   ['보내지 않음', 'off'],
   ['None', 'none'],
@@ -77,7 +77,9 @@ type GeminiKind = 'levels' | 'budget' | 'none';
 
 /** How a Gemini model takes its thinking, by its name: a level from Gemini 3 on, a token budget for Gemini 2.5, and nothing for a name that tells neither. */
 function geminiKind(model: string, override?: ReasoningOverride | ''): GeminiKind {
-  if (override) return override;
+  if (override) {
+    return override;
+  }
   const name = model
     .trim()
     .toLowerCase()
@@ -85,15 +87,16 @@ function geminiKind(model: string, override?: ReasoningOverride | ''): GeminiKin
   if (
     /^gemini-(([3-9]|\d{2,})(\.|-)|[a-z]+$)/.test(name) ||
     name.includes('gemini-2.0-flash-thinking')
-  )
+  ) {
     return 'levels';
+  }
   return name.includes('gemini-2.5') ? 'budget' : 'none';
 }
 
 /** Gemini 2.5 Pro thinks with up to 32,768 tokens, and the Flash models with up to 24,576. */
 const geminiBudget = (model: string): AiBudget => ({
   min: -1,
-  max: model.toLowerCase().includes('pro') ? 32768 : 24576,
+  max: model.toLowerCase().includes('pro') ? 32_768 : 24_576,
 });
 
 /**
@@ -106,17 +109,22 @@ export function reasoningControls(
   model: string,
   override?: ReasoningOverride | '',
 ): ReasoningControls {
-  if (override === 'none') return NONE;
+  if (override === 'none') {
+    return NONE;
+  }
   switch (provider) {
     case 'gemini':
     case 'firebase': {
       const kind = geminiKind(model, override);
-      if (kind === 'levels') return { reasoning: [DEFAULT, ...GEMINI_LEVELS] };
-      if (kind === 'budget')
+      if (kind === 'levels') {
+        return { reasoning: [DEFAULT, ...GEMINI_LEVELS] };
+      }
+      if (kind === 'budget') {
         return {
           reasoning: [DEFAULT, ['끄기(2.5)', 'off'], ...GEMINI_LEVELS, ['예산', 'budget']],
           budget: geminiBudget(model),
         };
+      }
       return NONE;
     }
     case 'deepseek':
@@ -146,23 +154,28 @@ const DEFAULT_BUDGET = 2048;
  * what a call does with a stored value the model does not take. `default` when it acts as none.
  */
 export function effectiveReasoning(
-  model: { provider: Provider; reasoning: readonly Option[]; budget?: AiBudget },
+  model: { provider: Provider; reasoning: ReadonlyArray<Option>; budget?: AiBudget },
   reasoning: string | undefined,
   budget?: number,
 ): string {
   const value = clean(reasoning);
   const takes = (each: string) => model.reasoning.some(([, allowed]) => allowed === each);
-  if (takes(value)) return value;
+  if (takes(value)) {
+    return value;
+  }
   let acted = 'default';
-  if (model.provider === 'antigravity') acted = thinkingLevel(value) ?? 'default';
-  else if (model.provider === 'deepseek') acted = value === 'xhigh' ? 'max' : 'default';
-  else if ((model.provider === 'gemini' || model.provider === 'firebase') && !model.budget)
+  if (model.provider === 'antigravity') {
+    acted = thinkingLevel(value) ?? 'default';
+  } else if (model.provider === 'deepseek') {
+    acted = value === 'xhigh' ? 'max' : 'default';
+  } else if ((model.provider === 'gemini' || model.provider === 'firebase') && !model.budget) {
     acted =
       value === 'budget'
         ? levelOfBudget(budget ?? DEFAULT_BUDGET)
         : value === 'off'
           ? 'minimal'
           : 'default';
+  }
   return takes(acted) ? acted : 'default';
 }
 
@@ -173,7 +186,9 @@ function geminiThinking(
   value: string,
   budget: number,
 ): ThinkingConfig {
-  if (value === 'default' || kind === 'none') return {};
+  if (value === 'default' || kind === 'none') {
+    return {};
+  }
   if (kind === 'levels') {
     const level =
       value === 'budget'
@@ -183,16 +198,21 @@ function geminiThinking(
           : ['minimal', 'low', 'medium', 'high'].includes(value)
             ? value
             : '';
-    if (!level) return {};
+    if (!level) {
+      return {};
+    }
     // A Pro model has no "minimal" level.
     return {
       thinkingLevel: level === 'minimal' && model.toLowerCase().includes('pro') ? 'low' : level,
     };
   }
   // Gemini 2.5 Pro cannot stop thinking.
-  if (value === 'off') return model.toLowerCase().includes('pro') ? {} : { thinkingBudget: 0 };
-  if (value === 'budget')
+  if (value === 'off') {
+    return model.toLowerCase().includes('pro') ? {} : { thinkingBudget: 0 };
+  }
+  if (value === 'budget') {
     return { thinkingBudget: Math.min(geminiBudget(model).max, Math.max(-1, budget)) };
+  }
   const budgets: Partial<Record<string, number>> = {
     minimal: 512,
     low: 1024,
@@ -240,7 +260,9 @@ export function providerReasoning(
             : geminiThinking(model, geminiKind(model, override), value, budget ?? DEFAULT_BUDGET),
       };
     case 'deepseek':
-      if (value === 'off') return { deepSeekThinking: false };
+      if (value === 'off') {
+        return { deepSeekThinking: false };
+      }
       return value === 'high' || value === 'max' || value === 'xhigh'
         ? { deepSeekThinking: true, deepSeekReasoning: value === 'high' ? 'high' : 'max' }
         : {};

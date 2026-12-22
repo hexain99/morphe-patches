@@ -5,19 +5,12 @@
 //   - IapSheet, the purchase bottom sheet chats open. It shows while useIapStore's iapSheetVisible is set.
 //
 // Options: shopUrl, the web page to open. The "Redirect Cracker shop to web" patch sets it.
+import type { StoreApi } from 'zustand';
 import { native, useEffect } from '../../lib/react.ts';
+import type { Navigation } from '../../lib/screen.tsx';
 
-/** The part of React Navigation's navigation prop that the redirect uses. */
-interface Navigation {
-  canGoBack(): boolean;
-  goBack(): void;
-  navigate(route: string): void;
-}
-
-/** Crack's zustand store of in-app purchases, as far as the redirect uses it. */
-interface IapStore {
-  getState(): { setIapSheetVisible(visible: boolean): void };
-}
+/** Crack's store of in-app purchases, as far as the redirect uses it. */
+type IapStore = StoreApi<{ setIapSheetVisible(visible: boolean): void }>;
 
 palace.plugin({
   id: 'cracker-shop-web',
@@ -37,8 +30,11 @@ palace.plugin({
       useEffect(() => {
         openShop();
         // A deep link can open the shop with nothing underneath it.
-        if (navigation.canGoBack()) navigation.goBack();
-        else navigation.navigate('BottomTabNavigator');
+        if (navigation.canGoBack()) {
+          navigation.goBack();
+        } else {
+          navigation.navigate('BottomTabNavigator');
+        }
       }, []);
       return null;
     }
@@ -46,9 +42,11 @@ palace.plugin({
     // Stands in for the purchase sheet: opens the web shop whenever the sheet would show.
     function CrackerSheetRedirect({ visible }: { visible: boolean }) {
       useEffect(() => {
-        if (!visible) return;
+        if (!visible) {
+          return;
+        }
         openShop();
-        (palace.crack.store('useIapStore') as IapStore).getState().setIapSheetVisible(false);
+        palace.crack.store<IapStore>('useIapStore').getState().setIapSheetVisible(false);
       }, [visible]);
       return null;
     }

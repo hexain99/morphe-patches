@@ -40,12 +40,12 @@ export interface AskReasoning {
 export interface Ask {
   model: string;
   /** The system prompts, in order. */
-  system: string[];
+  system: Array<string>;
   temperature?: number;
   maxOutputTokens?: number;
   /** Asks for a JSON answer, in the format's own way. The Messages format has none. */
   json?: boolean;
-  tools?: ToolSpec[];
+  tools?: Array<ToolSpec>;
   reasoning?: AskReasoning;
   /** Gemini: asks it to block no answer for its content. */
   unfiltered?: boolean;
@@ -65,7 +65,7 @@ export type Ended = 'stop' | 'length' | 'content-filter' | 'tool-calls' | 'error
 
 export interface Answer {
   /** In the order the answer has them. A text may come in several parts. */
-  said: Said[];
+  said: Array<Said>;
   /** What the model wrote in place of an answer when it declined, or ''. */
   refusal: string;
   /** Why the answer ended as the provider names it, or ''. */
@@ -73,7 +73,7 @@ export interface Answer {
   ended: Ended;
   usage: Omit<Usage, 'model'>;
   /** The answer as the conversation's next turns. */
-  turns: unknown[];
+  turns: Array<unknown>;
 }
 
 /** The text of an answer, its parts joined as they came. */
@@ -92,11 +92,11 @@ export interface Protocol {
   /** What joins the parts of one text: the parts of a Responses answer are paragraphs, other formats' pieces of one text. */
   joiner: string;
   /** A conversation that starts with the user's prompt. */
-  start(prompt: string): unknown[];
-  body(ask: Ask, turns: readonly unknown[]): Record<string, unknown>;
+  start(prompt: string): Array<unknown>;
+  body(ask: Ask, turns: ReadonlyArray<unknown>): Record<string, unknown>;
   read(body: Record<string, unknown>): Answer;
   /** The outcomes of an answer's calls, in the order of the calls, as the conversation's next turns. */
-  results(outcomes: readonly ToolOutcome[]): unknown[];
+  results(outcomes: ReadonlyArray<ToolOutcome>): Array<unknown>;
 }
 
 /** A field a server may leave out or give as null. */
@@ -111,7 +111,9 @@ function checked<const TSchema extends v.GenericSchema>(
   body: unknown,
 ): v.InferOutput<TSchema> {
   const result = v.safeParse(schema, body);
-  if (!result.success) throw new Error(v.summarize(result.issues));
+  if (!result.success) {
+    throw new Error(v.summarize(result.issues));
+  }
   return result.output;
 }
 
@@ -132,8 +134,12 @@ function counted(
 
 /** A call's input from the JSON text a format gives it as. */
 function inputOf(json: unknown): { input: unknown; invalid?: true } {
-  if (typeof json !== 'string') return { input: json ?? {} };
-  if (!json.trim()) return { input: {} };
+  if (typeof json !== 'string') {
+    return { input: json ?? {} };
+  }
+  if (!json.trim()) {
+    return { input: {} };
+  }
   try {
     return { input: JSON.parse(json) as unknown };
   } catch {
@@ -213,16 +219,16 @@ const gemini: Protocol = {
     const thinkingConfig = reasoning?.thinkingConfig ?? {};
     return {
       generationConfig: {
-        ...(maxOutputTokens == null ? {} : { maxOutputTokens }),
-        ...(temperature == null ? {} : { temperature }),
-        ...(json ? { responseMimeType: 'application/json' } : {}),
-        ...(Object.keys(thinkingConfig).length ? { thinkingConfig } : {}),
+        ...(maxOutputTokens == null ? null : { maxOutputTokens }),
+        ...(temperature == null ? null : { temperature }),
+        ...(json ? { responseMimeType: 'application/json' } : null),
+        ...(Object.keys(thinkingConfig).length ? { thinkingConfig } : null),
       },
       contents: turns,
       ...(system.length
         ? { systemInstruction: { parts: system.map((each) => ({ text: each })) } }
-        : {}),
-      ...(unfiltered ? { safetySettings: SAFETY } : {}),
+        : null),
+      ...(unfiltered ? { safetySettings: SAFETY } : null),
       ...(tools?.length
         ? {
             tools: [
@@ -236,14 +242,14 @@ const gemini: Protocol = {
             ],
             toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
           }
-        : {}),
+        : null),
     };
   },
   read(body) {
     const { candidates, usageMetadata } = checked(GeminiAnswer, body);
     const candidate = candidates?.[0];
-    const said: Said[] = [];
-    const parts: Record<string, unknown>[] = [];
+    const said: Array<Said> = [];
+    const parts: Array<Record<string, unknown>> = [];
     for (const part of candidate?.content?.parts ?? []) {
       const { functionCall } = part;
       if (functionCall) {
@@ -257,10 +263,14 @@ const gemini: Protocol = {
         });
         parts.push({ ...part, functionCall: call });
       } else if (typeof part.text === 'string') {
-        if (!part.text && part.thoughtSignature == null) continue;
+        if (!part.text && part.thoughtSignature == null) {
+          continue;
+        }
         said.push({ type: part.thought === true ? 'reasoning' : 'text', text: part.text });
         parts.push(part);
-      } else parts.push(part);
+      } else {
+        parts.push(part);
+      }
     }
     const finishReason = candidate?.finishReason ?? '';
     const usage = usageMetadata;
@@ -303,10 +313,15 @@ const gemini: Protocol = {
 
 /** The most tokens a Claude model writes, for a request that sets no limit: the format requires one. */
 function claudeMaxTokens(model: string): number {
-  if (/claude-(?:fable|opus|sonnet|haiku)-5|claude-opus-4-[678]|claude-sonnet-4-6/.test(model))
-    return 128000;
-  if (/claude-opus-4-[01]/.test(model)) return 32000;
-  if (/claude-(?:opus|sonnet|haiku)-4/.test(model)) return 64000;
+  if (/claude-(?:fable|opus|sonnet|haiku)-5|claude-opus-4-[678]|claude-sonnet-4-6/.test(model)) {
+    return 128_000;
+  }
+  if (/claude-opus-4-[01]/.test(model)) {
+    return 32_000;
+  }
+  if (/claude-(?:opus|sonnet|haiku)-4/.test(model)) {
+    return 64_000;
+  }
   return 4096;
 }
 
@@ -362,9 +377,9 @@ const messages: Protocol = {
     return {
       model,
       max_tokens: maxOutputTokens ?? claudeMaxTokens(model),
-      ...(temperature == null || CLAUDE_WITHOUT_SAMPLING.test(model) ? {} : { temperature }),
-      ...(reasoning?.effort ? { output_config: { effort: reasoning.effort } } : {}),
-      ...(system.length ? { system: system.map((each) => ({ type: 'text', text: each })) } : {}),
+      ...(temperature == null || CLAUDE_WITHOUT_SAMPLING.test(model) ? null : { temperature }),
+      ...(reasoning?.effort ? { output_config: { effort: reasoning.effort } } : null),
+      ...(system.length ? { system: system.map((each) => ({ type: 'text', text: each })) } : null),
       messages: turns,
       ...(tools?.length
         ? {
@@ -375,17 +390,20 @@ const messages: Protocol = {
             })),
             tool_choice: { type: 'auto' },
           }
-        : {}),
+        : null),
     };
   },
   read(body) {
     const { content, stop_reason, usage } = checked(MessagesAnswer, body);
-    const said: Said[] = [];
+    const said: Array<Said> = [];
     for (const block of content) {
-      if (v.is(TextBlock, block)) said.push({ type: 'text', text: block.text });
-      else if (v.is(ThinkingBlock, block)) said.push({ type: 'reasoning', text: block.thinking });
-      else if (v.is(ToolUseBlock, block))
+      if (v.is(TextBlock, block)) {
+        said.push({ type: 'text', text: block.text });
+      } else if (v.is(ThinkingBlock, block)) {
+        said.push({ type: 'reasoning', text: block.thinking });
+      } else if (v.is(ToolUseBlock, block)) {
         said.push({ type: 'call', id: block.id, name: block.name, ...inputOf(block.input) });
+      }
     }
     const finishReason = stop_reason ?? '';
     return {
@@ -412,7 +430,7 @@ const messages: Protocol = {
         type: 'tool_result',
         tool_use_id: outcome.id,
         content: outcomeText(outcome),
-        ...(outcome.error == null ? {} : { is_error: true }),
+        ...(outcome.error == null ? null : { is_error: true }),
       })),
     },
   ],
@@ -489,19 +507,19 @@ const chat: Protocol = {
   ) {
     return {
       model,
-      ...(maxOutputTokens == null ? {} : { [tokenField]: maxOutputTokens }),
-      ...(temperature == null ? {} : { temperature }),
-      ...(json ? { response_format: { type: 'json_object' } } : {}),
-      ...(unstreamed ? { stream: false } : {}),
-      ...(thinking == null ? {} : { thinking: { type: thinking ? 'enabled' : 'disabled' } }),
-      ...(!effort ? {} : nested ? { reasoning: { effort } } : { reasoning_effort: effort }),
+      ...(maxOutputTokens == null ? null : { [tokenField]: maxOutputTokens }),
+      ...(temperature == null ? null : { temperature }),
+      ...(json ? { response_format: { type: 'json_object' } } : null),
+      ...(unstreamed ? { stream: false } : null),
+      ...(thinking == null ? null : { thinking: { type: thinking ? 'enabled' : 'disabled' } }),
+      ...(!effort ? null : nested ? { reasoning: { effort } } : { reasoning_effort: effort }),
       messages: [...system.map((content) => ({ role: 'system', content })), ...turns],
       ...(tools?.length
         ? {
             tools: tools.map((each) => ({ type: 'function', function: each })),
             tool_choice: 'auto',
           }
-        : {}),
+        : null),
     };
   },
   read(body) {
@@ -521,10 +539,16 @@ const chat: Protocol = {
       name: call.function.name,
       json: call.function.arguments,
     }));
-    const said: Said[] = [];
-    if (thought) said.push({ type: 'reasoning', text: thought });
-    if (answer) said.push({ type: 'text', text: answer });
-    for (const { id, name, json } of calls) said.push({ type: 'call', id, name, ...inputOf(json) });
+    const said: Array<Said> = [];
+    if (thought) {
+      said.push({ type: 'reasoning', text: thought });
+    }
+    if (answer) {
+      said.push({ type: 'text', text: answer });
+    }
+    for (const { id, name, json } of calls) {
+      said.push({ type: 'call', id, name, ...inputOf(json) });
+    }
     const finishReason = choice?.finish_reason ?? '';
     return {
       said,
@@ -538,7 +562,7 @@ const chat: Protocol = {
           count(usage?.prompt_tokens_details?.cached_tokens),
         cacheMissTok:
           count(usage?.prompt_cache_miss_tokens) || count(usage?.prompt_cache_miss_token_count),
-        ...(usage?.cost != null && usage.cost >= 0 ? { cost: usage.cost } : {}),
+        ...(usage?.cost != null && usage.cost >= 0 ? { cost: usage.cost } : null),
       }),
       turns:
         said.length || thought != null
@@ -547,7 +571,7 @@ const chat: Protocol = {
                 role: 'assistant',
                 content: answer,
                 // DeepSeek refuses a turn with calls that lacks the thinking it came with.
-                ...(thought == null ? {} : { reasoning_content: thought }),
+                ...(thought == null ? null : { reasoning_content: thought }),
                 ...(calls.length
                   ? {
                       tool_calls: calls.map(({ id, name, json }) => ({
@@ -563,7 +587,7 @@ const chat: Protocol = {
                         },
                       })),
                     }
-                  : {}),
+                  : null),
               },
             ]
           : [],
@@ -640,40 +664,43 @@ const responses: Protocol = {
     return {
       model,
       input: turns,
-      ...(temperature == null || reasons ? {} : { temperature }),
-      ...(maxOutputTokens == null ? {} : { max_output_tokens: maxOutputTokens }),
-      ...(json ? { text: { format: { type: 'json_object' } } } : {}),
+      ...(temperature == null || reasons ? null : { temperature }),
+      ...(maxOutputTokens == null ? null : { max_output_tokens: maxOutputTokens }),
+      ...(json ? { text: { format: { type: 'json_object' } } } : null),
       // Nothing is stored on the server: a request has its whole conversation, and a model that
       // reasons gives its reasoning in the form that goes back with the next one.
       store: false,
-      ...(system.length ? { instructions: system.join('\n\n') } : {}),
-      ...(reasons ? { include: ['reasoning.encrypted_content'] } : {}),
-      ...(effort ? { reasoning: { effort } } : {}),
+      ...(system.length ? { instructions: system.join('\n\n') } : null),
+      ...(reasons ? { include: ['reasoning.encrypted_content'] } : null),
+      ...(effort ? { reasoning: { effort } } : null),
       ...(tools?.length
         ? {
             tools: tools.map((each) => ({ type: 'function', ...each, strict: false })),
             tool_choice: 'auto',
           }
-        : {}),
+        : null),
     };
   },
   read(body) {
     const answer = checked(ResponsesAnswer, body);
-    const said: Said[] = [];
-    const turns: unknown[] = [];
+    const said: Array<Said> = [];
+    const turns: Array<unknown> = [];
     let refusal = '';
     for (const item of answer.output ?? []) {
       if (v.is(ReasoningItem, item)) {
         const summary = item.summary ?? [];
-        for (const part of summary) said.push({ type: 'reasoning', text: part.text ?? '' });
+        for (const part of summary) {
+          said.push({ type: 'reasoning', text: part.text ?? '' });
+        }
         // Without its encrypted content a server that stores nothing cannot take it back.
-        if (typeof item.encrypted_content === 'string')
+        if (typeof item.encrypted_content === 'string') {
           turns.push({
             type: 'reasoning',
             id: item.id,
             encrypted_content: item.encrypted_content,
             summary,
           });
+        }
       } else if (v.is(MessageItem, item)) {
         let written = '';
         for (const part of item.content ?? []) {
@@ -683,12 +710,18 @@ const responses: Protocol = {
               : part.type === 'output_text' || part.type === 'text'
                 ? (part.text ?? '')
                 : '';
-          if (typeof part !== 'string' && part.type === 'refusal') refusal ||= part.refusal ?? '';
-          if (!piece) continue;
+          if (typeof part !== 'string' && part.type === 'refusal') {
+            refusal ||= part.refusal ?? '';
+          }
+          if (!piece) {
+            continue;
+          }
           said.push({ type: 'text', text: piece });
           written += piece;
         }
-        if (written) turns.push({ role: 'assistant', content: written });
+        if (written) {
+          turns.push({ role: 'assistant', content: written });
+        }
       } else if (v.is(FunctionCallItem, item)) {
         const call = inputOf(item.arguments);
         said.push({ type: 'call', id: item.call_id, name: item.name, ...call });
@@ -700,8 +733,9 @@ const responses: Protocol = {
         });
       }
     }
-    if (!said.some((each) => each.type === 'text') && answer.output_text)
+    if (!said.some((each) => each.type === 'text') && answer.output_text) {
       said.push({ type: 'text', text: answer.output_text });
+    }
     const incomplete = answer.incomplete_details?.reason ?? '';
     const called = said.some((each) => each.type === 'call');
     const { usage } = answer;

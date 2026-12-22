@@ -38,7 +38,7 @@ export interface EmbeddingRow {
   hash?: string;
   schemaVersion?: number;
   taskType?: string;
-  vector: number[];
+  vector: Array<number>;
 }
 
 export interface WorkingMemoryRow {
@@ -46,7 +46,7 @@ export interface WorkingMemoryRow {
   url: string;
   scene?: string;
   emotion?: string;
-  activeChars?: string[];
+  activeChars?: Array<string>;
   lastAction?: string;
   turn?: number;
   updatedAt?: number;
@@ -89,7 +89,7 @@ export interface SnapshotRow {
   label: string;
   type: string;
   /** The pack's entries without their IDs. Ones from a backup may lack fields. */
-  data: EntryDraft[] | null;
+  data: Array<EntryDraft> | null;
   itemCount?: number;
   dataGzip?: string;
   dataEncoding?: string;
@@ -155,7 +155,7 @@ export interface RefLogItem {
 export interface InjLogItem {
   time: string;
   turn: number;
-  matched: string[];
+  matched: Array<string>;
   count: number;
   note?: string;
   reason?: string;

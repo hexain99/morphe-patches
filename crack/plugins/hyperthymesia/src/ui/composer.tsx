@@ -12,29 +12,33 @@ import type { App } from '../app.ts';
 import { mentionAt, toggleMention } from '../compose/mention.ts';
 import { PROBLEMS } from '../compose/preview.ts';
 import { statement } from '../compose/recall.ts';
-import { reasonOf, type Reminder } from '../store/delivery.ts';
+import { reasonOf } from '../store/delivery.ts';
+import type { Reminder } from '../store/delivery.ts';
 import type { Entry } from '../store/view.ts';
 import { detailsOf } from './screens.tsx';
 import {
   AboveChatInput,
   crackExport,
+  crackHook,
   useChatOfSettingsScreen,
   useEditedMessage,
 } from '../../../lib/chat-screen.ts';
-import { type Detail, DetailsDialogContent } from '../../../lib/kit.tsx';
+import { DetailsDialogContent } from '../../../lib/kit.tsx';
+import type { Detail } from '../../../lib/kit.tsx';
 import { crack, findDesignSystem, showToast } from '../../../lib/crack.ts';
 import {
   childrenOf,
+  ErrorBoundary,
   h,
   isElement,
   isFunctionComponent,
   native,
-  type Node,
   useEffect,
   useRef,
   useSyncExternalStore,
   withChildren,
 } from '../../../lib/react.ts';
+import type { Node } from '../../../lib/react.ts';
 import { errorMessage, isRecord } from '../../../lib/util.ts';
 
 interface SelectionEvent {
@@ -71,10 +75,14 @@ const SENT_SENTENCE_LABEL = '메시지에 붙인 문장';
 const RESULTS_HEIGHT = 220;
 
 function selectionOf(selection: unknown, draft: string): { start: number; end: number } {
-  if (!isRecord(selection)) return { start: draft.length, end: draft.length };
+  if (!isRecord(selection)) {
+    return { start: draft.length, end: draft.length };
+  }
   const start = typeof selection.start === 'number' ? selection.start : undefined;
   const end = typeof selection.end === 'number' ? selection.end : undefined;
-  if (start !== undefined && end !== undefined) return { start, end };
+  if (start !== undefined && end !== undefined) {
+    return { start, end };
+  }
   const cursor = end ?? start ?? draft.length;
   return { start: cursor, end: cursor };
 }
@@ -84,22 +92,17 @@ function hasFocus(value: unknown): value is { focus(): void } {
 }
 
 function useFocusInput(inputRef: unknown): () => void {
-  const useSessionActions = crackExport<() => InputSessionActions>('useChatInputSessionActions');
-  let actions: InputSessionActions | null = null;
-  if (useSessionActions) {
-    try {
-      actions = useSessionActions();
-    } catch {
-      actions = null;
-    }
-  }
+  const useSessionActions = crackHook<InputSessionActions>('useChatInputSessionActions');
+  const actions = useSessionActions();
   return () => {
     if (actions?.requestInputFocus) {
       actions.requestInputFocus();
       return;
     }
     const input = isRecord(inputRef) ? inputRef.current : null;
-    if (hasFocus(input)) input.focus();
+    if (hasFocus(input)) {
+      input.focus();
+    }
   };
 }
 
@@ -117,29 +120,31 @@ function newestOwn(app: App, chatId: string): string | null {
 /**
  * The input's text, and the text Crack saves when the edit in it is confirmed: the input with its
  * shortcut chip written out, as Crack composes it (Crack 2.2.12, modules 7348 and 8015). Null when
- * Crack's state cannot be read.
+ * Crack's state holds no text.
  */
 function useEditText(): { input: string; saved: string } | null {
-  const useActionState = crackExport<() => unknown>('useEpisodeChatActionState');
-  if (!useActionState) return null;
-  try {
-    const state = useActionState();
-    if (!isRecord(state) || typeof state.input !== 'string') return null;
-    const compose = crackExport<(input: string, chip: unknown) => unknown>(
-      'composeContentWithShortcutChip',
-    );
-    const composed = compose ? compose(state.input, state.chip ?? null) : state.input;
-    return { input: state.input, saved: typeof composed === 'string' ? composed : state.input };
-  } catch {
+  const useActionState = crackHook<unknown>('useEpisodeChatActionState');
+  const state = useActionState();
+  if (!isRecord(state) || typeof state.input !== 'string') {
     return null;
   }
+  const compose = crackExport<(input: string, chip: unknown) => string>(
+    'composeContentWithShortcutChip',
+  );
+  const composed = compose ? compose(state.input, state.chip ?? null) : state.input;
+  return { input: state.input, saved: typeof composed === 'string' ? composed : state.input };
 }
 
 function isShortcutSlot(node: Node, types: ShortcutTypes): boolean {
-  if (!isElement(node)) return false;
-  if (node.type === types.button) return true;
-  if (node.type !== types.reset && (types.tooltip === undefined || node.type !== types.tooltip))
+  if (!isElement(node)) {
     return false;
+  }
+  if (node.type === types.button) {
+    return true;
+  }
+  if (node.type !== types.reset && (types.tooltip === undefined || node.type !== types.tooltip)) {
+    return false;
+  }
   const children = childrenOf(node);
   return children.length === 1 && isShortcutSlot(children[0], types);
 }
@@ -149,7 +154,9 @@ function insertAfterShortcut(
   button: Node,
   types: ShortcutTypes,
 ): { node: Node; inserted: boolean } {
-  if (!isElement(node)) return { node, inserted: false };
+  if (!isElement(node)) {
+    return { node, inserted: false };
+  }
   const children = childrenOf(node);
   const slot = children.findIndex((child) => isShortcutSlot(child, types));
   if (slot >= 0) {
@@ -174,7 +181,9 @@ function withAtButton(
   anchor: 'ShortcutPanelTriggerActionButton' | 'EditCancelActionButton',
 ): Node {
   const anchorButton = crackExport(anchor);
-  if (anchorButton === undefined) return expandedArea;
+  if (anchorButton === undefined) {
+    return expandedArea;
+  }
   const types: ShortcutTypes = {
     button: anchorButton,
     reset: resetTrigger,
@@ -196,9 +205,11 @@ const CONFIRM_TRIES = 3;
  */
 function installEditConfirm(app: App): () => void {
   return palace.react.wrapComponent<unknown>('EditConfirmButton', (Original) => {
-    if (!isFunctionComponent<{ onPress?: () => void }>(Original)) return Original;
+    if (!isFunctionComponent<{ onPress?: () => void }>(Original)) {
+      return Original;
+    }
     const ConfirmButton = Original;
-    return function HyperthymesiaEditConfirmButton(props: { onPress?: () => void }) {
+    function HyperthymesiaEditConfirmButton(props: { onPress?: () => void }) {
       const chat = useChatOfSettingsScreen();
       const chatId = chat?.kind === 'episode' ? chat.chatId : null;
       const state = useSyncExternalStore(
@@ -213,21 +224,28 @@ function installEditConfirm(app: App): () => void {
       const latest = useRef({ onPress, text, stored: edited?.content });
       latest.current = { onPress, text, stored: edited?.content };
       const messageId = state?.editing;
-      if (chatId === null || !onPress || !messageId) return <ConfirmButton {...props} />;
+      if (chatId === null || !onPress || !messageId) {
+        return <ConfirmButton {...props} />;
+      }
       const confirm = async () => {
         for (let tries = 0; ; tries++) {
           await app.recalling(chatId);
           const now = latest.current;
           const edit = app.composer.confirm(chatId);
-          if (!now.onPress || !edit || edit.messageId !== messageId) return;
+          if (!now.onPress || !edit || edit.messageId !== messageId) {
+            return;
+          }
           const saved = now.text ? now.text.saved : edit.preview.draft;
           // The composer follows the input an effect later, so it may still hold an older text.
           if (now.text && edit.preview.draft !== now.text.input) {
-            if (tries < CONFIRM_TRIES) continue;
+            if (tries < CONFIRM_TRIES) {
+              continue;
+            }
             return now.onPress();
           }
-          if (edit.preview.problem)
+          if (edit.preview.problem) {
             return showToast(PROBLEMS[edit.preview.problem] + EDIT_HELD, 'error');
+          }
           app.delivery.confirmed(chatId, messageId, {
             text: saved,
             unchanged: saved === now.stored,
@@ -235,12 +253,16 @@ function installEditConfirm(app: App): () => void {
             excluded: edit.excluded,
           });
           now.onPress();
-          if (edit.preview.chips.some((chip) => chip.status === 'in')) showToast(EDIT_NOTE, 'info');
+          if (edit.preview.chips.some((chip) => chip.status === 'in')) {
+            showToast(EDIT_NOTE, 'info');
+          }
           return;
         }
       };
       const press = () => {
-        if (waiting.current) return;
+        if (waiting.current) {
+          return;
+        }
         waiting.current = true;
         confirm().then(
           () => {
@@ -253,6 +275,14 @@ function installEditConfirm(app: App): () => void {
         );
       };
       return <ConfirmButton {...props} onPress={press} />;
+    }
+    // When Crack's edit state cannot be read, the button confirms as Crack's own does.
+    return function GuardedEditConfirmButton(props: { onPress?: () => void }) {
+      return (
+        <ErrorBoundary fallback={<ConfirmButton {...props} />}>
+          <HyperthymesiaEditConfirmButton {...props} />
+        </ErrorBoundary>
+      );
     };
   });
 }
@@ -270,19 +300,26 @@ interface SuggestionProps {
  */
 function installSuggestionHold(app: App): () => void {
   return palace.react.wrapComponent<unknown>('MessageRecommendationItemView', (Original) => {
-    if (!isFunctionComponent<SuggestionProps>(Original)) return Original;
+    if (!isFunctionComponent<SuggestionProps>(Original)) {
+      return Original;
+    }
     const Suggestion = Original;
     return function HyperthymesiaSuggestion(props: SuggestionProps) {
       const chat = useChatOfSettingsScreen();
       const chatId = chat?.kind === 'episode' ? chat.chatId : null;
       const waiting = useRef(false);
       const { recommendation: text, onPressText } = props;
-      if (chatId === null || !onPressText || typeof text !== 'string')
+      if (chatId === null || !onPressText || typeof text !== 'string') {
         return <Suggestion {...props} />;
+      }
       const press = () => {
-        if (waiting.current) return;
+        if (waiting.current) {
+          return;
+        }
         const choosing = app.choosing(chatId, text);
-        if (!choosing) return onPressText();
+        if (!choosing) {
+          return onPressText();
+        }
         waiting.current = true;
         void choosing.then(() => {
           waiting.current = false;
@@ -302,9 +339,11 @@ export function installComposerUi(app: App): () => void {
 
 function wrapChatInput(app: App): () => void {
   return palace.react.wrapComponent<unknown>('ChatInput', (Original) => {
-    if (!isFunctionComponent<ChatInputProps>(Original)) return Original;
+    if (!isFunctionComponent<ChatInputProps>(Original)) {
+      return Original;
+    }
     const ChatInput = Original;
-    const resetTrigger: unknown = Reflect.get(ChatInput, 'ResetTrigger');
+    const resetTrigger = 'ResetTrigger' in ChatInput ? ChatInput.ResetTrigger : undefined;
     function HyperthymesiaChatInput(props: ChatInputProps) {
       // Only story chats: a character chat's messages are on another API, which this plugin does not read.
       const chat = useChatOfSettingsScreen();
@@ -354,7 +393,9 @@ function wrapChatInput(app: App): () => void {
       );
 
       useEffect(() => {
-        if (!ours || chatId === null) return;
+        if (!ours || chatId === null) {
+          return;
+        }
         app.sessions.open(chatId);
         if (repicking === null) {
           app.composer.editing(chatId, null);
@@ -363,7 +404,9 @@ function wrapChatInput(app: App): () => void {
         let stopped = false;
         app.deliveries.record(chatId, repicking).then(
           (record) => {
-            if (stopped) return;
+            if (stopped) {
+              return;
+            }
             const picked = (record?.reminders || []).flatMap(({ nodeId, title, origin }) =>
               origin === 'manual' && nodeId ? [{ nodeId, title }] : [],
             );
@@ -381,7 +424,9 @@ function wrapChatInput(app: App): () => void {
       }, [ours, chatId, repicking]);
 
       useEffect(() => {
-        if (!ours || chatId === null || editing) return;
+        if (!ours || chatId === null || editing) {
+          return;
+        }
         app.sessions.open(chatId);
         app.composer.edit(chatId, draft, cursor);
       }, [ours, chatId, draft, cursor, editing]);
@@ -389,7 +434,9 @@ function wrapChatInput(app: App): () => void {
       const search = editing ? null : state?.search;
       const unmatched = search && !search.results.length ? search.query : null;
       useEffect(() => {
-        if (unmatched === null) return;
+        if (unmatched === null) {
+          return;
+        }
         showToast(
           unmatched ? `@${unmatched}에 맞는 기억이 없습니다.` : '이 채팅에 켜 둔 규칙이 없습니다.',
           'info',
@@ -417,11 +464,15 @@ function wrapChatInput(app: App): () => void {
         props.onSelectionChange?.({
           nativeEvent: { selection: { start: nextCursor, end: nextCursor } },
         });
-        if (focus) focusInput();
+        if (focus) {
+          focusInput();
+        }
       };
 
       const pick = (entry: Entry) => {
-        if (chatId === null) return;
+        if (chatId === null) {
+          return;
+        }
         const found = mentionAt(draft, cursor);
         const next = app.composer.pick(chatId, entry);
         applyDraft(next, found ? found.start : next.length, false);
@@ -433,12 +484,16 @@ function wrapChatInput(app: App): () => void {
       };
 
       const ds = findDesignSystem();
-      if (!ours || chatId === null || !ds || editing) return <ChatInput {...props} />;
+      if (!ours || chatId === null || !ds || editing) {
+        return <ChatInput {...props} />;
+      }
       const { View } = ds;
 
       const onChangeText = props.onChangeText
         ? (text: string) => {
-            if (pendingRef.current && text !== pendingRef.current.draft) clearPending();
+            if (pendingRef.current && text !== pendingRef.current.draft) {
+              clearPending();
+            }
             props.onChangeText?.(text);
           }
         : undefined;
@@ -447,8 +502,11 @@ function wrapChatInput(app: App): () => void {
         ? (event: SelectionEvent) => {
             const pending = pendingRef.current;
             if (pending) {
-              if (event.nativeEvent?.selection?.end === pending.cursor) clearPending();
-              else return;
+              if (event.nativeEvent?.selection?.end === pending.cursor) {
+                clearPending();
+              } else {
+                return;
+              }
             }
             props.onSelectionChange?.(event);
           }
@@ -491,8 +549,20 @@ function wrapChatInput(app: App): () => void {
         </AboveChatInput>
       );
     }
+    // A character chat's input has none of the story chat's state, and one that cannot be read
+    // leaves Crack's input as it is.
+    function GuardedChatInput(props: ChatInputProps) {
+      const original = <ChatInput {...props} />;
+      return useChatOfSettingsScreen()?.kind === 'episode' ? (
+        <ErrorBoundary fallback={original}>
+          <HyperthymesiaChatInput {...props} />
+        </ErrorBoundary>
+      ) : (
+        original
+      );
+    }
     // Crack reads the parts from the export, so the replacement carries them too.
-    return Object.assign(HyperthymesiaChatInput, ChatInput);
+    return Object.assign(GuardedChatInput, ChatInput);
   });
 }
 
@@ -522,7 +592,7 @@ function AtButton(props: { active: boolean; disabled: boolean; onPress: () => vo
   );
 }
 
-function SearchResults(props: { results: readonly Entry[]; onPick(entry: Entry): void }) {
+function SearchResults(props: { results: ReadonlyArray<Entry>; onPick(entry: Entry): void }) {
   const { Pressable, Typo, View } = crack();
   const { ScrollView } = native();
   return (
@@ -557,10 +627,12 @@ export async function chipDetails(
   app: App,
   chatId: string,
   chip: { revision: number },
-): Promise<Detail[]> {
+): Promise<Array<Detail>> {
   const view = app.sessions.view(chatId);
   const entry = view?.entries.find((each) => each.revision === chip.revision);
-  if (!view || !entry) return [];
+  if (!view || !entry) {
+    return [];
+  }
   return detailsOf(entry, view, (await app.cited(chatId, [entry.revision])).get(entry.revision));
 }
 

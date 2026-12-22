@@ -22,16 +22,16 @@ export type Unsaved<Row, K extends keyof Row = keyof Row & 'id'> = Omit<Row, K> 
 
 export interface Table<Row, New = Row> {
   /** Every row. Rows are the stored objects: change one only through put or update. */
-  all(): readonly Row[];
+  all(): ReadonlyArray<Row>;
   get(key: Key): Row | undefined;
-  filter(predicate: (row: Row) => boolean): Row[];
+  filter(predicate: (row: Row) => boolean): Array<Row>;
   /** Inserts a copy of the row, or replaces the row with the same key, and returns what is stored. */
   put(row: New): Row;
   update(key: Key, changes: Partial<Row>): boolean;
   delete(key: Key): boolean;
   deleteWhere(predicate: (row: Row) => boolean): number;
   /** Replaces the whole table, as a restore does. */
-  replaceAll(rows: Row[]): void;
+  replaceAll(rows: Array<Row>): void;
 }
 
 /** The key under which the state table holds a numbered table's next number. */
@@ -39,9 +39,9 @@ export const nextIdKey = (table: TableName) => `nextId.${table}`;
 
 interface LoadableTable<Row, New> extends Table<Row, New> {
   /** Takes what the database holds, forgetting changes not yet saved. */
-  load(rows: Row[], nextId: number): void;
+  load(rows: Array<Row>, nextId: number): void;
   /** The writes that store the changes since the last call, as they are now. */
-  takeChanges(writer: Writer): Write[];
+  takeChanges(writer: Writer): Array<Write>;
   /** Makes the next takeChanges store the whole table, as after a save that failed. */
   changedAll(): void;
   /** Remembers the table as it is now. Calling the result puts that back. */
@@ -58,7 +58,9 @@ function createTable<
   Row extends Record<K, Key>,
   New extends Partial<Record<K, Key>>,
 >(name: TableName, keyField: K, numbered: boolean, changed: () => void): LoadableTable<Row, New> {
-  let rows: Row[] = [];
+  /** With its key a row is complete. */
+  const isComplete = (row: New | Row): row is Row => row[keyField] !== undefined;
+  let rows: Array<Row> = [];
   let byKey = new Map<Key, Row>();
   let nextId = 1;
   /** Keys whose rows changed or went away since the last save. */
@@ -92,7 +94,7 @@ function createTable<
       nextIdChanged = false;
     },
     takeChanges(writer) {
-      const statements: Write[] = [];
+      const statements: Array<Write> = [];
       if (rewrite) {
         statements.push(
           writer.clear(name),
@@ -101,12 +103,16 @@ function createTable<
       } else {
         dirty.forEach((key) => {
           const row = byKey.get(key);
-          if (row) statements.push(writer.upsert(name, key, row));
-          else statements.push(writer.delete(name, key));
+          if (row) {
+            statements.push(writer.upsert(name, key, row));
+          } else {
+            statements.push(writer.delete(name, key));
+          }
         });
       }
-      if (numbered && (rewrite || nextIdChanged))
+      if (numbered && (rewrite || nextIdChanged)) {
         statements.push(writer.upsert('state', nextIdKey(name), nextId));
+      }
       dirty = new Set();
       rewrite = false;
       nextIdChanged = false;
@@ -131,16 +137,23 @@ function createTable<
 
     put(row) {
       const key = row[keyField] ?? (numbered ? nextId : undefined);
-      if (key === undefined) throw new Error(`A row needs a ${keyField}`);
-      // With its key the row is complete.
-      const stored = { ...row, [keyField]: key } as unknown as Row;
+      if (key === undefined) {
+        throw new Error(`A row needs a ${keyField}`);
+      }
+      const stored: New = { ...row, [keyField]: key };
+      if (!isComplete(stored)) {
+        throw new Error(`A row needs a ${keyField}`);
+      }
       if (numbered && typeof key === 'number' && key >= nextId) {
         nextId = key + 1;
         nextIdChanged = true;
       }
       const existing = byKey.get(key);
-      if (existing) rows[rows.indexOf(existing)] = stored;
-      else rows.push(stored);
+      if (existing) {
+        rows[rows.indexOf(existing)] = stored;
+      } else {
+        rows.push(stored);
+      }
       byKey.set(key, stored);
       touch(key);
       return stored;
@@ -148,7 +161,9 @@ function createTable<
 
     update(key, changes) {
       const row = byKey.get(key);
-      if (!row) return false;
+      if (!row) {
+        return false;
+      }
       Object.assign(row, changes);
       touch(key);
       return true;
@@ -156,7 +171,9 @@ function createTable<
 
     delete(key) {
       const row = byKey.get(key);
-      if (!row) return false;
+      if (!row) {
+        return false;
+      }
       rows.splice(rows.indexOf(row), 1);
       byKey.delete(key);
       touch(key);
@@ -194,7 +211,7 @@ export interface Tables {
 
 export type TableName = keyof Tables;
 
-export const TABLE_NAMES: TableName[] = [
+export const TABLE_NAMES: Array<TableName> = [
   'entries',
   'packs',
   'embeddings',
@@ -205,30 +222,27 @@ export const TABLE_NAMES: TableName[] = [
 ];
 
 /** The field each table is keyed by. The numbered tables number their rows. */
-const KEY_FIELDS: Record<TableName, string> = {
-  entries: 'id',
-  packs: 'name',
-  embeddings: 'id',
-  workingMemory: 'url',
-  encounters: 'id',
-  entryVersions: 'id',
-  snapshots: 'id',
-};
-const NUMBERED: TableName[] = ['entries', 'embeddings', 'encounters', 'entryVersions', 'snapshots'];
+const NUMBERED: ReadonlySet<TableName> = new Set([
+  'entries',
+  'embeddings',
+  'encounters',
+  'entryVersions',
+  'snapshots',
+]);
 
 export interface Database extends Tables {
   /**
    * Remembers the given tables as they are now. Calling the result puts them back, undoing every
    * change since: the rollback for a commit of several steps.
    */
-  checkpoint(names: TableName[]): () => void;
+  checkpoint(names: Array<TableName>): () => void;
 }
 
 /** The tables as the store sees them: loaded from the database, and saved to it. */
 export interface StoredDatabase extends Database {
   /** Takes each table's rows and next number as the database holds them. */
-  load(read: (name: TableName) => { rows: unknown[]; nextId: number }): void;
-  takeChanges(writer: Writer): Write[];
+  load(read: (name: TableName) => { rows: Array<unknown>; nextId: number }): void;
+  takeChanges(writer: Writer): Array<Write>;
   changedAll(): void;
 }
 
@@ -238,17 +252,17 @@ export function createDatabase(changed: () => void): StoredDatabase {
     K extends string,
     Row extends Record<K, Key>,
     New extends Partial<Record<K, Key>> = Row,
-  >(name: TableName) {
-    return createTable<K, Row, New>(name, KEY_FIELDS[name] as K, NUMBERED.includes(name), changed);
+  >(name: TableName, keyField: K) {
+    return createTable<K, Row, New>(name, keyField, NUMBERED.has(name), changed);
   }
   const tables = {
-    entries: table<'id', LoreEntry, Unsaved<LoreEntry>>('entries'),
-    packs: table<'name', Pack>('packs'),
-    embeddings: table<'id', EmbeddingRow, Unsaved<EmbeddingRow>>('embeddings'),
-    workingMemory: table<'url', WorkingMemoryRow>('workingMemory'),
-    encounters: table<'id', EncounterRow, Unsaved<EncounterRow>>('encounters'),
-    entryVersions: table<'id', EntryVersionRow, Unsaved<EntryVersionRow>>('entryVersions'),
-    snapshots: table<'id', SnapshotRow, Unsaved<SnapshotRow>>('snapshots'),
+    entries: table<'id', LoreEntry, Unsaved<LoreEntry>>('entries', 'id'),
+    packs: table<'name', Pack>('packs', 'name'),
+    embeddings: table<'id', EmbeddingRow, Unsaved<EmbeddingRow>>('embeddings', 'id'),
+    workingMemory: table<'url', WorkingMemoryRow>('workingMemory', 'url'),
+    encounters: table<'id', EncounterRow, Unsaved<EncounterRow>>('encounters', 'id'),
+    entryVersions: table<'id', EntryVersionRow, Unsaved<EntryVersionRow>>('entryVersions', 'id'),
+    snapshots: table<'id', SnapshotRow, Unsaved<SnapshotRow>>('snapshots', 'id'),
   };
   const all = Object.values(tables);
 

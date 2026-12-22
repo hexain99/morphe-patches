@@ -18,11 +18,6 @@ export interface HideAdultRecents {
  * The plugin's API, or undefined in an app without it. Runs this plugin's init first when its turn
  * has not come, so call it in or after init.
  */
-export function useHideAdultRecents(): HideAdultRecents | undefined {
-  const api = palace.plugins.use(HIDE_ADULT_RECENTS_PLUGIN);
-  return api != null &&
-    typeof api === 'object' &&
-    typeof Reflect.get(api, 'AdultChatWatch') === 'function'
-    ? (api as HideAdultRecents)
-    : undefined;
+export function getHideAdultRecents(): HideAdultRecents | undefined {
+  return palace.plugins.use<HideAdultRecents>(HIDE_ADULT_RECENTS_PLUGIN);
 }

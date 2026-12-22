@@ -10,7 +10,7 @@ import { errorMessage, isRecord } from '../../../lib/util.ts';
 
 /** Why an automatic reminder was recalled, as a record keeps it: a linking entry by its title. */
 export type Reason =
-  | { by: 'words' | 'reply'; words: readonly string[] }
+  | { by: 'words' | 'reply'; words: ReadonlyArray<string> }
   | { by: 'link'; from: { title: string } }
   | { by: 'meaning' }
   | { by: 'repair' };
@@ -32,15 +32,18 @@ export interface Reminder {
 /** Why a reminder came, for the player to read. `writing` names the text it was recalled from, such as `쓰고 있는 글`. */
 export function reasonOf(reminder: Pick<Reminder, 'origin' | 'why'>, writing: string): string {
   const why = reminder.why;
-  if (!why)
+  if (!why) {
     return reminder.origin === 'manual'
       ? '@로 직접 고른 기억입니다.'
       : '자동으로 떠올린 기억입니다.';
+  }
   switch (why.by) {
     case 'words':
       return `${writing}의 ${why.words.map((word) => `‘${word}’`).join(', ')}에 맞아 자동으로 떠올렸습니다.`;
     case 'reply':
-      if (!why.words.length) return 'AI 답변과 뜻이 가까워 자동으로 떠올렸습니다.';
+      if (!why.words.length) {
+        return 'AI 답변과 뜻이 가까워 자동으로 떠올렸습니다.';
+      }
       return `AI 답변 속 ${why.words.map((word) => `‘${word}’`).join(', ')}에 맞아 자동으로 떠올렸습니다.`;
     case 'link':
       return `떠올린 기억 ‘${why.from.title}’에 이어져 있어 함께 떠올렸습니다.`;
@@ -52,15 +55,21 @@ export function reasonOf(reminder: Pick<Reminder, 'origin' | 'why'>, writing: st
 }
 
 function parseReason(value: unknown): Reason | undefined {
-  if (!isRecord(value)) return undefined;
-  if (value.by === 'meaning' || value.by === 'repair') return { by: value.by };
-  if ((value.by === 'words' || value.by === 'reply') && Array.isArray(value.words))
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  if (value.by === 'meaning' || value.by === 'repair') {
+    return { by: value.by };
+  }
+  if ((value.by === 'words' || value.by === 'reply') && Array.isArray(value.words)) {
     return {
       by: value.by,
       words: value.words.filter((word): word is string => typeof word === 'string'),
     };
-  if (value.by === 'link' && isRecord(value.from) && typeof value.from.title === 'string')
+  }
+  if (value.by === 'link' && isRecord(value.from) && typeof value.from.title === 'string') {
     return { by: 'link', from: { title: value.from.title } };
+  }
   return undefined;
 }
 
@@ -69,14 +78,14 @@ export interface DeliveryRecord {
   messageId: string;
   /** What versions before the chat plugin's record added to the message. Empty in records written since. */
   addition: string;
-  reminders: readonly Reminder[];
+  reminders: ReadonlyArray<Reminder>;
   /** The node IDs of the entries the player took out while editing the message. */
-  excluded: readonly string[];
+  excluded: ReadonlyArray<string>;
 }
 
 export interface DeliveryLog {
   /** The newest reply to the stored message is written with the reminders. Replaces what was recorded. */
-  sent(chatId: string, messageId: string, reminders: readonly Reminder[]): Promise<void>;
+  sent(chatId: string, messageId: string, reminders: ReadonlyArray<Reminder>): Promise<void>;
   /**
    * Crack stored the player's edit of the message, confirmed with these reminders and without the
    * entries of `excluded`: they replace what the record held. A message without a record gets one
@@ -85,23 +94,23 @@ export interface DeliveryLog {
   edited(
     chatId: string,
     messageId: string,
-    reminders: readonly Reminder[],
-    excluded: readonly string[],
+    reminders: ReadonlyArray<Reminder>,
+    excluded: ReadonlyArray<string>,
   ): Promise<void>;
   /** The newest reply to the stored message is written without reminders. What the player took out of it stays. */
   forget(chatId: string, messageId: string): Promise<void>;
   /** What is recorded for the message, or undefined. */
   record(chatId: string, messageId: string): Promise<DeliveryRecord | undefined>;
   /** The room's records, in no order. */
-  of(chatId: string): Promise<DeliveryRecord[]>;
+  of(chatId: string): Promise<Array<DeliveryRecord>>;
   /** The room's messages show: reads into memory what they went out with, once. */
   open(chatId: string): void;
   /** What the message went out with, from memory: the same list until it changes, or undefined when nothing is known. */
-  reminders(chatId: string, messageId: string): readonly Reminder[] | undefined;
+  reminders(chatId: string, messageId: string): ReadonlyArray<Reminder> | undefined;
   onChange(listener: () => void): () => void;
 }
 
-function parseExcluded(json: string): string[] {
+function parseExcluded(json: string): Array<string> {
   try {
     const list: unknown = JSON.parse(json);
     return Array.isArray(list)
@@ -112,21 +121,25 @@ function parseExcluded(json: string): string[] {
   }
 }
 
-function parseReminders(json: string): Reminder[] {
+function parseReminders(json: string): Array<Reminder> {
   try {
     const list: unknown = JSON.parse(json);
-    if (!Array.isArray(list)) return [];
-    return list.flatMap((item: unknown): Reminder[] => {
-      if (!isRecord(item) || typeof item.title !== 'string') return [];
+    if (!Array.isArray(list)) {
+      return [];
+    }
+    return list.flatMap((item: unknown): Array<Reminder> => {
+      if (!isRecord(item) || typeof item.title !== 'string') {
+        return [];
+      }
       const why = parseReason(item.why);
       return [
         {
-          ...(typeof item.nodeId === 'string' ? { nodeId: item.nodeId } : {}),
-          ...(typeof item.revision === 'number' ? { revision: item.revision } : {}),
+          ...(typeof item.nodeId === 'string' ? { nodeId: item.nodeId } : null),
+          ...(typeof item.revision === 'number' ? { revision: item.revision } : null),
           title: item.title,
           origin: item.origin === 'manual' ? 'manual' : 'auto',
-          ...(typeof item.statement === 'string' ? { statement: item.statement } : {}),
-          ...(why ? { why } : {}),
+          ...(typeof item.statement === 'string' ? { statement: item.statement } : null),
+          ...(why ? { why } : null),
         },
       ];
     });
@@ -142,10 +155,10 @@ export function createDeliveryLog(
   warn: (message: string) => void,
 ): DeliveryLog {
   /** Per room, what its messages went out with. A room is in it once it was opened. */
-  const rooms = new Map<string, Map<string, readonly Reminder[]>>();
+  const rooms = new Map<string, Map<string, ReadonlyArray<Reminder>>>();
   const listeners = new Set<() => void>();
 
-  async function of(chatId: string): Promise<DeliveryRecord[]> {
+  async function of(chatId: string): Promise<Array<DeliveryRecord>> {
     await ready;
     const rows = await orm.select().from(delivery).where(eq(delivery.chatId, chatId));
     return rows.map((row) => ({
@@ -161,7 +174,9 @@ export function createDeliveryLog(
       .select()
       .from(delivery)
       .where(and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId)));
-    if (!rows.length) return undefined;
+    if (!rows.length) {
+      return undefined;
+    }
     const [row] = rows;
     return {
       ...row,
@@ -184,7 +199,9 @@ export function createDeliveryLog(
         });
     },
     async forget(chatId, messageId) {
-      if (rooms.get(chatId)?.delete(messageId)) listeners.forEach((listener) => listener());
+      if (rooms.get(chatId)?.delete(messageId)) {
+        listeners.forEach((listener) => listener());
+      }
       await ready;
       const row = and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId));
       await orm
@@ -195,22 +212,28 @@ export function createDeliveryLog(
     },
     async edited(chatId, messageId, reminders, excluded) {
       const held = await record(chatId, messageId);
-      if (!held && !reminders.length && !excluded.length) return;
+      if (!held && !reminders.length && !excluded.length) {
+        return;
+      }
       const changed = { reminders: JSON.stringify(reminders), excluded: JSON.stringify(excluded) };
-      if (held)
+      if (held) {
         await orm
           .update(delivery)
           .set(changed)
           .where(and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId)));
-      else await orm.insert(delivery).values({ chatId, messageId, ...changed });
+      } else {
+        await orm.insert(delivery).values({ chatId, messageId, ...changed });
+      }
       rooms.get(chatId)?.set(messageId, reminders);
       listeners.forEach((listener) => listener());
     },
     record,
     of,
     open(chatId) {
-      if (rooms.has(chatId)) return;
-      const held = new Map<string, readonly Reminder[]>();
+      if (rooms.has(chatId)) {
+        return;
+      }
+      const held = new Map<string, ReadonlyArray<Reminder>>();
       rooms.set(chatId, held);
       of(chatId).then(
         (records) => {

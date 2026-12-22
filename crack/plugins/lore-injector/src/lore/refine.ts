@@ -22,19 +22,16 @@ import { hybridSearch } from '../core/search.ts';
 import type { Config } from '../defaults.ts';
 import type { CrackChat, RawChatMessage } from '../../../lib/crack-chat.ts';
 import type { Ai } from '../../../ai/src/api.ts';
-import { type Decide, decisionChoice } from '../providers/decide.ts';
-import { buildEmbeddingOpts, type EmbedTexts } from '../providers/embed.ts';
-import { buildGenerationOpts, featureModel, type Generate } from '../providers/generate.ts';
+import { decisionChoice } from '../providers/decide.ts';
+import type { Decide } from '../providers/decide.ts';
+import { buildEmbeddingOpts } from '../providers/embed.ts';
+import type { EmbedTexts } from '../providers/embed.ts';
+import { buildGenerationOpts, featureModel } from '../providers/generate.ts';
+import type { Generate } from '../providers/generate.ts';
 import { parseJsonLoose } from '../providers/json.ts';
 import type { Store } from '../store/store.ts';
-import {
-  type CallCost,
-  chatKeyOf,
-  type ChatMessage,
-  type ChatRef,
-  type LoreEntry,
-  type RefLogItem,
-} from '../types.ts';
+import { chatKeyOf } from '../types.ts';
+import type { CallCost, ChatMessage, ChatRef, LoreEntry, RefLogItem } from '../types.ts';
 import { errorMessage, isRecord, sleep } from '../../../lib/util.ts';
 import type { ChatState } from './chat-state.ts';
 
@@ -112,60 +109,73 @@ export function readVerdict(
   answer: string,
   passWord: string,
   original: string,
-  recentMsgs: ChatMessage[],
+  recentMsgs: Array<ChatMessage>,
 ): Verdict {
   const text = answer.trim();
-  if (text.includes(passWord) && text.length < passWord.length + 10)
+  if (text.includes(passWord) && text.length < passWord.length + 10) {
     return { kind: 'pass', reason: 'PASS' };
+  }
   const parsed = parseJsonLoose(
     text
       .replace(/^```json\s*/i, '')
       .replace(/\s*```$/i, '')
       .trim(),
   );
-  if (!parsed)
+  if (!parsed) {
     return {
       kind: 'error',
       result: `Parsing Error: ${text.slice(0, 50)}`,
       notice: '에리: 응답 해석 실패, 원본 유지',
     };
+  }
   const fields = isRecord(parsed) ? parsed : {};
   const reason = typeof fields.reason === 'string' ? fields.reason : '';
-  if (fields.pass === true) return { kind: 'pass', reason: reason || 'PASS' };
-  const replacements: unknown[] = Array.isArray(fields.replacements) ? fields.replacements : [];
+  if (fields.pass === true) {
+    return { kind: 'pass', reason: reason || 'PASS' };
+  }
+  const replacements: Array<unknown> = Array.isArray(fields.replacements)
+    ? fields.replacements
+    : [];
   const whole = typeof fields.refined_text === 'string' ? fields.refined_text : '';
   // In JSON mode a model cannot answer with the bare pass word, so it may put it in the reason instead.
-  if (!fields.replacements && !whole && reason.trim() === passWord)
+  if (!fields.replacements && !whole && reason.trim() === passWord) {
     return { kind: 'pass', reason: 'PASS' };
-  if (!fields.replacements && !whole)
+  }
+  if (!fields.replacements && !whole) {
     return {
       kind: 'error',
       result: '응답 구조 불명',
       reason: reason || '(이유 없음)',
       notice: '에리: 응답 구조 불명',
     };
+  }
 
   let corrected = original;
   if (replacements.length) {
     for (const replacement of replacements) {
-      if (!isRecord(replacement)) continue;
+      if (!isRecord(replacement)) {
+        continue;
+      }
       const { from, to } = replacement;
       if (
         typeof from !== 'string' ||
         !from ||
         (typeof to !== 'string' && typeof to !== 'number') ||
         !original.includes(from)
-      )
+      ) {
         continue;
+      }
       corrected = corrected.replace(from, () => String(to));
     }
   } else if (whole) {
     corrected = whole;
   }
-  if (normalizeRefinerText(corrected) === normalizeRefinerText(original))
+  if (normalizeRefinerText(corrected) === normalizeRefinerText(original)) {
     return { kind: 'pass', reason: reason || '교정 대상 변경 없음' };
-  if (echoesUserMessage(corrected, recentMsgs))
+  }
+  if (echoesUserMessage(corrected, recentMsgs)) {
     return { kind: 'pass', reason: '유저 입력이 교정본으로 반환되어 원본 유지' };
+  }
   return { kind: 'refined', text: corrected, reason };
 }
 
@@ -189,7 +199,7 @@ const CORRECTION_QUESTION = {
 const PROCESSED = 'speech-refiner-processed:';
 const MAX_PROCESSED = 50;
 /** A check that takes longer than this is given up on, so one stuck request cannot hold up the next reply. */
-const CHECK_TIMEOUT_MS = 200000;
+const CHECK_TIMEOUT_MS = 200_000;
 /** Crack's server can list a reply a few seconds after its socket delivered it. */
 const NOT_LISTED_RETRY_MS = 3000;
 
@@ -207,7 +217,7 @@ export function createRefiner(deps: RefinerDeps): Refiner {
   const notify = deps.notify || (() => {});
   const showMessage = deps.showMessage || (() => {});
 
-  const queue: Job[] = [];
+  const queue: Array<Job> = [];
   let working = false;
   let stopped = false;
   let last: Pick<RefinerStatus, 'state' | 'detail' | 'at'> = { state: 'idle', detail: '', at: 0 };
@@ -238,15 +248,18 @@ export function createRefiner(deps: RefinerDeps): Refiner {
   function status(text: string | null, clearAfterMs = 0): void {
     clearTimeout(statusTimer);
     showStatus(text);
-    if (text && clearAfterMs) statusTimer = setTimeout(() => showStatus(null), clearAfterMs);
+    if (text && clearAfterMs) {
+      statusTimer = setTimeout(() => showStatus(null), clearAfterMs);
+    }
   }
 
   // Which replies were checked, per chat, by message ID. Kept under the userscript's storage key.
-  const processedIds = (chatId: string) => values.get<string[]>(PROCESSED + chatId, []);
+  const processedIds = (chatId: string) => values.get<Array<string>>(PROCESSED + chatId, []);
   function markProcessed(chatId: string, messageId: string): void {
     const ids = processedIds(chatId);
-    if (!ids.includes(messageId))
+    if (!ids.includes(messageId)) {
       values.set(PROCESSED + chatId, ids.concat(messageId).slice(-MAX_PROCESSED));
+    }
   }
 
   /** The lore the model checks the reply against, as text. */
@@ -254,14 +267,16 @@ export function createRefiner(deps: RefinerDeps): Refiner {
     config: Config,
     chatKey: string,
     reply: string,
-    recentMsgs: ChatMessage[],
-  ): Promise<{ text: string; entries: LoreEntry[] }> {
+    recentMsgs: Array<ChatMessage>,
+  ): Promise<{ text: string; entries: Array<LoreEntry> }> {
     const activePacks = state.activePacks(chatKey);
     const entries = activePacks.length
       ? db.entries.filter((entry) => activePacks.includes(entry.packName))
       : [];
-    if (!entries.length) return { text: '활성화된 로어 없음.', entries };
-    let chosen: LoreEntry[] = [];
+    if (!entries.length) {
+      return { text: '활성화된 로어 없음.', entries };
+    }
+    let chosen: Array<LoreEntry> = [];
     if (config.refinerLoreMode === 'semantic' && config.embeddingEnabled) {
       try {
         const embeddingOpts = buildEmbeddingOpts(
@@ -378,7 +393,9 @@ export function createRefiner(deps: RefinerDeps): Refiner {
     force: boolean,
   ): Promise<void> {
     const config = settings.config;
-    if (!config.refinerEnabled && !force) return;
+    if (!config.refinerEnabled && !force) {
+      return;
+    }
     const { chatId } = ref;
     status('에리가 문장 훑는 중');
     const chatKey = chatKeyOf(chatId);
@@ -390,7 +407,7 @@ export function createRefiner(deps: RefinerDeps): Refiner {
     };
 
     // One read of the chat serves the target, the lore search, and the context.
-    let logs: RawChatMessage[] = [];
+    let logs: Array<RawChatMessage> = [];
     try {
       logs = await chat.fetchLogs(chatId, Math.max(4, 2 * matchTurns, 2 * turns + 2));
     } catch (error) {
@@ -404,13 +421,21 @@ export function createRefiner(deps: RefinerDeps): Refiner {
     if (requested) {
       const listed = logs.some((message) => message.id === requested.id);
       // A reply the server does not list yet is still the newest; one it lists below another is not.
-      if (target && target.id !== requested.id && listed) return skip('지난 AI 응답 교정 생략');
-      if (!listed) target = requested.content.trim() ? requested : null;
+      if (target && target.id !== requested.id && listed) {
+        return skip('지난 AI 응답 교정 생략');
+      }
+      if (!listed) {
+        target = requested.content.trim() ? requested : null;
+      }
     }
-    if (!target) return skip('AI 응답을 찾지 못함');
+    if (!target) {
+      return skip('AI 응답을 찾지 못함');
+    }
 
     const lock = `${chatId}:${target.id}`;
-    if (checking.has(lock)) return skip('중복 교정 요청 생략');
+    if (checking.has(lock)) {
+      return skip('중복 교정 요청 생략');
+    }
     checking.add(lock);
     let held = false;
     const reply = target.content;
@@ -429,7 +454,7 @@ export function createRefiner(deps: RefinerDeps): Refiner {
     };
 
     try {
-      const recentMsgs: ChatMessage[] = logs.map((message) => ({
+      const recentMsgs: Array<ChatMessage> = logs.map((message) => ({
         role: message.role,
         message: message.content,
       }));
@@ -483,7 +508,7 @@ export function createRefiner(deps: RefinerDeps): Refiner {
         config.autoExtApiType === 'antigravity';
       const opts = buildGenerationOpts(
         config,
-        { model, maxRetries: 1, timeoutMs: slow ? 90000 : 60000 },
+        { model, maxRetries: 1, timeoutMs: slow ? 90_000 : 60_000 },
         { feature: 'refine', chatKey },
       );
       const deepSeek = opts.apiType === 'deepseek';
@@ -552,17 +577,24 @@ export function createRefiner(deps: RefinerDeps): Refiner {
       status(null);
       notify(`에리: 교정 실패 — ${errorMessage(error)}`, 'error');
     } finally {
-      if (!held) checking.delete(lock);
+      if (!held) {
+        checking.delete(lock);
+      }
     }
   }
 
   /** Checks the waiting replies one at a time, pausing while a proposal waits for the user. */
   async function work(): Promise<void> {
-    if (working) return;
+    if (working) {
+      return;
+    }
     working = true;
     try {
-      while (queue.length && !pending && !stopped) {
-        const job = queue.shift()!;
+      while (!pending && !stopped) {
+        const job = queue.shift();
+        if (!job) {
+          break;
+        }
         if (processedIds(job.chat.chatId).includes(job.reply.id)) {
           setState('skipped', '이미 교정한 응답');
           continue;
@@ -580,7 +612,9 @@ export function createRefiner(deps: RefinerDeps): Refiner {
               );
             }),
           ]);
-          if (last.state === 'running') setState('idle', '교정 완료');
+          if (last.state === 'running') {
+            setState('idle', '교정 완료');
+          }
         } catch (error) {
           status(null);
           setState('error', errorMessage(error));
@@ -595,7 +629,9 @@ export function createRefiner(deps: RefinerDeps): Refiner {
 
   return {
     onReply(ref, reply) {
-      if (stopped || !reply) return;
+      if (stopped || !reply) {
+        return;
+      }
       if (!settings.config.refinerEnabled) {
         setState('off', '꺼짐');
         return;
@@ -603,8 +639,9 @@ export function createRefiner(deps: RefinerDeps): Refiner {
       if (
         processedIds(ref.chatId).includes(reply.id) ||
         queue.some((job) => job.reply.id === reply.id)
-      )
+      ) {
         return;
+      }
       queue.push({ chat: ref, reply });
       setState('queued', '교정 대기열에 추가됨');
       void work();
@@ -613,8 +650,12 @@ export function createRefiner(deps: RefinerDeps): Refiner {
     async runManual(ref) {
       setState('running', 'AI 교정 중');
       await check(ref, null, true);
-      if (last.state === 'skipped') throw new Error(last.detail);
-      if (last.state === 'running') setState('idle', '교정 완료');
+      if (last.state === 'skipped') {
+        throw new Error(last.detail);
+      }
+      if (last.state === 'running') {
+        setState('idle', '교정 완료');
+      }
     },
 
     status: () => ({ ...last, queue: queue.length, busy: working }),
@@ -625,10 +666,14 @@ export function createRefiner(deps: RefinerDeps): Refiner {
     },
     async answer(text) {
       const answered = pending;
-      if (!answered) return;
+      if (!answered) {
+        return;
+      }
       setPending(null);
       try {
-        if (text !== null) await answered.apply(text);
+        if (text !== null) {
+          await answered.apply(text);
+        }
       } finally {
         answered.done();
         void work();
@@ -640,10 +685,15 @@ export function createRefiner(deps: RefinerDeps): Refiner {
     },
 
     cancel(chatId) {
-      for (let i = queue.length - 1; i >= 0; i--)
-        if (queue[i].chat.chatId === chatId) queue.splice(i, 1);
+      for (let i = queue.length - 1; i >= 0; i--) {
+        if (queue[i].chat.chatId === chatId) {
+          queue.splice(i, 1);
+        }
+      }
       const dropped = pending?.proposal.chat.chatId === chatId ? pending : null;
-      if (!dropped) return;
+      if (!dropped) {
+        return;
+      }
       setPending(null);
       dropped.done();
       void work();

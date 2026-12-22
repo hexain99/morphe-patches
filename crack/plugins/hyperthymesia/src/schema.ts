@@ -7,7 +7,6 @@
 // its own chain plus those of the collection releases its chain pins (store/view.ts).
 import { sql } from 'drizzle-orm/sql';
 import {
-  type AnySQLiteColumn,
   check,
   foreignKey,
   index,
@@ -17,6 +16,7 @@ import {
   text,
   unique,
 } from 'drizzle-orm/sqlite-core';
+import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 
 /** The rooms whose player chose whether they use this plugin, which they do when `on`. A room without a row follows the `opt_in.default` setting. */
 export const optIn = sqliteTable('opt_in', {

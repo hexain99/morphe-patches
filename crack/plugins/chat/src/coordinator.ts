@@ -8,7 +8,8 @@
 // taken out then. Between two drafts the coordinator holds no snapshot: each is read from a plugin's
 // own state.
 import type { Chat, Chip, Contributor, Draft, Fit, Room, Snapshot } from './api.ts';
-import { compose, type Composition, reserved, type Source } from './compose.ts';
+import { compose, reserved } from './compose.ts';
+import type { Composition, Source } from './compose.ts';
 import { errorMessage } from '../../lib/util.ts';
 
 /** How long a message going out waits for a contributor's work, unless its snapshot names another time. */
@@ -19,7 +20,7 @@ const SETTLE_MS = 3000;
 /** Why a message cannot go out with what the player picked. */
 export type Problem = Readonly<
   { pluginId: string } & (
-    | { kind: 'picks'; problem: string; picks: readonly Chip[] }
+    | { kind: 'picks'; problem: string; picks: ReadonlyArray<Chip> }
     /** The text and the picks are `over` code points too long together. */
     | { kind: 'over'; over: number }
     /** The plugin could not say what the player picked. */
@@ -39,8 +40,8 @@ export interface PlannedChip {
 export interface Plan {
   /** The message as it would go out, or null while a problem holds it. */
   composition: Extract<Composition, { held: false }> | null;
-  problems: readonly Problem[];
-  chips: readonly PlannedChip[];
+  problems: ReadonlyArray<Problem>;
+  chips: ReadonlyArray<PlannedChip>;
   /** When the block of each plugin that offered one leaves its message. */
   cleanup: ReadonlyMap<string, Snapshot['cleanup']>;
 }
@@ -52,9 +53,9 @@ export interface CoordinatorDeps {
    */
   priority(
     room: Room,
-    plugins: readonly string[],
+    plugins: ReadonlyArray<string>,
     defaultOn: (pluginId: string) => boolean,
-  ): readonly string[];
+  ): ReadonlyArray<string>;
   /** A promise while the rooms' switches cannot be read yet, which a message going out waits for. Null once they can. */
   loading?(): Promise<unknown> | null;
   warn(message: string): void;
@@ -79,9 +80,9 @@ export interface Coordinator extends Omit<Chat, 'holds' | 'shown' | 'onEvent'> {
    * `base`: the blocks are put around it and get the space it leaves. Only `asked` are asked, and
    * no `onSend` listener is told.
    */
-  reroll(draft: Draft, base: string, asked: readonly string[]): Promise<Plan>;
+  reroll(draft: Draft, base: string, asked: ReadonlyArray<string>): Promise<Plan>;
   /** The plugins switched on in the room that add to the message a reroll or an autoPlay answers. */
-  rerolling(room: Room, by: 'reroll' | 'autoPlay'): readonly string[];
+  rerolling(room: Room, by: 'reroll' | 'autoPlay'): ReadonlyArray<string>;
   /** Tells a plugin what became of its block in a stored message. */
   tell(pluginId: string, event: Parameters<NonNullable<Contributor['edited']>>[0]): void;
   /**
@@ -90,9 +91,9 @@ export interface Coordinator extends Omit<Chat, 'holds' | 'shown' | 'onEvent'> {
    */
   settling(room: Room): Promise<void> | null;
   /** What the plugins that support the room do for it in the background now, each named in a few words. */
-  busy(room: Room): readonly string[];
+  busy(room: Room): ReadonlyArray<string>;
   /** The contributors registered now that support the room, by plugin ID. */
-  contributors(room: Room): readonly { pluginId: string; contributor: Contributor }[];
+  contributors(room: Room): ReadonlyArray<{ pluginId: string; contributor: Contributor }>;
   /** Whether a plugin is on in the room when its player never set the plugin's switch there. */
   defaultOn(room: Room): (pluginId: string) => boolean;
   /** Aborts the work that runs for messages going out. */
@@ -140,7 +141,7 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
   /** What each plan of a message going out was made from. */
   const sending = new WeakMap<
     Plan,
-    { draft: Draft; base: string; offers: readonly Offer[]; problems: readonly Problem[] }
+    { draft: Draft; base: string; offers: ReadonlyArray<Offer>; problems: ReadonlyArray<Problem> }
   >();
   /** The registrations whose plugins support the room. One that cannot say counts as not. */
   const supporting = (room: Room) =>
@@ -155,10 +156,10 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
 
   function gather(
     draft: Draft,
-    asked?: readonly string[],
-  ): { offers: Offer[]; problems: Problem[] } {
-    const offers: Offer[] = [];
-    const problems: Problem[] = [];
+    asked?: ReadonlyArray<string>,
+  ): { offers: Array<Offer>; problems: Array<Problem> } {
+    const offers: Array<Offer> = [];
+    const problems: Array<Problem> = [];
     const switchedOn = deps.priority(
       draft.room,
       supporting(draft.room).map(({ id }) => id),
@@ -166,10 +167,14 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
     );
     for (const pluginId of new Set(switchedOn)) {
       const registration = registrations.get(pluginId);
-      if (!registration || asked?.includes(pluginId) === false) continue;
+      if (!registration || asked?.includes(pluginId) === false) {
+        continue;
+      }
       try {
         const snapshot = registration.contributor.snapshot(draft);
-        if (!snapshot) continue;
+        if (!snapshot) {
+          continue;
+        }
         if ('problem' in snapshot) {
           problems.push({
             pluginId,
@@ -189,7 +194,11 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
     return { offers, problems };
   }
 
-  function settle(base: string, offers: readonly Offer[], reported: readonly Problem[]): Plan {
+  function settle(
+    base: string,
+    offers: ReadonlyArray<Offer>,
+    reported: ReadonlyArray<Problem>,
+  ): Plan {
     const composition = compose(
       base,
       offers.map(({ registration, snapshot, position, fit }) => ({
@@ -237,10 +246,12 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
    * Runs the offers' work at once. Resolves when each piece of it is done or aborted, which its own
    * time running out does too.
    */
-  function prepare(offers: readonly Offer[], room: Room): Promise<void> {
+  function prepare(offers: ReadonlyArray<Offer>, room: Room): Promise<void> {
     const working = offers.flatMap((offer) => {
       const { prepare, wait } = offer.snapshot;
-      if (!prepare) return [];
+      if (!prepare) {
+        return [];
+      }
       const { registration } = offer;
       const controller = new AbortController();
       registration.working.add(controller);
@@ -262,7 +273,9 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
           void prepared
             .then(
               (fit) => {
-                if (controller.signal.aborted) return;
+                if (controller.signal.aborted) {
+                  return;
+                }
                 offer.fit = fit;
                 try {
                   offer.position = registration.contributor.position(room);
@@ -273,10 +286,11 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
                 }
               },
               (error: unknown) => {
-                if (!controller.signal.aborted)
+                if (!controller.signal.aborted) {
                   deps.warn(
                     `${registration.id} could not prepare its block: ${errorMessage(error)}`,
                   );
+                }
               },
             )
             .then(done);
@@ -291,7 +305,9 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
     deps.priority(room, [pluginId], defaultOn(room)).includes(pluginId);
 
   function valid({ registration, snapshot }: Offer, room: Room): boolean {
-    if (!registration.live || !switchedOn(registration.id, room)) return false;
+    if (!registration.live || !switchedOn(registration.id, room)) {
+      return false;
+    }
     try {
       return snapshot.current();
     } catch (error) {
@@ -304,8 +320,8 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
   function leaving(
     draft: Draft,
     base: string,
-    offers: readonly Offer[],
-    reported: readonly Problem[],
+    offers: ReadonlyArray<Offer>,
+    reported: ReadonlyArray<Problem>,
   ): Plan {
     const kept = offers.filter((offer) => valid(offer, draft.room));
     const lost = offers
@@ -318,16 +334,24 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
   }
 
   /** The plan of a message going out, once the work its contributors left for then is done. */
-  function planned(draft: Draft, base: string, asked?: readonly string[]): Plan | Promise<Plan> {
+  function planned(
+    draft: Draft,
+    base: string,
+    asked?: ReadonlyArray<string>,
+  ): Plan | Promise<Plan> {
     const { offers, problems } = gather(draft, asked);
     const local = leaving(draft, base, offers, problems);
-    if (local.problems.length || !offers.some(({ snapshot }) => snapshot.prepare)) return local;
+    if (local.problems.length || !offers.some(({ snapshot }) => snapshot.prepare)) {
+      return local;
+    }
     return prepare(offers, draft.room).then(() => leaving(draft, base, offers, problems));
   }
 
   return {
     contribute(pluginId, contributor) {
-      if (registrations.has(pluginId)) throw new Error(`${pluginId} already contributes to chat`);
+      if (registrations.has(pluginId)) {
+        throw new Error(`${pluginId} already contributes to chat`);
+      }
       const registration: Registration = {
         id: pluginId,
         contributor,
@@ -338,7 +362,9 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
       registrations.set(pluginId, registration);
       notify(null);
       return () => {
-        if (!registration.live) return;
+        if (!registration.live) {
+          return;
+        }
         registration.live = false;
         registrations.delete(pluginId);
         unsubscribe();
@@ -402,7 +428,9 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
           return [];
         }
       });
-      if (!pending.length) return null;
+      if (!pending.length) {
+        return null;
+      }
       return new Promise((resolve) => {
         const timer = setTimeout(resolve, SETTLE_MS);
         void Promise.all(pending).then(() => {
@@ -422,12 +450,15 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
       }),
     confirm(plan) {
       const made = sending.get(plan);
-      if (!made || made.offers.every((offer) => valid(offer, made.draft.room))) return plan;
+      if (!made || made.offers.every((offer) => valid(offer, made.draft.room))) {
+        return plan;
+      }
       return leaving(made.draft, made.base, made.offers, made.problems);
     },
     stop() {
-      for (const { working } of registrations.values())
+      for (const { working } of registrations.values()) {
         [...working].forEach((controller) => controller.abort());
+      }
     },
     defaultOn,
     enabled: switchedOn,

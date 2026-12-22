@@ -1,7 +1,7 @@
 // The Palace plugin: the lore injector on the plugin's database, network, and Crack's own API.
-import { useAi } from '../../ai/src/api.ts';
+import { getAi } from '../../ai/src/api.ts';
 import { createApp } from './app.ts';
-import { useChat } from '../../chat/src/api.ts';
+import { getChat } from '../../chat/src/api.ts';
 import { featuresOf } from './providers/features.ts';
 import { PLUGIN } from './providers/generate.ts';
 import { nativeCrackRequest, nativeShowMessage, toMessage } from '../../lib/crack-chat.ts';
@@ -20,8 +20,8 @@ palace.plugin({
   name: 'Lore injector',
 
   init({ onCleanup, db, logger }) {
-    const ai = useAi();
-    const chat = useChat();
+    const ai = getAi();
+    const chat = getChat();
     const app = createApp({
       db,
       binary: nativeBinary(),
@@ -41,15 +41,23 @@ palace.plugin({
       },
     });
     onCleanup(() => {
-      app.stop().catch((error) => logger.error(`Cannot save on stop: ${errorMessage(error)}`));
+      app
+        .stop()
+        .catch((error: unknown) => logger.error(`Cannot save on stop: ${errorMessage(error)}`));
     });
     onCleanup(ai.registerFeatures(PLUGIN, () => featuresOf(app.store.settings.config, ai.resolve)));
     onCleanup(
       chat.onEvent((event) => {
-        if (event.kind === 'entered') return app.hook.onEnterChat(event.room);
-        if (event.kind !== 'replied' || !event.ok) return;
+        if (event.kind === 'entered') {
+          return app.hook.onEnterChat(event.room);
+        }
+        if (event.kind !== 'replied' || !event.ok) {
+          return;
+        }
         const reply = toMessage(event.data);
-        if (reply) app.hook.onReply(event.room, reply);
+        if (reply) {
+          app.hook.onReply(event.room, reply);
+        }
       }),
     );
     onCleanup(
@@ -66,7 +74,7 @@ palace.plugin({
         logger.log(
           `Loaded ${app.store.db.entries.all().length} lore entries in ${app.store.db.packs.all().length} packs`,
         ),
-      (error) => logger.error(`Cannot load the stored data: ${errorMessage(error)}`),
+      (error: unknown) => logger.error(`Cannot load the stored data: ${errorMessage(error)}`),
     );
   },
 });

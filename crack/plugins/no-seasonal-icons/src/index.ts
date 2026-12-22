@@ -5,14 +5,10 @@
 // launcher to the activity alias of the name it picks from that list, or back to MainActivityDefault
 // when it picks none. Emptying the list makes it pick none, so a phone that already shows a seasonal
 // icon gets the usual one back the next time it syncs.
-import { ownExport } from '../../lib/modules.ts';
+import { defines } from '../../lib/modules.ts';
 
-function iconNames(exports: unknown): string[] | undefined {
-  const names = ownExport(exports, 'APP_ICON_NAMES');
-  return Array.isArray(names) && names.every((name) => typeof name === 'string')
-    ? names
-    : undefined;
-}
+const isIconNames = (value: unknown) =>
+  Array.isArray(value) && value.length > 0 && value.every((name) => typeof name === 'string');
 
 palace.plugin({
   id: 'no-seasonal-icons',
@@ -21,9 +17,8 @@ palace.plugin({
   preInit({ onCleanup, logger }) {
     onCleanup(
       palace.modules.getModules(
-        (exports) => (iconNames(exports)?.length ?? 0) > 0,
-        (exports, id) => {
-          const names = iconNames(exports) as string[];
+        defines<{ APP_ICON_NAMES: Array<string> }>({ APP_ICON_NAMES: isIconNames }),
+        ({ APP_ICON_NAMES: names }, id) => {
           const removed = names.splice(0);
           onCleanup(() => void names.push(...removed));
           logger.log(`Removed the app icons ${removed.join(', ')} in module ${id}`);

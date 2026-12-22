@@ -31,9 +31,9 @@
 import type { ChatEvent, Draft, Room } from './api.ts';
 import type { Plan } from './coordinator.ts';
 import type { Messages } from './messages.ts';
-import { errorMessage, isRecord } from '../../lib/util.ts';
+import { errorMessage, isFunction, isRecord } from '../../lib/util.ts';
 
-type Emit = (...args: unknown[]) => unknown;
+type Emit = (...args: Array<unknown>) => unknown;
 
 export interface SocketDeps {
   send(draft: Draft): Plan | Promise<Plan>;
@@ -51,9 +51,9 @@ export interface SocketHooks {
    * The replacement for Socket.prototype.emit, in the shape palace.patcher.instead takes: `this` is
    * the socket, `emit` continues to the real function.
    */
-  emit: (this: unknown, args: unknown[], emit: Emit) => unknown;
+  emit: (this: unknown, args: Array<unknown>, emit: Emit) => unknown;
   /** What to call with the arguments of Socket.prototype.emitEvent, an event from the server, on the socket. */
-  received: (this: unknown, args: unknown[]) => void;
+  received: (this: unknown, args: Array<unknown>) => void;
   /** Calls back with what happens in the chats on the socket. Returns the undo. */
   onEvent: (listener: (event: ChatEvent) => void) => () => void;
   /**
@@ -80,12 +80,14 @@ interface Attempt {
 }
 
 /** The arguments after an event's payload, with its ack, if any, also telling `answered` whether the server took the event. */
-function withAnswer(rest: unknown[], answered: (accepted: boolean) => void): unknown[] {
+function withAnswer(rest: Array<unknown>, answered: (accepted: boolean) => void): Array<unknown> {
   const ack = rest.findIndex((each) => typeof each === 'function');
-  if (ack < 0) return rest;
-  const answer = rest[ack] as (...results: unknown[]) => unknown;
+  const answer = rest[ack];
+  if (!isFunction(answer)) {
+    return rest;
+  }
   const wrapped = rest.slice();
-  wrapped[ack] = function (this: unknown, ...results: unknown[]) {
+  wrapped[ack] = function (this: unknown, ...results: Array<unknown>) {
     const [result] = results;
     answered(isRecord(result) && result.result === 'success');
     return answer.apply(this, results);
@@ -102,7 +104,7 @@ const kindOf = (socket: unknown): Room['kind'] =>
 export function createSocketHooks(deps: SocketDeps): SocketHooks {
   /** For each chat with held messages, what resolves when the last of them has gone out. */
   const leaving = new Map<string, Promise<void>>();
-  const awaited = new Map<string, Attempt[]>();
+  const awaited = new Map<string, Array<Attempt>>();
   /** The chat each socket entered. A character chat's events do not all name their chat. */
   const entered = new WeakMap<object, string>();
   const listeners = new Set<(event: ChatEvent) => void>();
@@ -112,7 +114,9 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
   /** Called when a stopped plugin's last awaited message is stored. */
   let drained = () => {};
   const publish = (event: ChatEvent) => {
-    if (stopped) return;
+    if (stopped) {
+      return;
+    }
     listeners.forEach((listener) => {
       try {
         listener(event);
@@ -130,23 +134,27 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
     }
   };
 
-  function received(this: unknown, args: unknown[]): void {
+  function received(this: unknown, args: Array<unknown>): void {
     const [event, payload] = args;
     if (
       (event !== MESSAGE_STORED && event !== REPLY_PIECE && event !== REPLY_FINISHED) ||
       (stopped && event !== MESSAGE_STORED) ||
       !isRecord(payload) ||
       !isRecord(payload.data)
-    )
+    ) {
       return;
+    }
     const { _id: messageId, content, chatId: named, chunk } = payload.data;
     const chatId =
       typeof named === 'string' && named ? named : isRecord(this) ? entered.get(this) : undefined;
-    if (chatId === undefined) return;
+    if (chatId === undefined) {
+      return;
+    }
     const room: Room = { chatId, kind: kindOf(this) };
     if (event === REPLY_PIECE) {
-      if (typeof chunk === 'string' && chunk.trim())
+      if (typeof chunk === 'string' && chunk.trim()) {
         guarded('a piece of a reply', () => deps.messages.chunk(room));
+      }
       return;
     }
     if (event === REPLY_FINISHED) {
@@ -154,11 +162,15 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
       const ok = payload.result == null || payload.result === 'success';
       return publish({ kind: 'replied', room, ok, data: payload.data });
     }
-    if (typeof messageId !== 'string' || typeof content !== 'string') return;
+    if (typeof messageId !== 'string' || typeof content !== 'string') {
+      return;
+    }
     guarded('a stored message', () => deps.messages.turn(room, messageId));
     recorded(room, messageId, content);
     publish({ kind: 'stored', room, messageId, content });
-    if (stopped && !awaited.size) drained();
+    if (stopped && !awaited.size) {
+      drained();
+    }
   }
 
   /** Records what the stored message holds, when it went out with blocks, and tells each block. */
@@ -167,9 +179,13 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
     const waiting = awaited.get(chatId);
     // Crack's server trims the message it stores.
     const at = waiting?.findIndex((each) => each.composition.text.trim() === content.trim()) ?? -1;
-    if (!waiting || at < 0) return;
+    if (!waiting || at < 0) {
+      return;
+    }
     const [attempt] = waiting.splice(at, 1);
-    if (!waiting.length) awaited.delete(chatId);
+    if (!waiting.length) {
+      awaited.delete(chatId);
+    }
     guarded('a stored message', () =>
       deps.messages.stored(
         room,
@@ -190,8 +206,10 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
     }
   }
 
-  function emit(this: unknown, args: unknown[], emit: Emit): unknown {
-    if (stopped) return emit(...args);
+  function emit(this: unknown, args: Array<unknown>, emit: Emit): unknown {
+    if (stopped) {
+      return emit(...args);
+    }
     const [event, payload] = args;
     if (event === 'enter' && isRecord(payload) && isRecord(this)) {
       const entering = payload.chatId;
@@ -204,7 +222,9 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
     }
     if ((event === 'reroll' || event === 'autoPlay') && isRecord(payload)) {
       const answered = payload.chatId;
-      if (typeof answered !== 'string' || !answered) return emit(...args);
+      if (typeof answered !== 'string' || !answered) {
+        return emit(...args);
+      }
       const room: Room = { chatId: answered, kind: kindOf(this) };
       publish({ kind: 'reroll', room, by: event });
       const holding = deps.messages.reroll(room, event);
@@ -212,21 +232,28 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
         guarded(`the answer to a ${event}`, () => deps.messages.rerolled(room, accepted));
         publish({ kind: 'rerolled', room, by: event, accepted });
       });
-      if (!holding) return emit(event, payload, ...rest);
+      if (!holding) {
+        return emit(event, payload, ...rest);
+      }
       void holding
         .then(() => emit(event, payload, ...rest))
         .catch((error: unknown) => deps.warn(`Sending a ${event} failed: ${errorMessage(error)}`));
       // emit returns the socket.
       return this;
     }
-    if (event !== 'send' || !isRecord(payload)) return emit(...args);
-    const { chatId, message: original, prevMessageId } = payload;
-    if (typeof chatId !== 'string' || !chatId || typeof original !== 'string' || !original)
+    if (event !== 'send' || !isRecord(payload)) {
       return emit(...args);
+    }
+    const { chatId, message: original, prevMessageId } = payload;
+    if (typeof chatId !== 'string' || !chatId || typeof original !== 'string' || !original) {
+      return emit(...args);
+    }
 
     const room: Room = { chatId, kind: kindOf(this) };
     const rest = withAnswer(args.slice(2), (accepted) => {
-      if (!accepted) publish({ kind: 'refused', room });
+      if (!accepted) {
+        publish({ kind: 'refused', room });
+      }
     });
     const dispatch = (made: Plan | null): unknown => {
       const plan = made && deps.confirm(made);
@@ -263,7 +290,9 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
       deps.warn(`Planning the message failed, sending it as typed: ${errorMessage(error)}`);
     }
     const earlier = leaving.get(chatId);
-    if (!earlier && !(planned instanceof Promise)) return dispatch(planned);
+    if (!earlier && !(planned instanceof Promise)) {
+      return dispatch(planned);
+    }
 
     const typed = () => {
       try {
@@ -273,7 +302,9 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
       }
     };
     const once = (made: Plan | null) => {
-      if (held.delete(typed)) dispatch(made);
+      if (held.delete(typed)) {
+        dispatch(made);
+      }
     };
     held.add(typed);
     const gone: Promise<void> = (earlier ?? Promise.resolve())
@@ -285,7 +316,9 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
       .then(once)
       .catch((error: unknown) => deps.warn(`Sending the message failed: ${errorMessage(error)}`))
       .then(() => {
-        if (leaving.get(chatId) === gone) leaving.delete(chatId);
+        if (leaving.get(chatId) === gone) {
+          leaving.delete(chatId);
+        }
       });
     leaving.set(chatId, gone);
     // emit returns the socket.
@@ -300,10 +333,14 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
       return () => void listeners.delete(listener);
     },
     stop(done) {
-      if (stopped) return;
+      if (stopped) {
+        return;
+      }
       stopped = true;
       [...held].forEach((typed) => typed());
-      if (!awaited.size) return done();
+      if (!awaited.size) {
+        return done();
+      }
       const timer = setTimeout(() => drained(), RECEIPT_MS);
       drained = () => {
         drained = () => {};

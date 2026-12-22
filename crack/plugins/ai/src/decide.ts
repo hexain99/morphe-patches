@@ -23,7 +23,7 @@ const OPENROUTER_DECISION_MODEL = '~typesafe/jev-latest';
  * its family, by maker. OpenAI's, Microsoft's, and Cloudflare's have no alias, so they are listed
  * by their own IDs.
  */
-const OPENROUTER_DECISION_MODELS: OptionGroup[] = [
+const OPENROUTER_DECISION_MODELS: Array<OptionGroup> = [
   ['TypeSafe', [['Jev', OPENROUTER_DECISION_MODEL]]],
   ['OpenAI', [['GPT-6 Luna Decisions', 'openai/gpt-6-luna-decisions']]],
   ['Microsoft', [['Microsoft Decision 1.1', 'microsoft/microsoft-decision-1.1']]],
@@ -62,8 +62,10 @@ export function defaultDecisionModel(provider: DecisionProvider): string {
 }
 
 /** The decision models a Decisions API offers, by maker. */
-export function decisionModels(provider: DecisionProvider): OptionGroup[] {
-  if (provider === 'openai') return [['OpenAI', [['GPT-6 Luna', OPENAI_DECISION_MODEL]]]];
+export function decisionModels(provider: DecisionProvider): Array<OptionGroup> {
+  if (provider === 'openai') {
+    return [['OpenAI', [['GPT-6 Luna', OPENAI_DECISION_MODEL]]]];
+  }
   return provider === 'gemini'
     ? [['Google', GEMINI_DECISION_MODELS.map((id): Option => [id, id])]]
     : OPENROUTER_DECISION_MODELS;
@@ -95,7 +97,9 @@ function openAIDecisionsUrl(baseUrl: string): string {
     .trim()
     .replace(/\/+$/, '')
     .replace(/\/(chat\/completions|responses|messages)$/i, '');
-  if (/^https?:\/\/api\.openai\.com$/i.test(base)) base += '/v1';
+  if (/^https?:\/\/api\.openai\.com$/i.test(base)) {
+    base += '/v1';
+  }
   return `${base}/decisions`;
 }
 
@@ -134,9 +138,13 @@ function wireOf({ provider, key, baseUrl, model, state, questions }: DecisionReq
         const out: Record<string, number> = {};
         for (const id of ids) {
           const answer = answers.find((item) => item.name === id);
-          if (answer?.type === 'refusal') return `"${id}" 답변 거부`;
+          if (answer?.type === 'refusal') {
+            return `"${id}" 답변 거부`;
+          }
           const probability = num(answer?.probability);
-          if (probability === undefined) return `"${id}" 답 없음`;
+          if (probability === undefined) {
+            return `"${id}" 답 없음`;
+          }
           out[id] = probability;
         }
         return out;
@@ -150,7 +158,9 @@ function wireOf({ provider, key, baseUrl, model, state, questions }: DecisionReq
     for (const id of ids) {
       const answer = answers[id];
       const noul = num(isRecord(answer) ? answer.noul : undefined);
-      if (noul === undefined) return `"${id}" 답 없음`;
+      if (noul === undefined) {
+        return `"${id}" 답 없음`;
+      }
       out[id] = noul;
     }
     return out;
@@ -178,8 +188,9 @@ function wireOf({ provider, key, baseUrl, model, state, questions }: DecisionReq
       },
       read(body) {
         const feedback = isRecord(body.prompt_feedback) ? body.prompt_feedback : {};
-        if (typeof feedback.block_reason === 'string')
+        if (typeof feedback.block_reason === 'string') {
           return `입력 차단됨 (${feedback.block_reason})`;
+        }
         return readNouls(body);
       },
       tokens: (usage) => [num(usage.total_input_tokens), num(usage.total_output_tokens)],
@@ -233,7 +244,7 @@ export function createDecide(
   const { warn = () => {} } = options;
 
   return async (state, questions, { credential: id, model: named, timeoutMs, signal }) => {
-    const usage: Usage[] = [];
+    const usage: Array<Usage> = [];
     const failed = (error: AiError): AiResult<AiDecision> => ({
       ok: false,
       error,
@@ -241,16 +252,20 @@ export function createDecide(
       retries: 0,
     });
     const credential = credentialOf(id);
-    if (!credential) return failed(missingConnection());
+    if (!credential) {
+      return failed(missingConnection());
+    }
     const provider = decisionProviderOf(credential.provider);
-    if (!provider)
+    if (!provider) {
       return failed({
         code: 'unsupported-operation',
         message: '판단 모델 API가 없는 연결',
         retryable: false,
       });
-    if (!credential.key)
+    }
+    if (!credential.key) {
       return failed({ code: 'authentication', message: 'API 키 없음', retryable: false });
+    }
 
     const model = named || defaultDecisionModel(provider);
     const wire = wireOf({
@@ -267,10 +282,12 @@ export function createDecide(
       const response = await post(
         fetch,
         { url: wire.url, headers: wire.headers, body },
-        timeoutMs ?? 15000,
+        timeoutMs ?? 15_000,
         signal,
       );
-      if (isError(response)) return response;
+      if (isError(response)) {
+        return response;
+      }
       if (!response.ok) {
         warn(`The decision request was refused: HTTP ${response.status} ${logged(response.text)}`);
         return refused(response.status);
@@ -294,7 +311,7 @@ export function createDecide(
         tokens: counted ? 'reported' : 'estimated',
         cacheHitTok: 0,
         cacheMissTok: 0,
-        ...(cost !== undefined && cost >= 0 ? { cost } : {}),
+        ...(cost !== undefined && cost >= 0 ? { cost } : null),
       });
       const probabilities = wire.read(fields);
       return typeof probabilities === 'string'

@@ -20,7 +20,9 @@ const text = (value: unknown) => (typeof value === 'string' ? value : '');
 /** A response's body, which Crack wraps as {result, data} unless its client already unwrapped it. */
 export function dataOf(body: unknown): Record<string, unknown> | null {
   let value = body;
-  while (isRecord(value) && isRecord(value.data)) value = value.data;
+  while (isRecord(value) && isRecord(value.data)) {
+    value = value.data;
+  }
   return isRecord(value) ? value : null;
 }
 
@@ -38,7 +40,7 @@ export function wikiPageOf(body: unknown): WikiPage | null {
 }
 
 /** The IDs of the wiki pages a text links to. */
-export const wikiLinks = (markdown: string): string[] =>
+export const wikiLinks = (markdown: string): Array<string> =>
   Array.from(markdown.matchAll(/\/__wiki\/([0-9a-f]+)/g), (link) => link[1]);
 
 /** One page of a story's wiki. Rejects when it cannot be read. */
@@ -47,6 +49,8 @@ export async function readWikiPage(
   id: string,
 ): Promise<WikiPage> {
   const page = wikiPageOf(await get(`/wiki/documents/${id}`));
-  if (!page) throw new Error('크랙이 위키 문서를 알 수 없는 형식으로 보냈습니다.');
+  if (!page) {
+    throw new Error('크랙이 위키 문서를 알 수 없는 형식으로 보냈습니다.');
+  }
   return page;
 }

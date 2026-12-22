@@ -13,7 +13,7 @@ import type { StoryWiki } from './platform/wiki.ts';
 export interface PageRules {
   id: string;
   title: string;
-  rules: RuleDraft[];
+  rules: Array<RuleDraft>;
 }
 
 /**
@@ -30,14 +30,17 @@ const withoutHtml = (markdown: string): string =>
   markdown
     .replace(/<\/tr>|<\/p>|<br\s*\/?>/gi, '\n')
     .replace(/<\/?(?:iframe|img|table|thead|tbody|tr|th|td|p|div|span)\b[^>]*>/gi, ' ')
-    .replace(/&#x([0-9a-f]{1,5});/gi, (_, code: string) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/&#x([0-9a-f]{1,5});/gi, (_, code: string) =>
+      String.fromCodePoint(Number.parseInt(code, 16)),
+    )
     .replace(/&(nbsp|amp|lt|gt|quot);/g, (_, name: string) => ENTITIES[name]);
 
 /** One line as text: links as their names, without images and emphasis. '' for a line that is only a link to another page, a table's rule, or a code fence. */
 function plain(line: string): string {
   const text = line.replace(/!\[[^\]]*\]\([^)]*\)/g, '').trim();
-  if (/^\[[^[\]]*\]\([^)]*\)$/.test(text) || /^[|:\-\s]*$/.test(text) || text.startsWith('```'))
+  if (/^\[[^[\]]*\]\([^)]*\)$/.test(text) || /^[|:\-\s]*$/.test(text) || text.startsWith('```')) {
     return '';
+  }
   return text
     .replace(/\[([^[\]]*)\]\([^)]*\)/g, '$1')
     .replace(/(\*\*|~~)(.+?)\1/g, '$2')
@@ -47,9 +50,9 @@ function plain(line: string): string {
 }
 
 /** The lines in parts of at most `PART` code points, where a table that goes on in another part repeats its first row. */
-function parts(lines: readonly string[]): string[] {
-  const all: string[][] = [];
-  let part: string[] = [];
+function parts(lines: ReadonlyArray<string>): Array<string> {
+  const all: Array<Array<string>> = [];
+  let part: Array<string> = [];
   let header = '';
   for (const line of lines) {
     const row = line.startsWith('|');
@@ -61,19 +64,23 @@ function parts(lines: readonly string[]): string[] {
     }
     part.push(line);
   }
-  if (part.length) all.push(part);
+  if (part.length) {
+    all.push(part);
+  }
   return all.map((each) => each.join('\n'));
 }
 
 /** The sections of a page that hold text: the page and headings each stands under, and its lines. */
-function sections(name: string, content: string): { path: string; lines: string[] }[] {
-  const found: { path: string; lines: string[] }[] = [];
-  const headings: string[] = [];
-  let lines: string[] = [];
+function sections(name: string, content: string): Array<{ path: string; lines: Array<string> }> {
+  const found: Array<{ path: string; lines: Array<string> }> = [];
+  const headings: Array<string> = [];
+  let lines: Array<string> = [];
   const close = () => {
     const names = [name, ...headings].filter(Boolean);
     const path = names.filter((name, at) => name !== names[at - 1]).join(' › ');
-    if (lines.length) found.push({ path, lines });
+    if (lines.length) {
+      found.push({ path, lines });
+    }
     lines = [];
   };
   for (const line of withoutHtml(content).split('\n')) {
@@ -84,7 +91,9 @@ function sections(name: string, content: string): { path: string; lines: string[
       headings[heading[1].length - 1] = plain(heading[2]);
     } else {
       const text = plain(line);
-      if (text) lines.push(text);
+      if (text) {
+        lines.push(text);
+      }
     }
   }
   close();
@@ -95,7 +104,7 @@ function sections(name: string, content: string): { path: string; lines: string[
  * The rules of each page, the main page first. No two have the same title: a section's later parts, and sections under the
  * same headings, are numbered from 2, so the same wiki gives the same titles again.
  */
-export function wikiRules(pages: StoryWiki['pages']): PageRules[] {
+export function wikiRules(pages: StoryWiki['pages']): Array<PageRules> {
   const uses = new Map<string, number>();
   return pages.map((page, at) => {
     const title = page.title.trim() || '제목 없음';

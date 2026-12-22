@@ -1,5 +1,5 @@
 // The Palace plugin: the one place where plugins add to a message going out. A plugin registers a
-// contributor with useChat() (api.ts); each chat chooses which contributors are switched on in it
+// contributor with getChat() (api.ts); each chat chooses which contributors are switched on in it
 // and which gets space first (rooms.ts), on a screen opened from the chat's settings (ui.tsx); the
 // message Crack sends is held until the blocks of those contributors are put together with it
 // (coordinator.ts, socket.ts); above the chat's input, what they would add to the draft shows as
@@ -21,14 +21,23 @@ import { isRecord } from '../../lib/util.ts';
 
 /** Socket.IO's client module, as far as the hook needs it. */
 interface SocketModule {
-  Socket: { prototype: { emit: unknown; emitEvent?: unknown } };
+  Socket: {
+    prototype: {
+      emit(...args: Array<unknown>): unknown;
+      emitEvent?(event: Array<unknown>): void;
+    };
+  };
 }
 
 function isSocketModule(exports: unknown): exports is SocketModule {
   // socket.io-client exports its io function, with io, Manager, and Socket on it.
-  if (typeof exports !== 'function' && !isRecord(exports)) return false;
-  const Socket: unknown = Reflect.get(exports, 'Socket');
-  if (typeof Socket !== 'function') return false;
+  if (typeof exports !== 'function' && !isRecord(exports)) {
+    return false;
+  }
+  const Socket = 'Socket' in exports ? exports.Socket : undefined;
+  if (typeof Socket !== 'function') {
+    return false;
+  }
   const prototype: unknown = Socket.prototype;
   return isRecord(prototype) && typeof prototype.emit === 'function';
 }
@@ -105,14 +114,18 @@ palace.plugin({
     const stopWaiting = palace.modules.getModules(
       palace.modules.withProps('io', 'Manager', 'Socket'),
       (exports) => {
-        if (unhook || !isSocketModule(exports)) return;
+        if (unhook || !isSocketModule(exports)) {
+          return;
+        }
         const { prototype } = exports.Socket;
         const unhookEmit = palace.patcher.instead(prototype, 'emit', hooks.emit);
         let unhookReceived = () => {};
         if (typeof prototype.emitEvent === 'function') {
           unhookReceived = palace.patcher.before(prototype, 'emitEvent', function (args) {
             // emitEvent takes one list: the event's name and what came with it.
-            if (Array.isArray(args[0])) hooks.received.call(this, args[0]);
+            if (Array.isArray(args[0])) {
+              hooks.received.call(this, args[0]);
+            }
           });
         } else {
           warn('This Socket.IO client has no emitEvent, so no block learns that it is stored');

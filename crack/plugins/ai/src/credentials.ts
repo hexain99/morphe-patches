@@ -31,7 +31,7 @@ export type OpenAIFormat = 'custom' | 'chat_completions' | 'responses' | 'anthro
 const firebaseBackendSchema = v.picklist(['googleAI', 'vertexAI']);
 
 /** The providers as a settings screen offers them, as [label, value]. */
-export const PROVIDER_OPTIONS: [label: string, value: Provider][] = [
+export const PROVIDER_OPTIONS: Array<[label: string, value: Provider]> = [
   ['Gemini API Key', 'gemini'],
   ['DeepSeek', 'deepseek'],
   ['Anthropic API', 'anthropic'],
@@ -112,10 +112,15 @@ export function normalizeOpenAIFormat(format: string | undefined): OpenAIFormat 
     .trim()
     .toLowerCase()
     .replace(/[\s-]+/g, '_');
-  if (raw === 'custom' || raw === 'full_url' || raw === 'url') return 'custom';
-  if (raw === 'responses' || raw === 'response') return 'responses';
-  if (raw === 'anthropic_messages' || raw === 'anthropic' || raw === 'messages')
+  if (raw === 'custom' || raw === 'full_url' || raw === 'url') {
+    return 'custom';
+  }
+  if (raw === 'responses' || raw === 'response') {
+    return 'responses';
+  }
+  if (raw === 'anthropic_messages' || raw === 'anthropic' || raw === 'messages') {
     return 'anthropic_messages';
+  }
   return 'chat_completions';
 }
 
@@ -132,11 +137,11 @@ export function credentialOf(
   fields: Record<string, unknown>,
 ): Credential {
   // Every other field falls back to its default, so only an ID or provider the types rule out fails.
-  return v.safeParse(credentialSchema, { ...fields, id, provider }).output as Credential;
+  return v.parse(credentialSchema, { ...fields, id, provider });
 }
 
 /** The credentials in a stored file. One without an ID of its own or a provider this plugin calls is left out. */
-export function readCredentials(stored: unknown): Credential[] {
+export function readCredentials(stored: unknown): Array<Credential> {
   const result = v.safeParse(credentialsFileSchema, stored);
   return result.success ? result.output.credentials : [];
 }
@@ -155,7 +160,9 @@ export function parseFirebaseConfig(input: string): Record<string, unknown> {
     .trim();
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (isRecord(parsed)) return parsed;
+    if (isRecord(parsed)) {
+      return parsed;
+    }
   } catch {
     // Not JSON: read the keys one by one below.
   }
@@ -171,7 +178,9 @@ export function parseFirebaseConfig(input: string): Record<string, unknown> {
   ]) {
     // [\s\S] and not the `s` flag, which Hermes need not support.
     const match = raw.match(new RegExp(`["']?${key}["']?\\s*:\\s*(["'])([\\s\\S]*?)\\1`));
-    if (match) config[key] = match[2];
+    if (match) {
+      config[key] = match[2];
+    }
   }
   return config;
 }
@@ -195,7 +204,9 @@ export function firebaseApp(firebaseConfig: string): {
  * can. Without a credential, where to add one.
  */
 export function missingCredential(credential: Credential | undefined, provider: Provider): string {
-  if (!credential) return `${providerLabel(provider)} 연결 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
+  if (!credential) {
+    return `${providerLabel(provider)} 연결 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
+  }
   switch (credential.provider) {
     case 'gemini':
       return credential.key ? '' : 'Gemini API 키 필요.';
@@ -206,10 +217,14 @@ export function missingCredential(credential: Credential | undefined, provider: 
     case 'openrouter':
       return credential.key ? '' : 'OpenRouter API 키 필요.';
     case 'openai':
-      if (!credential.baseUrl) return 'OpenAI 호환 URL 필요.';
+      if (!credential.baseUrl) {
+        return 'OpenAI 호환 URL 필요.';
+      }
       return credential.key ? '' : 'OpenAI 호환 API 키 필요.';
     case 'firebase': {
-      if (!credential.firebaseConfig.trim()) return 'Firebase 설정(firebaseConfig) 필요.';
+      if (!credential.firebaseConfig.trim()) {
+        return 'Firebase 설정(firebaseConfig) 필요.';
+      }
       const app = firebaseApp(credential.firebaseConfig);
       return app.apiKey && app.projectId ? '' : 'Firebase 설정에서 apiKey와 projectId를 찾지 못함.';
     }

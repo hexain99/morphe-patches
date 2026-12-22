@@ -7,11 +7,15 @@ import { Flow, Node } from 'pocketflow';
 import { errorMessage } from '../../lib/util.ts';
 import { cancelled, isError, logged, missingConnection, retrying, unreadable } from './call.ts';
 import { CODEX_INSTRUCTIONS } from './codex.ts';
-import { type Credential, normalizeOpenAIFormat } from './credentials.ts';
+import { normalizeOpenAIFormat } from './credentials.ts';
+import type { Credential } from './credentials.ts';
 import type { AiFeatureRef } from './features.ts';
-import { reasoningFor, reasoningShapes, type Usage } from './generate.ts';
-import { type CustomModel, defaultModel } from './models.ts';
-import { type Answer, type Said, textOf, type ToolOutcome } from './protocol.ts';
+import { reasoningFor, reasoningShapes } from './generate.ts';
+import type { Usage } from './generate.ts';
+import { defaultModel } from './models.ts';
+import type { CustomModel } from './models.ts';
+import { textOf } from './protocol.ts';
+import type { Answer, Said, ToolOutcome } from './protocol.ts';
 import { providerModel } from './provider.ts';
 import type { Renew } from './renew.ts';
 import type { AiError, AiResult } from './result.ts';
@@ -94,7 +98,7 @@ export interface AgentTranscript {
   readonly instructions?: string;
   readonly prompt: string;
   /** In the order they came: the calls of one answer, then their results. */
-  readonly entries: readonly TranscriptEntry[];
+  readonly entries: ReadonlyArray<TranscriptEntry>;
   /** When the run started and ended, in milliseconds since the epoch. */
   readonly startedAt: number;
   readonly endedAt?: number;
@@ -106,7 +110,7 @@ export interface AgentTranscript {
 type Call = Extract<Said, { type: 'call' }> & { problem?: string };
 
 /** Gives a node's action as what its `exec` resolved to. */
-const acted = async (_shared: unknown, _prepared: unknown, action: unknown) => action as string;
+const acted = async (_shared: unknown, _prepared: unknown, action: string) => action;
 
 /**
  * `stored` gives the credential with an ID as it is when a call starts, and `renew` a ChatGPT or
@@ -121,7 +125,7 @@ export function createAgent(
   renew: Renew,
   options: {
     backoffMs?: number;
-    customModels?: () => readonly CustomModel[];
+    customModels?: () => ReadonlyArray<CustomModel>;
     warn?: (message: string) => void;
     record?: (transcript: AgentTranscript) => void;
     changed?: () => void;
@@ -130,7 +134,7 @@ export function createAgent(
   const { backoffMs = 2000, warn = () => {}, record = () => {}, changed = () => {} } = options;
   let runs = 0;
   return async (prompt, opts) => {
-    const entries: TranscriptEntry[] = [];
+    const entries: Array<TranscriptEntry> = [];
     const transcript: { -readonly [K in keyof AgentTranscript]: AgentTranscript[K] } = {
       id: ++runs,
       credential: opts.credential,
@@ -141,7 +145,7 @@ export function createAgent(
       startedAt: Date.now(),
     };
     record(transcript);
-    const usage: Usage[] = [];
+    const usage: Array<Usage> = [];
     let retries = 0;
     const failed = (error: AiError): AiResult<AgentRun> => {
       transcript.error = error;
@@ -151,21 +155,26 @@ export function createAgent(
     };
 
     const credential = stored(opts.credential);
-    if (!credential) return failed(missingConnection());
+    if (!credential) {
+      return failed(missingConnection());
+    }
     const { signal } = opts;
-    if (signal?.aborted) return failed(cancelled());
+    if (signal?.aborted) {
+      return failed(cancelled());
+    }
     const format =
       credential.provider === 'openai' ? normalizeOpenAIFormat(credential.format) : undefined;
-    if (format === 'custom')
+    if (format === 'custom') {
       return failed({
         code: 'unsupported-operation',
         message: '이 OpenAI 호환 형식은 도구 호출을 지원하지 않음. Chat Completions 형식을 쓸 것',
         retryable: false,
       });
+    }
     const reasoning = reasoningFor(opts, credential, options.customModels?.() ?? []);
     const made = providerModel({
       fetch,
-      timeoutMs: opts.timeoutMs ?? 90000,
+      timeoutMs: opts.timeoutMs ?? 90_000,
       signal,
       credential,
       model: opts.model,
@@ -176,7 +185,9 @@ export function createAgent(
         retries++;
       },
     });
-    if (isError(made)) return failed(made);
+    if (isError(made)) {
+      return failed(made);
+    }
     transcript.model = made.id;
     changed();
 
@@ -199,11 +210,11 @@ export function createAgent(
     }));
     const limit = Math.max(0, Math.floor(opts.maxRetries ?? 1));
 
-    let turns = made.protocol.start(prompt);
+    const turns = made.protocol.start(prompt);
     let shape = 0;
     let steps = 0;
     let toolCalls = 0;
-    let calls: Call[] = [];
+    let calls: Array<Call> = [];
     let last: Answer | undefined;
     let error: AiError | undefined;
 
@@ -251,9 +262,12 @@ export function createAgent(
         let said: { type: 'text' | 'reasoning'; text: string } | undefined;
         for (const part of last.said) {
           if (part.type !== 'call') {
-            if (!part.text) continue;
-            if (said?.type === part.type) said.text += made.protocol.joiner + part.text;
-            else {
+            if (!part.text) {
+              continue;
+            }
+            if (said?.type === part.type) {
+              said.text += made.protocol.joiner + part.text;
+            } else {
               said = { type: part.type, text: part.text };
               entries.push(said);
             }
@@ -268,10 +282,12 @@ export function createAgent(
             : Object.prototype.hasOwnProperty.call(opts.tools, part.name)
               ? undefined
               : `Model tried to call unavailable tool '${part.name}'. Available tools: ${Object.keys(opts.tools).join(', ')}.`;
-          if (problem) entries.push({ type: 'tool-error', ...call, error: problem });
+          if (problem) {
+            entries.push({ type: 'tool-error', ...call, error: problem });
+          }
           calls.push({ ...part, problem });
         }
-        turns = [...turns, ...last.turns];
+        turns.push(...last.turns);
         changed();
         return calls.length ? 'tools' : 'done';
       }
@@ -281,7 +297,7 @@ export function createAgent(
     /** Runs the calls of the model's answer one after another, and gives it their outcomes. */
     const tool = new Node();
     tool.exec = async () => {
-      const outcomes: ToolOutcome[] = [];
+      const outcomes: Array<ToolOutcome> = [];
       for (const { id, name, input, problem } of calls) {
         if (problem) {
           outcomes.push({ id, name, error: problem });
@@ -302,7 +318,7 @@ export function createAgent(
           return 'done';
         }
       }
-      turns = [...turns, ...made.protocol.results(outcomes)];
+      turns.push(...made.protocol.results(outcomes));
       return 'model';
     };
     tool.post = acted;
@@ -314,11 +330,15 @@ export function createAgent(
     try {
       await new Flow(model).run(undefined);
     } catch (thrown) {
-      if (signal?.aborted) return failed(cancelled());
+      if (signal?.aborted) {
+        return failed(cancelled());
+      }
       warn(`The tool loop failed: ${logged(errorMessage(thrown))}`);
       return failed(unreadable());
     }
-    if (error) return failed(signal?.aborted ? cancelled() : error);
+    if (error) {
+      return failed(signal?.aborted ? cancelled() : error);
+    }
     transcript.endedAt = Date.now();
     changed();
     return {

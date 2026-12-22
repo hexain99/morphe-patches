@@ -6,41 +6,30 @@
 // calls a model only stores which credential it uses. A Crack whose components cannot be found gets
 // no row, and its settings list stays as it is.
 import { crack } from '../../lib/crack.ts';
-import {
-  ButtonRow,
-  LinkRow,
-  Note,
-  type Option,
-  Section,
-  SelectRow,
-  TextRow,
-} from '../../lib/kit.tsx';
-import {
-  Fragment,
-  h,
-  native,
-  type Node,
-  useEffect,
-  useState,
-  useSyncExternalStore,
-} from '../../lib/react.ts';
-import { defineScreen, type Navigation, ScreenPage, useVisits } from '../../lib/screen.tsx';
+import { ButtonRow, LinkRow, Note, Section, SelectRow, TextRow } from '../../lib/kit.tsx';
+import type { Option } from '../../lib/kit.tsx';
+import { Fragment, h, native, useEffect, useState, useSyncExternalStore } from '../../lib/react.ts';
+import type { Node } from '../../lib/react.ts';
+import { defineScreen, ScreenPage, useVisits } from '../../lib/screen.tsx';
+import type { Navigation } from '../../lib/screen.tsx';
 import { registerSettingRow } from '../../lib/setting-list.ts';
 import type { AiStore } from './ai.ts';
 import type { Authorization, QuotaReading } from './antigravity.ts';
 import { BATTERY_TITLE, batteryScreen, useBatteryExempt } from './battery.tsx';
 import type { DeviceCode } from './codex.ts';
 import {
-  type Credential,
   credentialLabel,
   missingCredential,
-  type Provider,
   PROVIDER_OPTIONS,
   providerLabel,
 } from './credentials.ts';
-import { affectedBy, type FeatureUse, featureUses } from './features.ts';
-import { type CredentialField, credentialFields, withField } from './fields.ts';
-import { type CustomModel, customModelLabel, providerModelIds } from './models.ts';
+import type { Credential, Provider } from './credentials.ts';
+import { affectedBy, featureUses } from './features.ts';
+import type { FeatureUse } from './features.ts';
+import { credentialFields, withField } from './fields.ts';
+import type { CredentialField } from './fields.ts';
+import { customModelLabel, providerModelIds } from './models.ts';
+import type { CustomModel } from './models.ts';
 import type { OpenRouterAuthorization } from './openrouter.ts';
 import { CONNECTIONS_TITLE, SETTINGS_TITLE } from './place.ts';
 import { RunContent, RunsContent } from './runs-ui.tsx';
@@ -105,7 +94,9 @@ function CodexLogin(props: { ai: AiStore; credential: Credential; children?: Nod
       setResult({ text: '로그인 완료.', ok: true });
     } catch (error) {
       // A cancelled sign-in was reset by cancel(), and another may have started since.
-      if (signal.aborted) return;
+      if (signal.aborted) {
+        return;
+      }
       setResult({
         text: `로그인 실패: ${error instanceof Error ? error.message : String(error)}`,
         ok: false,
@@ -173,8 +164,10 @@ const POOLS: Partial<Record<string, string>> = {
 
 /** "2시간 5분 뒤 초기화", or nothing for a time that is unknown or past. */
 function resetsIn(resetTime: string | undefined, now: number): string {
-  const minutes = Math.ceil((Date.parse(resetTime || '') - now) / 60000);
-  if (!(minutes > 0)) return '';
+  const minutes = Math.ceil((Date.parse(resetTime || '') - now) / 60_000);
+  if (!(minutes > 0)) {
+    return '';
+  }
   const [days, hours, rest] = [
     Math.floor(minutes / 1440),
     Math.floor((minutes % 1440) / 60),
@@ -222,7 +215,7 @@ function QuotaBar(props: { reading: QuotaReading }) {
 function AntigravityQuota(props: { ai: AiStore; credential: Credential }) {
   const { ai, credential } = props;
   const { Button, View } = crack();
-  const [reading, setReading] = useState<{ readings?: QuotaReading[]; error?: string } | null>(
+  const [reading, setReading] = useState<{ readings?: Array<QuotaReading>; error?: string } | null>(
     null,
   );
   const [asked, setAsked] = useState(0);
@@ -230,8 +223,10 @@ function AntigravityQuota(props: { ai: AiStore; credential: Credential }) {
   useEffect(() => {
     const request = new AbortController();
     setReading(null);
-    const show = (next: { readings?: QuotaReading[]; error?: string }) => {
-      if (!request.signal.aborted) setReading(next);
+    const show = (next: { readings?: Array<QuotaReading>; error?: string }) => {
+      if (!request.signal.aborted) {
+        setReading(next);
+      }
     };
     ai.antigravityQuota(credential.id, request.signal).then(
       (readings) => show({ readings }),
@@ -304,7 +299,9 @@ function AntigravityLogin(props: { ai: AiStore; credential: Credential; children
       setAuthorization(null);
     } catch (error) {
       // A cancelled sign-in was reset by cancel().
-      if (signal.aborted) return;
+      if (signal.aborted) {
+        return;
+      }
       setResult({
         text: `로그인 실패: ${error instanceof Error ? error.message : String(error)}`,
         ok: false,
@@ -416,7 +413,9 @@ function OpenRouterLogin(props: { ai: AiStore; credential: Credential; children?
       setResult({ text: '로그인 완료. 발급된 API 키를 저장함.', ok: true });
       setAuthorization(null);
     } catch (error) {
-      if (signal.aborted) return;
+      if (signal.aborted) {
+        return;
+      }
       setResult({ text: `로그인 실패: ${errorMessage(error)}`, ok: false });
     }
     setBusy(null);
@@ -471,7 +470,7 @@ function OpenRouterLogin(props: { ai: AiStore; credential: Credential; children?
 function CredentialSection(props: {
   ai: AiStore;
   credential: Credential;
-  uses: readonly FeatureUse[];
+  uses: ReadonlyArray<FeatureUse>;
   openFeatures: () => void;
 }) {
   const { ai, credential } = props;
@@ -485,8 +484,9 @@ function CredentialSection(props: {
         credentialLabel(credential),
         affectedBy(ai.connections(), ai.features(), credential.id),
       )
-    )
+    ) {
       ai.remove(credential.id);
+    }
   }
 
   const removeButton = (
@@ -533,16 +533,19 @@ const MODEL_PLACEHOLDERS: Record<Provider, string> = {
   antigravity: '예: antigravity-gemini-4-neon',
 };
 
-function customModelProblem(entry: CustomModel, earlier: readonly CustomModel[]): string {
-  if (!entry.model) return '모델 ID 필요.';
-  if (providerModelIds(entry.provider, earlier).includes(entry.model))
+function customModelProblem(entry: CustomModel, earlier: ReadonlyArray<CustomModel>): string {
+  if (!entry.model) {
+    return '모델 ID 필요.';
+  }
+  if (providerModelIds(entry.provider, earlier).includes(entry.model)) {
     return '이미 목록에 있는 모델 ID임.';
+  }
   return '';
 }
 
 /** What a custom model may say of its reasoning. Only Gemini's models differ in how they take it: a level or a token budget. */
-function reasoningOverrideOptions(provider: Provider): Option[] {
-  const gemini: Option[] =
+function reasoningOverrideOptions(provider: Provider): Array<Option<CustomModel['reasoning']>> {
+  const gemini: Array<Option<CustomModel['reasoning']>> =
     provider === 'gemini' || provider === 'firebase'
       ? [
           ['단계 (최소~높음)', 'levels'],
@@ -555,7 +558,7 @@ function reasoningOverrideOptions(provider: Provider): Option[] {
 function CustomModelSection(props: {
   ai: AiStore;
   entry: CustomModel;
-  earlier: readonly CustomModel[];
+  earlier: ReadonlyArray<CustomModel>;
   confirm: (message: string) => Promise<boolean>;
 }) {
   const { ai, entry, earlier } = props;
@@ -564,7 +567,9 @@ function CustomModelSection(props: {
 
   async function remove() {
     const title = customModelLabel(entry) || providerLabel(entry.provider);
-    if (await props.confirm(`[${title}] 모델을 삭제할까요?`)) ai.removeModel(entry.id);
+    if (await props.confirm(`[${title}] 모델을 삭제할까요?`)) {
+      ai.removeModel(entry.id);
+    }
   }
 
   return (
@@ -587,9 +592,7 @@ function CustomModelSection(props: {
         desc="이 모델이 받는 추론 설정. 자동은 모델 ID와 연결 종류로 정함."
         options={reasoningOverrideOptions(entry.provider)}
         value={entry.reasoning}
-        onChange={(reasoning) =>
-          ai.changeModel({ ...entry, reasoning: reasoning as CustomModel['reasoning'] })
-        }
+        onChange={(reasoning) => ai.changeModel({ ...entry, reasoning })}
       />
       {problem ? <Note text={problem} tone="error" /> : null}
       <ButtonRow>
@@ -736,8 +739,12 @@ function ExportScreen(props: { ai: AiStore; navigation: Navigation }) {
   const importFile = () =>
     run('암호를 푸는 중… (몇 초 걸릴 수 있음)', '가져오기 실패', async () => {
       const file = await ai.openExport(password);
-      if (!file) return null;
-      if (!file.credentials.length) return '파일에 연결이 없음.';
+      if (!file) {
+        return null;
+      }
+      if (!file.credentials.length) {
+        return '파일에 연결이 없음.';
+      }
       const when = file.exportedAt ? ` (${exportedWhen(file.exportedAt)})` : '';
       const pressed = await showDialog({
         title: EXPORT_TITLE,
@@ -745,7 +752,9 @@ function ExportScreen(props: { ai: AiStore; navigation: Navigation }) {
         primaryLabel: '가져오기',
         secondaryLabel: '취소',
       });
-      if (pressed !== 'primary') return null;
+      if (pressed !== 'primary') {
+        return null;
+      }
       const { added, replaced } = ai.importCredentials(file.credentials);
       return `연결 ${added + replaced}개를 가져옴: 새 연결 ${added}개, 바뀐 연결 ${replaced}개.`;
     });
@@ -821,7 +830,9 @@ function CredentialsScreen(props: {
   async function add(provider: Provider) {
     const first = !ai.credentials().length;
     ai.add(provider);
-    if (!first || palace.native.ignoresBatteryOptimizations()) return;
+    if (!first || palace.native.ignoresBatteryOptimizations()) {
+      return;
+    }
     const description =
       '배터리 최적화가 켜져 있으면 AI 응답을 기다리는 동안 앱을 나갔을 때 안드로이드가 앱을 멈춰 응답이 끊길 수 있음. 배터리 최적화를 해제할까요?';
     if (
@@ -831,8 +842,9 @@ function CredentialsScreen(props: {
         primaryLabel: '해제',
         secondaryLabel: '나중에',
       })) !== 'primary'
-    )
+    ) {
       return;
+    }
     try {
       palace.native.requestIgnoreBatteryOptimizations();
     } catch {

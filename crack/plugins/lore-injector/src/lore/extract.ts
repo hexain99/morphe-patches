@@ -4,49 +4,37 @@
 // against exactly this exchange.
 import type { Ai } from '../../../ai/src/api.ts';
 import type { BackgroundHold } from '../../../lib/background.ts';
-import { AbortError, type AbortSignalLike } from '@azure/abort-controller';
+import { AbortError } from '@azure/abort-controller';
+import type { AbortSignalLike } from '@azure/abort-controller';
 import pRetry from 'p-retry';
 import { levelsOf } from '../core/memory.ts';
-import {
-  type AddItem,
-  type ExtractItem,
-  type PatchItem,
-  readExtractItem,
-} from '../core/read-entry.ts';
-import { type Config, type ExtractTemplate, TIMELINE_EVENT_TYPE } from '../defaults.ts';
+import { readExtractItem } from '../core/read-entry.ts';
+import type { AddItem, ExtractItem, PatchItem } from '../core/read-entry.ts';
+import { TIMELINE_EVENT_TYPE } from '../defaults.ts';
+import type { Config, ExtractTemplate } from '../defaults.ts';
 import type { CrackChat } from '../../../lib/crack-chat.ts';
-import { buildEmbeddingOpts, type Embeddings } from '../providers/embed.ts';
-import {
-  apiMissingReason,
-  buildGenerationOpts,
-  type Generate,
-  type GenerationOpts,
-  type GenerationResult,
-} from '../providers/generate.ts';
+import { buildEmbeddingOpts } from '../providers/embed.ts';
+import type { Embeddings } from '../providers/embed.ts';
+import { apiMissingReason, buildGenerationOpts } from '../providers/generate.ts';
+import type { Generate, GenerationOpts, GenerationResult } from '../providers/generate.ts';
 import { parseJsonLoose } from '../providers/json.ts';
 import { createSnapshot } from '../store/history.ts';
 import type { Store } from '../store/store.ts';
-import {
-  type CallCost,
-  chatKeyOf,
-  type ChatRef,
-  type ExtLogItem,
-  type LoreEntry,
-} from '../types.ts';
+import { chatKeyOf } from '../types.ts';
+import type { CallCost, ChatRef, ExtLogItem, LoreEntry } from '../types.ts';
 import * as prompts from '../upstream/prompts.ts';
 import { cloneJson, fill } from '../util.ts';
 import { errorMessage, sleep } from '../../../lib/util.ts';
 import type { ChatState } from './chat-state.ts';
 import {
   applyTemporalPatchOp,
-  type ExtractAnswer,
   isRecognizedExtractResponse,
-  type MergeContext,
   mergeExtractedData,
   normalizeExtractItems,
   rawExtractItems,
   snapshotPackState,
 } from './merge.ts';
+import type { ExtractAnswer, MergeContext } from './merge.ts';
 
 /** How many stored entries the model is shown. The userscript's `autoExtDbDigestLimit` setting is not read by it either. */
 const DIGEST_LIMIT = 20;
@@ -88,7 +76,9 @@ function buildExtractionScope(rawTopics: Partial<Record<string, boolean>>): stri
 
 /** The output instructions as the provider needs them: DeepSeek's JSON mode returns an object, never a bare array. */
 function providerOutputMode(text: string, apiType: string | undefined): string {
-  if (apiType !== 'deepseek') return text;
+  if (apiType !== 'deepseek') {
+    return text;
+  }
   const empty = '{"entries":[]}';
   return `${text
     .replace(
@@ -138,8 +128,9 @@ function extractPromptTemplate(
   includeDb: boolean,
   apiType: string | undefined,
 ): string {
-  if (!usesDeepSeekPrompts(config, apiType))
+  if (!usesDeepSeekPrompts(config, apiType)) {
     return (includeDb ? template.promptWithDb : template.promptWithoutDb) || '';
+  }
   const key = includeDb ? 'deepSeekPromptWithDb' : 'deepSeekPromptWithoutDb';
   return (
     template[key] ||
@@ -151,8 +142,9 @@ function extractPromptTemplate(
 }
 
 function scenePromptTemplate(config: Config, apiType: string | undefined): string {
-  if (!usesDeepSeekPrompts(config, apiType))
+  if (!usesDeepSeekPrompts(config, apiType)) {
     return config.temporalExtractPrompt || prompts.DEFAULT_TEMPORAL_EXTRACT_PROMPT;
+  }
   return (
     activeTemplate(config).deepSeekTemporalExtractPrompt ||
     config.deepSeekTemporalExtractPrompt ||
@@ -164,8 +156,9 @@ function scenePromptTemplate(config: Config, apiType: string | undefined): strin
 
 function summaryDigest(entry: LoreEntry, fallback = ''): { compact: string; micro: string } {
   const summary = entry.summary;
-  if (typeof summary === 'object')
+  if (typeof summary === 'object') {
     return { compact: summary.compact || summary.full || '', micro: summary.micro || '' };
+  }
   return { compact: (summary || fallback).slice(0, 180), micro: '' };
 }
 
@@ -192,9 +185,13 @@ function entryDigest(entry: LoreEntry) {
 function digestScore(entry: LoreEntry, context: string, now: number): number {
   let score = 0;
   const name = entry.name.toLowerCase();
-  if (name && context.includes(name)) score += 120;
+  if (name && context.includes(name)) {
+    score += 120;
+  }
   for (const trigger of entry.triggers || []) {
-    if (trigger.length < 2) continue;
+    if (trigger.length < 2) {
+      continue;
+    }
     const parts = trigger
       .split('&&')
       .map((part) => part.trim().toLowerCase())
@@ -204,11 +201,19 @@ function digestScore(entry: LoreEntry, context: string, now: number): number {
       break;
     }
   }
-  if (entry.anchor) score += 100;
-  if (entry.isCurrentArc) score += 60;
-  if (isPromise(entry) || entry.type === 'rel' || entry.type === 'relationship') score += 30;
+  if (entry.anchor) {
+    score += 100;
+  }
+  if (entry.isCurrentArc) {
+    score += 60;
+  }
+  if (isPromise(entry) || entry.type === 'rel' || entry.type === 'relationship') {
+    score += 30;
+  }
   score += (entry.imp || 5) + (entry.emo || 0) + (entry.sur || 0);
-  if (entry.lastUpdated) score += Math.max(0, 30 - Math.floor((now - entry.lastUpdated) / DAY_MS));
+  if (entry.lastUpdated) {
+    score += Math.max(0, 30 - Math.floor((now - entry.lastUpdated) / DAY_MS));
+  }
   const words = [
     entry.name,
     ...(entry.triggers || []),
@@ -219,14 +224,15 @@ function digestScore(entry: LoreEntry, context: string, now: number): number {
   ]
     .join(' ')
     .toLowerCase();
-  if (context && words.split(/\s+/).some((word) => word.length >= 2 && context.includes(word)))
+  if (context && words.split(/\s+/).some((word) => word.length >= 2 && context.includes(word))) {
     score += 10;
+  }
   return score;
 }
 
 /** The stored entries most relevant to the chat context, as the JSON digest the prompt carries. */
 function buildExistingLoreContext(
-  entries: LoreEntry[],
+  entries: Array<LoreEntry>,
   context: string,
   limit: number,
   now: number,
@@ -281,7 +287,7 @@ DEDUP RULE:
 }
 
 /** The new scene memories of a model's answer, with scores in the entry fields the merge reads. */
-function normalizeSceneCandidates(answer: ExtractAnswer, limit: number): AddItem[] {
+function normalizeSceneCandidates(answer: ExtractAnswer, limit: number): Array<AddItem> {
   const listed = Array.isArray(answer)
     ? undefined
     : ['events', 'entries', 'items', 'timeline_events', 'memories', 'results']
@@ -387,15 +393,23 @@ Structured output reminder:
 // region Whole-chat extraction
 
 /** Cuts a chat into stretches of `turnsPerBatch` turns, two messages a turn, each starting `overlap` turns before the last one ended. */
-export function splitBatches<T>(messages: T[], turnsPerBatch: number, overlap: number): T[][] {
+export function splitBatches<T>(
+  messages: Array<T>,
+  turnsPerBatch: number,
+  overlap: number,
+): Array<Array<T>> {
   const size = Math.max(2, 2 * turnsPerBatch);
   const step = Math.max(1, size - Math.max(0, 2 * overlap));
-  const batches: T[][] = [];
+  const batches: Array<Array<T>> = [];
   for (let start = 0; start < messages.length; start += step) {
     const slice = messages.slice(start, start + size);
-    if (slice.length < 2) break;
+    if (slice.length < 2) {
+      break;
+    }
     batches.push(slice);
-    if (start + size >= messages.length) break;
+    if (start + size >= messages.length) {
+      break;
+    }
   }
   return batches;
 }
@@ -408,7 +422,7 @@ export interface BatchOptions {
   /** How often a stretch's model call is tried. Default 3. */
   maxAttempts?: number;
   /** Only these stretches, numbered from 1: the ones an earlier run failed on. */
-  onlyBatchIndexes?: number[];
+  onlyBatchIndexes?: Array<number>;
 }
 
 export interface BatchResult {
@@ -429,9 +443,9 @@ export interface BatchReport {
   empty: number;
   /** Stretches still to retry, counting those an earlier run left. */
   failed: number;
-  failedBatchIndexes: number[];
+  failedBatchIndexes: Array<number>;
   entriesAdded: number;
-  batchResults: BatchResult[];
+  batchResults: Array<BatchResult>;
   embedded?: boolean;
   embedError?: string;
 }
@@ -440,8 +454,8 @@ export interface BatchReport {
 export interface BatchRetryJob extends Required<Omit<BatchOptions, 'onlyBatchIndexes'>> {
   totalBatches: number;
   totalMsgs: number;
-  failedBatchIndexes: number[];
-  batchErrors: { batch: number; error: string }[];
+  failedBatchIndexes: Array<number>;
+  batchErrors: Array<{ batch: number; error: string }>;
   lastEntriesAdded: number;
 }
 
@@ -528,8 +542,8 @@ export interface Extractor {
 
 interface SceneResult {
   count: number;
-  patches: PatchItem[];
-  events: AddItem[];
+  patches: Array<PatchItem>;
+  events: Array<AddItem>;
   api: ExtLogItem['api'];
   elapsedMs: number;
   cost: CallCost | null;
@@ -566,8 +580,8 @@ interface RunControl {
  */
 export const EXTRACT_PAGE_PARAM = 'loreInjector';
 
-const timeoutFor = (apiType: string) => (apiType === 'deepseek' ? 150000 : 120000);
-const batchTimeoutFor = (apiType: string) => (apiType === 'deepseek' ? 150000 : 90000);
+const timeoutFor = (apiType: string) => (apiType === 'deepseek' ? 150_000 : 120_000);
+const batchTimeoutFor = (apiType: string) => (apiType === 'deepseek' ? 150_000 : 90_000);
 const apiLogOf = (res: GenerationResult) => ({
   status: res.status,
   error: res.error,
@@ -583,10 +597,11 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
   function startControl(ref: ChatRef, title: string): RunControl {
     const cancel = new AbortController();
     const hold = deps.keepRunning?.(title) ?? null;
-    if (hold)
+    if (hold) {
       void chat
         .link(ref.chatId)
         .then((url) => url && hold.link(`${url}?${EXTRACT_PAGE_PARAM}=extract`));
+    }
     return { ref, signal: cancel.signal, abort: () => cancel.abort(), backgrounded: !active, hold };
   }
   let current: RunControl | null = null;
@@ -595,7 +610,9 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
   let progress: ExtractProgress | null = null;
   /** Says which step the run in progress is on, here and in its notification, which shows `done` of `total` as a bar. */
   const step = (text: string, done?: number, total?: number) => {
-    if (progress) progress = { ...progress, step: text };
+    if (progress) {
+      progress = { ...progress, step: text };
+    }
     status(`에리가 ${text}`);
     current?.hold?.progress(text, done, total);
   };
@@ -606,8 +623,11 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
   /** Records whether the app's run for the chat is due. */
   function setDue(ref: ChatRef, due: boolean): void {
     const runs = { ...dueRuns() };
-    if (due) runs[ref.chatId] = { chatId: ref.chatId, kind: ref.kind };
-    else delete runs[ref.chatId];
+    if (due) {
+      runs[ref.chatId] = { chatId: ref.chatId, kind: ref.kind };
+    } else {
+      delete runs[ref.chatId];
+    }
     store.values.set(DUE_RUNS, runs);
   }
   /** Whether a run was cut off rather than refused, if it fails: stopped, or in the background without the app kept running. */
@@ -625,8 +645,9 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
   ): Promise<SceneResult> {
     const apiType = config.autoExtApiType || 'key';
     const template = scenePromptTemplate(config, apiType);
-    if (!template || !context)
+    if (!template || !context) {
       return { count: 0, patches: [], events: [], api: null, elapsedMs: 0, cost: null };
+    }
     const schema = `${config.temporalExtractSchema || prompts.DEFAULT_TEMPORAL_EXTRACT_SCHEMA}\n\nPatch-mode alternative when OUTPUT MODE asks for SAVE ONLY CHANGES:\n${prompts.TEMPORAL_PATCH_SCHEMA}`;
     const patchMode = config.autoExtIncludeDb && config.autoExtPatchMode;
     const stored = store.db.entries
@@ -654,8 +675,12 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
       SCENE_REPAIR_HINT,
       () => step(`${label} · ${REPAIR_STEP}`, ...count),
     );
-    if (!res.text) throw new Error(`시간축 AI 응답없음 (${res.error || '알수없음'})`);
-    if (!parsed) throw new Error(`시간축 JSON 파싱 실패 (응답 스니포: ${res.text.slice(0, 100)})`);
+    if (!res.text) {
+      throw new Error(`시간축 AI 응답없음 (${res.error || '알수없음'})`);
+    }
+    if (!parsed) {
+      throw new Error(`시간축 JSON 파싱 실패 (응답 스니포: ${res.text.slice(0, 100)})`);
+    }
     const patches = normalizeExtractItems(parsed).filter((item) => item.op === 'patch');
     const events = normalizeSceneCandidates(parsed, config.temporalMaxEventsPerPass || 5);
     return {
@@ -670,7 +695,9 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
 
   /** What tells the model who the user plays, or '' when the setting is off or the chat has no persona. */
   async function personaPrefixFor(config: Config, chatId: string): Promise<string> {
-    if (!config.autoExtIncludePersona) return '';
+    if (!config.autoExtIncludePersona) {
+      return '';
+    }
     const persona = await chat.personaName(chatId);
     return persona
       ? `[User Persona: "${persona}"] All "user" role messages are from this character. Use "${persona}" as the character name, NOT "user".\n\n`
@@ -691,8 +718,9 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     let entriesText = '[]';
     if (includeDb) {
       const existing = store.db.entries.filter((entry) => entry.packName === packName);
-      if (existing.length)
+      if (existing.length) {
         entriesText = buildExistingLoreContext(existing, context, DIGEST_LIMIT, now());
+      }
     }
     const template = activeTemplate(config);
     const outputMode = includeDb
@@ -719,22 +747,29 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
   /** Stores what the passes returned in the pack, in one step that is taken back whole when part of it fails. */
   function commit(
     ctx: MergeContext,
-    items: ExtractItem[],
-    patches: PatchItem[],
-    events: AddItem[],
+    items: Array<ExtractItem>,
+    patches: Array<PatchItem>,
+    events: Array<AddItem>,
   ): { general: number; scenes: number } {
     let general = 0;
     let scenes = 0;
-    if (!items.length && !patches.length && !events.length) return { general, scenes };
+    if (!items.length && !patches.length && !events.length) {
+      return { general, scenes };
+    }
     const rollback = snapshotPackState(store, ctx.packName);
     try {
-      if (store.db.packs.get(ctx.packName))
+      if (store.db.packs.get(ctx.packName)) {
         createSnapshot(store.db, ctx.packName, '자동 병합 전 백업', 'auto', now());
-      if (items.length) general = mergeExtractedData(ctx, items, { skipSnapshot: true });
+      }
+      if (items.length) {
+        general = mergeExtractedData(ctx, items, { skipSnapshot: true });
+      }
       patches.forEach((patch) => {
         scenes += applyTemporalPatchOp(ctx, patch);
       });
-      if (events.length) scenes += mergeExtractedData(ctx, events, { skipSnapshot: true });
+      if (events.length) {
+        scenes += mergeExtractedData(ctx, events, { skipSnapshot: true });
+      }
     } catch (error) {
       try {
         rollback();
@@ -764,7 +799,9 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     /** The run ended, one way or another, so it is no longer due. */
     const settle = () => {
       // A run that came due again meanwhile stays due until it ends too.
-      if (!manual && !waiting.has(ref.chatId)) setDue(ref, false);
+      if (!manual && !waiting.has(ref.chatId)) {
+        setDue(ref, false);
+      }
     };
     /**
      * Ends a run that was cut off. A stopped run writes nothing, since the store is being saved for
@@ -772,11 +809,15 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
      */
     const endCutOff = (reason: string, item: Partial<ExtLogItem>): null => {
       if (control.signal.aborted) {
-        if (manual) throw new Error('로어 추출이 중단됨.');
+        if (manual) {
+          throw new Error('로어 추출이 중단됨.');
+        }
         return null;
       }
       log({ ...item, status: '중단됨', error: manual ? reason : `${reason} (${CUT_OFF_NOTE})` });
-      if (manual) throw new Error(`앱이 백그라운드로 전환되어 중단됨: ${reason}`);
+      if (manual) {
+        throw new Error(`앱이 백그라운드로 전환되어 중단됨: ${reason}`);
+      }
       warn(`Lore extraction was cut off in the background: ${reason}`);
       return null;
     };
@@ -784,7 +825,9 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     const missing = apiMissingReason(config, resolve, 'generate');
     if (missing) {
       settle();
-      if (manual) throw new Error(missing);
+      if (manual) {
+        throw new Error(missing);
+      }
       log({ status: '건너뜀', error: missing });
       return null;
     }
@@ -798,19 +841,24 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     step('대화 불러오는 중');
     let messages = await chat.fetchLogs(ref.chatId, fetchCount > 0 ? fetchCount : 20).then(
       (logs) => ({ logs, why: '' }),
-      (error) => ({ logs: [], why: errorMessage(error) }),
+      (error: unknown) => ({ logs: [], why: errorMessage(error) }),
     );
     if (!messages.logs.length) {
       const message = `대화 기록 없음${messages.why ? `: ${messages.why}` : ''}.`;
-      if (messages.why && cutOff(control)) return endCutOff(message, {});
+      if (messages.why && cutOff(control)) {
+        return endCutOff(message, {});
+      }
       settle();
-      if (manual) throw new Error(message);
+      if (manual) {
+        throw new Error(message);
+      }
       log({ status: '실패', error: message });
       return null;
     }
     const offsetCount = 2 * scanOffset;
-    if (offsetCount > 0 && messages.logs.length > offsetCount)
+    if (offsetCount > 0 && messages.logs.length > offsetCount) {
       messages = { logs: messages.logs.slice(0, messages.logs.length - offsetCount), why: '' };
+    }
     const msgs = messages.logs.length;
     const context = messages.logs
       .map((message) => `${message.role}: ${message.content}`)
@@ -848,8 +896,12 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
       elapsedMs = now() - started;
       cost = res.cost || null;
       api = apiLogOf(res);
-      if (!res.text) throw new Error(`AI 응답없음 (${res.error || '알수없음'})`);
-      if (!parsed) throw new Error(`JSON 파싱 실패 (응답 스니포: ${res.text.slice(0, 100)})`);
+      if (!res.text) {
+        throw new Error(`AI 응답없음 (${res.error || '알수없음'})`);
+      }
+      if (!parsed) {
+        throw new Error(`JSON 파싱 실패 (응답 스니포: ${res.text.slice(0, 100)})`);
+      }
       const items = normalizeExtractItems(parsed);
       const sceneOpts = buildGenerationOpts(
         config,
@@ -859,7 +911,9 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
       const scenes = runScenes
         ? await collectScenes(config, packName, context, '중요 장면 분석 중 (2/2)', sceneOpts)
         : null;
-      if (control.signal.aborted) throw new Error('aborted');
+      if (control.signal.aborted) {
+        throw new Error('aborted');
+      }
 
       // Both answers are in hand, so the pack changes in one step, with nothing awaited in between.
       const { general, scenes: sceneCount } = commit(
@@ -898,7 +952,9 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
         try {
           const embedOpts = buildEmbeddingOpts(config, resolve, {}, { feature: 'embed', chatKey });
           const embedded = await embeddings.embedPack(packName, embedOpts, (done, total) => {
-            if (total) step(`검색 준비 중 ${done}/${total}`, done, total);
+            if (total) {
+              step(`검색 준비 중 ${done}/${total}`, done, total);
+            }
           });
           embedNote = ` (검색 준비 ${embedded}개 완료)`;
         } catch (error) {
@@ -910,8 +966,9 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
       const message = `${general > 0 ? `${general}개 로어 추출 및 병합됨` : '새로운 일반 로어 없음'}${runScenes ? ` / 중요 장면 ${sceneCount}개` : ''}${embedNote}.`;
       return { general, scenes: runScenes ? sceneCount : null, message };
     } catch (error) {
-      if (cutOff(control))
+      if (cutOff(control)) {
         return endCutOff(errorMessage(error), { msgs, api, model: opts.model, elapsedMs, cost });
+      }
       settle();
       log({
         msgs,
@@ -922,7 +979,9 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
         elapsedMs,
         cost,
       });
-      if (manual) throw error;
+      if (manual) {
+        throw error;
+      }
       warn(`Lore extraction failed: ${errorMessage(error)}`);
       return null;
     }
@@ -930,11 +989,15 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
 
   async function run(ref: ChatRef, manual = false): Promise<ExtractReport | null> {
     if (!manual) {
-      if (stopped) return null;
+      if (stopped) {
+        return null;
+      }
       setDue(ref, true);
     }
     if (current) {
-      if (manual) throw new Error('이미 로어 추출이 진행 중입니다. 완료 후 다시 시도해 주세요.');
+      if (manual) {
+        throw new Error('이미 로어 추출이 진행 중입니다. 완료 후 다시 시도해 주세요.');
+      }
       waiting.set(ref.chatId, ref);
       return null;
     }
@@ -944,9 +1007,13 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     try {
       return await extract(ref, manual, control);
     } catch (error) {
-      if (manual) throw error;
+      if (manual) {
+        throw error;
+      }
       // Whatever went wrong before the model was asked: a turn's extraction must not break the chat.
-      if (!cutOff(control) && !waiting.has(ref.chatId)) setDue(ref, false);
+      if (!cutOff(control) && !waiting.has(ref.chatId)) {
+        setDue(ref, false);
+      }
       warn(`Lore extraction failed: ${errorMessage(error)}`);
       return null;
     } finally {
@@ -962,7 +1029,9 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     // Cleared before the status, so whoever the status wakes reads no run.
     progress = null;
     status(null);
-    if (again) waiting.set(again.chatId, again);
+    if (again) {
+      waiting.set(again.chatId, again);
+    }
     const next: ChatRef | undefined = waiting.values().next().value;
     if (next) {
       waiting.delete(next.chatId);
@@ -995,14 +1064,20 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     const maxAttempts = Math.max(1, options.maxAttempts || 3);
     const retrying = !!options.onlyBatchIndexes;
     const stopIfCutOff = () => {
-      if (control.signal.aborted) throw new AbortError('로어 추출이 중단됨.');
+      if (control.signal.aborted) {
+        throw new AbortError('로어 추출이 중단됨.');
+      }
     };
     const missing = apiMissingReason(config, resolve, 'generate');
-    if (missing) throw new Error(missing);
+    if (missing) {
+      throw new Error(missing);
+    }
 
     step('전체 대화 가져오는 중');
-    const all = await chat.fetchLogs(ref.chatId, 99999);
-    if (!all.length) throw new Error('대화 기록 없음');
+    const all = await chat.fetchLogs(ref.chatId, 99_999);
+    if (!all.length) {
+      throw new Error('대화 기록 없음');
+    }
     const batches = splitBatches(all, turnsPerBatch, overlap);
     const inRange = (index: number) =>
       Number.isInteger(index) && index >= 1 && index <= batches.length;
@@ -1011,7 +1086,9 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
         ? options.onlyBatchIndexes.filter(inRange)
         : batches.map((_, index) => index + 1),
     );
-    if (!selected.size) throw new Error('다시 시도할 대화 구간이 없음');
+    if (!selected.size) {
+      throw new Error('다시 시도할 대화 구간이 없음');
+    }
 
     // A retry of some stretches leaves the others of the earlier run's failures to retry.
     const unresolved = new Set(retrying ? retryJob(chatKey)?.failedBatchIndexes : []);
@@ -1028,12 +1105,18 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     };
     const total = { usd: 0, known: false, hasUnknown: false, estimated: false };
     const addCost = (cost: CallCost | null | undefined) => {
-      if (!cost) return;
+      if (!cost) {
+        return;
+      }
       if (cost.usd != null) {
         total.usd += cost.usd;
         total.known = true;
-      } else total.hasUnknown = true;
-      if (cost.estimated) total.estimated = true;
+      } else {
+        total.hasUnknown = true;
+      }
+      if (cost.estimated) {
+        total.estimated = true;
+      }
     };
     const started = now();
     const apiType = config.autoExtApiType || 'key';
@@ -1085,11 +1168,13 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
       }
     }
 
-    const items: ExtractItem[] = [];
-    const patches: PatchItem[] = [];
-    const events: AddItem[] = [];
+    const items: Array<ExtractItem> = [];
+    const patches: Array<PatchItem> = [];
+    const events: Array<AddItem> = [];
     for (let index = 1; index <= batches.length; index++) {
-      if (!selected.has(index)) continue;
+      if (!selected.has(index)) {
+        continue;
+      }
       const messages = batches[index - 1];
       const label = `대화 구간 ${index}/${batches.length}`;
       const context = messages.map((message) => `${message.role}: ${message.content}`).join('\n');
@@ -1113,8 +1198,12 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
         step(`${label} 분석 중`, index - 1, batches.length);
         const { res, parsed } = await callJsonWithRepair(generate, prompt, opts, BATCH_REPAIR_HINT);
         addCost(res.cost);
-        if (!res.text) throw new Error(`API 응답 없음 (${res.error || '알 수 없음'})`);
-        if (!parsed) throw new Error(`JSON 파싱 실패: ${res.text.slice(0, 160)}`);
+        if (!res.text) {
+          throw new Error(`API 응답 없음 (${res.error || '알 수 없음'})`);
+        }
+        if (!parsed) {
+          throw new Error(`JSON 파싱 실패: ${res.text.slice(0, 160)}`);
+        }
         return normalizeExtractItems(parsed);
       });
       if (!general.value) {
@@ -1155,8 +1244,11 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
         events.push(...scenes.events);
       }
       unresolved.delete(index);
-      if (found) report.ok++;
-      else report.empty++;
+      if (found) {
+        report.ok++;
+      } else {
+        report.empty++;
+      }
       report.batchResults.push({
         batch: index,
         status: found ? 'ok' : 'empty',
@@ -1217,7 +1309,9 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
           { feature: 'embed', chatKey },
         );
         await embeddings.embedPack(packName, embedOpts, (done, total) => {
-          if (total) step(`검색 준비 중 ${done}/${total}`);
+          if (total) {
+            step(`검색 준비 중 ${done}/${total}`);
+          }
         });
         report.embedded = true;
       } catch (error) {
@@ -1228,7 +1322,9 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
   }
 
   async function runBatch(ref: ChatRef, options: BatchOptions = {}): Promise<BatchReport> {
-    if (current) throw new Error('이미 로어 추출이 진행 중입니다. 완료 후 다시 시도해 주세요.');
+    if (current) {
+      throw new Error('이미 로어 추출이 진행 중입니다. 완료 후 다시 시도해 주세요.');
+    }
     const control = startControl(ref, '전체 대화 로어 추출 중');
     current = control;
     progress = { step: '', startedAt: now(), manual: true };
@@ -1240,11 +1336,15 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
   }
 
   function resume(chatId?: string): void {
-    if (stopped) return;
+    if (stopped) {
+      return;
+    }
     const runs = Object.values(dueRuns()).filter((ref) => ref !== undefined);
     // Turning automatic extraction off cancels what it left due.
     if (!store.settings.config.autoExtEnabled) {
-      if (runs.length) store.values.delete(DUE_RUNS);
+      if (runs.length) {
+        store.values.delete(DUE_RUNS);
+      }
       return;
     }
     runs
@@ -1259,13 +1359,19 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     progress: () => progress,
     setActive(isActive) {
       active = isActive;
-      if (!isActive && current) current.backgrounded = true;
-      if (isActive) resume();
+      if (!isActive && current) {
+        current.backgrounded = true;
+      }
+      if (isActive) {
+        resume();
+      }
     },
     resume,
     cancel(chatId) {
       waiting.delete(chatId);
-      if (current?.ref.chatId === chatId) current.abort();
+      if (current?.ref.chatId === chatId) {
+        current.abort();
+      }
     },
     stop() {
       stopped = true;

@@ -1,36 +1,38 @@
 // The lore injector, assembled. Everything it needs from outside comes in as a Platform, so the
 // same assembly runs on the device (index.ts) and on fakes in tests.
-import { createCloudSave, type CloudSave } from './cloud/cloud-save.ts';
+import { createCloudSave } from './cloud/cloud-save.ts';
+import type { CloudSave } from './cloud/cloud-save.ts';
 import type { Contributor, Fit } from '../../chat/src/api.ts';
-import { createChatState, type ChatState } from './lore/chat-state.ts';
-import { createCleanup, type Cleanup } from './lore/cleanup.ts';
-import { type Consolidator, createConsolidator } from './lore/consolidate.ts';
-import { createConverter, type Converter } from './lore/convert.ts';
-import { createExtractor, type Extractor } from './lore/extract.ts';
-import { createChatHistory, type ChatHistory } from './lore/history.ts';
+import { createChatState } from './lore/chat-state.ts';
+import type { ChatState } from './lore/chat-state.ts';
+import { createCleanup } from './lore/cleanup.ts';
+import type { Cleanup } from './lore/cleanup.ts';
+import { createConsolidator } from './lore/consolidate.ts';
+import type { Consolidator } from './lore/consolidate.ts';
+import { createConverter } from './lore/convert.ts';
+import type { Converter } from './lore/convert.ts';
+import { createExtractor } from './lore/extract.ts';
+import type { Extractor } from './lore/extract.ts';
+import { createChatHistory } from './lore/history.ts';
+import type { ChatHistory } from './lore/history.ts';
 import { createInjector, historyCount } from './lore/inject.ts';
-import { createRefiner, type NoticeTone, type Refiner } from './lore/refine.ts';
+import { createRefiner } from './lore/refine.ts';
+import type { NoticeTone, Refiner } from './lore/refine.ts';
 import type { Binary } from '../../lib/binary.ts';
 import type { UserFiles } from '../../lib/user-files.ts';
-import {
-  createCrackChat,
-  type CrackChat,
-  type CrackRequest,
-  type RawChatMessage,
-  type ShowMessage,
-} from '../../lib/crack-chat.ts';
+import { createCrackChat } from '../../lib/crack-chat.ts';
+import type { CrackChat, CrackRequest, RawChatMessage, ShowMessage } from '../../lib/crack-chat.ts';
 import type { Ai } from '../../ai/src/api.ts';
 import type { BackgroundHold } from '../../lib/background.ts';
-import { createCostLog, type CostLog } from './providers/cost.ts';
-import {
-  createEmbeddings,
-  createEmbedTexts,
-  type Embeddings,
-  type EmbedTexts,
-} from './providers/embed.ts';
+import { createCostLog } from './providers/cost.ts';
+import type { CostLog } from './providers/cost.ts';
+import { createEmbeddings, createEmbedTexts } from './providers/embed.ts';
+import type { Embeddings, EmbedTexts } from './providers/embed.ts';
 import { createDecide } from './providers/decide.ts';
-import { createGenerate, type Generate } from './providers/generate.ts';
-import { createStore, type Store } from './store/store.ts';
+import { createGenerate } from './providers/generate.ts';
+import type { Generate } from './providers/generate.ts';
+import { createStore } from './store/store.ts';
+import type { Store } from './store/store.ts';
 import type { ChatRef } from './types.ts';
 import { errorMessage } from '../../lib/util.ts';
 
@@ -164,7 +166,9 @@ export function createApp(platform: Platform): App {
   const setStatus = (source: StatusSource) => (text: string | null) => {
     statuses[source] = text ? { source, text } : null;
     const next = statuses[source] || statuses.inject || statuses.extract || statuses.refine;
-    if (next?.text === shown?.text && next?.source === shown?.source) return;
+    if (next?.text === shown?.text && next?.source === shown?.source) {
+      return;
+    }
     shown = next;
     notify(listeners, shown && shown.text);
   };
@@ -175,7 +179,9 @@ export function createApp(platform: Platform): App {
   const hold = (change: 1 | -1) => {
     const was = held > 0;
     held += change;
-    if (was !== held > 0) notify(injectingListeners, held > 0);
+    if (was !== held > 0) {
+      notify(injectingListeners, held > 0);
+    }
   };
 
   let stopped = false;
@@ -214,7 +220,9 @@ export function createApp(platform: Platform): App {
   // Nothing runs before the data has loaded, so nothing is cut off before then either.
   const unwatchAppState = platform.watchAppState?.((active) => {
     void ready.then(() => {
-      if (!stopped) extractor.setActive(active);
+      if (!stopped) {
+        extractor.setActive(active);
+      }
     }, ignoreFailedLoad);
   });
   const refiner = createRefiner({
@@ -254,7 +262,9 @@ export function createApp(platform: Platform): App {
       onEnterChat(ref) {
         chat.noteKind(ref.chatId, ref.kind);
         void ready.then(() => {
-          if (stopped) return;
+          if (stopped) {
+            return;
+          }
           cleanup.schedule(ref, CLEANUP_AFTER_OPEN_MS);
           history.refresh(ref.chatId);
           void injector.prepare(ref);
@@ -280,7 +290,9 @@ export function createApp(platform: Platform): App {
       onChange: () => () => {},
       snapshot(draft) {
         // A message that already carries an out-of-character note is the user's own instruction: leave it alone.
-        if (stopped || draft.kind !== 'send' || draft.original.includes('OOC:')) return null;
+        if (stopped || draft.kind !== 'send' || draft.original.includes('OOC:')) {
+          return null;
+        }
         const ref: ChatRef = { chatId: draft.room.chatId, kind: draft.room.kind };
         return {
           chips: [],
@@ -297,7 +309,9 @@ export function createApp(platform: Platform): App {
           prepare(signal) {
             let holding = true;
             const release = () => {
-              if (holding) hold(-1);
+              if (holding) {
+                hold(-1);
+              }
               holding = false;
             };
             hold(1);
@@ -334,10 +348,13 @@ export function createApp(platform: Platform): App {
     },
     chatStatus() {
       const config = store.settings.config;
-      if (!config.statusBadgeEnabled) return null;
+      if (!config.statusBadgeEnabled) {
+        return null;
+      }
       // What extraction said stays hidden, and the others show as if it had not spoken.
-      if (shown?.source === 'extract' && !config.extractStatusBadgeEnabled)
+      if (shown?.source === 'extract' && !config.extractStatusBadgeEnabled) {
         return statuses.inject || statuses.refine;
+      }
       return shown;
     },
     injecting: () => held > 0,

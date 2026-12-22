@@ -7,6 +7,7 @@
 // modules 7872 and 7873), held by a long press on the handle. Crack loads that list with the first
 // screen that uses it, so until then, and in a Crack without it, each card has buttons that move it
 // up and down. A Crack whose components cannot be found gets no row.
+import type { DraggableFlatListProps } from 'react-native-draggable-flatlist';
 import type { Contributor, Room } from './api.ts';
 import type { Coordinator } from './coordinator.ts';
 import type { Rooms, Row } from './rooms.ts';
@@ -14,18 +15,11 @@ import { master as layers } from '@master/icons/data/native/24/sharp/layers';
 import { CHAT_SETTINGS_FIRST_TITLE, registerChatSettingRow } from '../../lib/chat-screen.ts';
 import { crack, keyboardScreenLayout, masterIcon } from '../../lib/crack.ts';
 import { Note, Section } from '../../lib/kit.tsx';
-import {
-  type Component,
-  Fragment,
-  h,
-  native,
-  type Node,
-  type Style,
-  useEffect,
-  useState,
-} from '../../lib/react.ts';
-import { defineScreen, type Navigation, ScreenPage } from '../../lib/screen.tsx';
-import { errorMessage, isRecord } from '../../lib/util.ts';
+import { Fragment, h, native, useEffect, useState } from '../../lib/react.ts';
+import type { Component, Node } from '../../lib/react.ts';
+import { defineScreen, ScreenPage } from '../../lib/screen.tsx';
+import type { Navigation } from '../../lib/screen.tsx';
+import { errorMessage } from '../../lib/util.ts';
 
 const TITLE = '메시지에 붙이는 내용';
 const ROW_TITLE = '붙일 내용과 순서';
@@ -45,26 +39,18 @@ export interface SettingsUiDeps {
   warn: (message: string) => void;
 }
 
-/** The props of Crack's draggable list (react-native-draggable-flatlist) the screen passes. */
-interface DragListProps {
-  data: readonly Row[];
-  keyExtractor(row: Row): string;
-  renderItem(info: { item: Row; drag: () => void; isActive: boolean }): Node;
-  onDragEnd(result: { from: number; to: number }): void;
-  ListHeaderComponent?: Node;
-  containerStyle?: Style;
-  contentContainerStyle?: Style;
-}
+/** Its types ask for a list it may change, but it only copies `data`. */
+type DragListProps = Omit<DraggableFlatListProps<Row>, 'data'> & { data: ReadonlyArray<Row> };
 
 /** Crack's draggable list, or undefined while its module has not loaded. */
 function dragList(): Component<DragListProps> | undefined {
   const [exports] = palace.modules.lookupModule(
-    palace.modules.withProps('ScaleDecorator', 'NestableDraggableFlatList'),
+    palace.modules.withProps<{ default?: Component<DragListProps> }>(
+      'ScaleDecorator',
+      'NestableDraggableFlatList',
+    ),
   );
-  const list: unknown = isRecord(exports) ? exports.default : undefined;
-  return typeof list === 'function' || isRecord(list)
-    ? (list as Component<DragListProps>)
-    : undefined;
+  return exports?.default;
 }
 
 function Card(props: {
@@ -275,7 +261,9 @@ function ContributionsScreen(props: SettingsUiDeps & { room: Room; navigation: N
         )}
         onDragEnd={({ from, to }) => {
           const moved = rows.find((_, at) => at === from);
-          if (moved) rooms.move(room, moved.pluginId, to, ids);
+          if (moved) {
+            rooms.move(room, moved.pluginId, to, ids);
+          }
         }}
       />
     </Layout>

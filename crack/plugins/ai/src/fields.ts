@@ -1,6 +1,7 @@
 // A credential as the rows of the settings screen (ui.tsx), described as data.
 import type { Option } from '../../lib/kit.tsx';
-import { type Credential, credentialOf, type Provider } from './credentials.ts';
+import { credentialOf } from './credentials.ts';
+import type { Credential, Provider } from './credentials.ts';
 
 /** The fields of a credential that a row edits. A sign-in's are set by signing in. */
 type FieldKey = Exclude<
@@ -17,7 +18,7 @@ type FieldKey = Exclude<
 >;
 
 export type CredentialField =
-  | { kind: 'select'; key: FieldKey; label: string; desc?: string; options: Option[] }
+  | { kind: 'select'; key: FieldKey; label: string; desc?: string; options: Array<Option> }
   | {
       kind: 'text';
       key: FieldKey;
@@ -36,7 +37,7 @@ const NAME: CredentialField = {
 };
 
 /** What each provider takes. */
-const PROVIDER_FIELDS: Record<Provider, CredentialField[]> = {
+const PROVIDER_FIELDS: Record<Provider, Array<CredentialField>> = {
   gemini: [
     { kind: 'text', key: 'key', label: 'Gemini API 키', placeholder: 'AIza...', secret: true },
   ],
@@ -115,7 +116,7 @@ const PROVIDER_FIELDS: Record<Provider, CredentialField[]> = {
 };
 
 /** The rows of a credential: its name, then what its provider takes. */
-export function credentialFields(provider: Provider): CredentialField[] {
+export function credentialFields(provider: Provider): Array<CredentialField> {
   return [NAME, ...PROVIDER_FIELDS[provider]];
 }
 

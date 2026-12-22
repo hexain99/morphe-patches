@@ -20,9 +20,10 @@
 // already seen, when a reply with a new turn appears, and again every few seconds until the server
 // lists that reply, which can lag behind the socket that delivered it. Until it has counted, replies
 // show no number rather than a wrong one.
-import { ownFunction } from '../../lib/modules.ts';
-import { type Component, Fragment, h, type Node, useSyncExternalStore } from '../../lib/react.ts';
-import { cursorTrail } from '../../lib/util.ts';
+import { defines } from '../../lib/modules.ts';
+import { Fragment, h, useSyncExternalStore } from '../../lib/react.ts';
+import type { Component, Node } from '../../lib/react.ts';
+import { cursorTrail, isFunction } from '../../lib/util.ts';
 
 /** A message of a chat, as far as numbering reads it. */
 interface Message {
@@ -37,7 +38,7 @@ interface Reply extends Message {
 }
 
 interface MessagePage {
-  messages?: (Message | null)[];
+  messages?: Array<Message | null>;
   nextCursor?: string | null;
 }
 
@@ -48,9 +49,15 @@ type GetChatMessageList = (params: {
   sortOrder: 'desc';
 }) => Promise<MessagePage | null | undefined>;
 
+/** Crack's hook for a story chat's messages. */
+type UseMessageList = (chatId?: string) => { data?: Array<Message | null> } | null | undefined;
+
+/** Crack's hook for the message being drawn. */
+type UseMessageState = () => { message?: Message | null };
+
 interface ChatState {
   /** Newest first. */
-  messages: Message[];
+  messages: Array<Message>;
   ids: Set<string>;
   synced: boolean;
   syncing: boolean;
@@ -106,7 +113,9 @@ palace.plugin({
 
     // Called while Crack renders, so listeners hear of it after the render.
     function notify() {
-      if (notifyScheduled) return;
+      if (notifyScheduled) {
+        return;
+      }
       notifyScheduled = true;
       setTimeout(() => {
         notifyScheduled = false;
@@ -146,7 +155,9 @@ palace.plugin({
       let changed = false;
       const seen = new Set<string>();
       for (const message of chat.messages.slice().reverse()) {
-        if (!isReply(message) || seen.has(message.parentTurnId)) continue;
+        if (!isReply(message) || seen.has(message.parentTurnId)) {
+          continue;
+        }
         seen.add(message.parentTurnId);
         turn++;
         if (turnNumbers.get(message.parentTurnId) !== turn) {
@@ -155,15 +166,19 @@ palace.plugin({
         }
       }
       logger.log(`Chat ${chatId}: ${chat.messages.length} messages, ${turn} turns`);
-      if (changed) notify();
+      if (changed) {
+        notify();
+      }
     }
 
     /** Fetches the chat's messages newer than those already seen, all of them the first time. */
     function sync(chatId: string, chat: ChatState): boolean {
       const fetchPage = getChatMessageList;
-      if (chat.syncing || !fetchPage || Date.now() - chat.failedAt < RETRY_AFTER_MS) return false;
+      if (chat.syncing || !fetchPage || Date.now() - chat.failedAt < RETRY_AFTER_MS) {
+        return false;
+      }
       chat.syncing = true;
-      const fresh: Message[] = [];
+      const fresh: Array<Message> = [];
       const follow = cursorTrail();
       let pages = 0;
       let counted = false;
@@ -173,14 +188,23 @@ palace.plugin({
           (response) => {
             let reachedSeen = false;
             for (const message of (response && response.messages) || []) {
-              if (!message) continue;
-              if (chat.ids.has(message._id)) reachedSeen = true;
-              else fresh.push(message);
+              if (!message) {
+                continue;
+              }
+              if (chat.ids.has(message._id)) {
+                reachedSeen = true;
+              } else {
+                fresh.push(message);
+              }
             }
             const nextCursor = response && response.nextCursor;
-            if (reachedSeen || !nextCursor) return;
+            if (reachedSeen || !nextCursor) {
+              return;
+            }
             follow(nextCursor);
-            if (++pages >= MAX_PAGES) throw new Error(`more than ${MAX_PAGES} pages`);
+            if (++pages >= MAX_PAGES) {
+              throw new Error(`more than ${MAX_PAGES} pages`);
+            }
             return next(nextCursor);
           },
         );
@@ -205,7 +229,9 @@ palace.plugin({
         })
         .then(() => {
           chat.syncing = false;
-          if (counted) refetchLater(chatId, chat);
+          if (counted) {
+            refetchLater(chatId, chat);
+          }
         });
       return true;
     }
@@ -216,8 +242,12 @@ palace.plugin({
     /** Fetches again, a few times, while a requested reply is not on the server's newest page yet. */
     function refetchLater(chatId: string, chat: ChatState) {
       const missing = [...chat.requested].some((key) => !turnNumbers.has(key));
-      if (!missing) chat.refetches = 0;
-      if (!missing || chat.refetches >= MAX_REFETCHES) return;
+      if (!missing) {
+        chat.refetches = 0;
+      }
+      if (!missing || chat.refetches >= MAX_REFETCHES) {
+        return;
+      }
       chat.refetches++;
       const timer = setTimeout(() => {
         timers.delete(timer);
@@ -228,9 +258,8 @@ palace.plugin({
 
     onCleanup(
       getModules(
-        (exports) => !!ownFunction(exports, 'getChatMessageList'),
-        (exports) => {
-          const api = exports as { getChatMessageList: GetChatMessageList };
+        defines<{ getChatMessageList: GetChatMessageList }>({ getChatMessageList: isFunction }),
+        (api) => {
           getChatMessageList = (params) => api.getChatMessageList(params);
         },
         { max: 1 },
@@ -239,17 +268,21 @@ palace.plugin({
 
     onCleanup(
       getModules(
-        (exports) => !!ownFunction(exports, 'useGetEpisodeChatMessageList'),
+        defines<{ useGetEpisodeChatMessageList: UseMessageList }>({
+          useGetEpisodeChatMessageList: isFunction,
+        }),
         (exports, id) => {
           onCleanup(
-            after(exports as object, 'useGetEpisodeChatMessageList', (result, args) => {
+            after(exports, 'useGetEpisodeChatMessageList', (result, args) => {
               const chatId = args[0];
-              const data = (result as { data?: unknown } | null | undefined)?.data;
-              if (typeof chatId !== 'string' || !chatId || !Array.isArray(data)) return;
+              const data = result?.data;
+              if (typeof chatId !== 'string' || !chatId || !Array.isArray(data)) {
+                return;
+              }
               const chat = chatState(chatId);
               // Replies of turns not counted yet, such as one just sent. Each starts one fetch, which
               // refetchLater repeats while the server does not list the reply.
-              const unknown = (data as (Message | null)[])
+              const unknown = data
                 .filter(
                   (message): message is Reply =>
                     isReply(message) &&
@@ -259,7 +292,9 @@ palace.plugin({
                 .map((message) => message.parentTurnId);
               if ((!chat.synced || unknown.length) && sync(chatId, chat)) {
                 unknown.forEach((key) => chat.requested.add(key));
-                if (unknown.length) chat.refetches = 0;
+                if (unknown.length) {
+                  chat.refetches = 0;
+                }
               }
             }),
           );
@@ -274,22 +309,22 @@ palace.plugin({
     let designSystem: DesignSystem | undefined;
     onCleanup(
       getModules(
-        withProps('NavigationHeader', 'Typo', 'Button', 'showDialog'),
+        withProps<DesignSystem>('NavigationHeader', 'Typo', 'Button', 'showDialog'),
         (exports) => {
-          designSystem = exports as DesignSystem;
+          designSystem = exports;
         },
         { max: 1 },
       ),
     );
 
-    let useEpisodeChatMessageState: (() => { message?: Message | null }) | undefined;
+    let useEpisodeChatMessageState: UseMessageState | undefined;
     onCleanup(
       getModules(
-        (exports) => !!ownFunction(exports, 'useEpisodeChatMessageState'),
+        defines<{ useEpisodeChatMessageState: UseMessageState }>({
+          useEpisodeChatMessageState: isFunction,
+        }),
         (exports) => {
-          useEpisodeChatMessageState = (
-            exports as { useEpisodeChatMessageState: typeof useEpisodeChatMessageState }
-          ).useEpisodeChatMessageState;
+          useEpisodeChatMessageState = exports.useEpisodeChatMessageState;
         },
         { max: 1 },
       ),
@@ -298,7 +333,10 @@ palace.plugin({
     // Inside the footer's 16-point side padding, lines up with the story text's 20. The text is styled
     // like the reroll counter in the footer (RerollStatus), one size smaller.
     function TurnLabel({ turn }: { turn: number }) {
-      const { View, Typo } = designSystem!;
+      if (!designSystem) {
+        return null;
+      }
+      const { View, Typo } = designSystem;
       return (
         <View ph={4} pt={8}>
           <Typo size="xs" weight="medium" leading="none" fontColor="lineGray2">{`${turn}턴`}</Typo>
@@ -311,13 +349,16 @@ palace.plugin({
     // footer component itself, so its hooks and these run as one component. Only a module's own export
     // matches: finders also try default exports, and compound components such as KeyboardAvoidingView
     // (module 7168), the default export there, carry a Footer slot that draws outside any message.
+    const definesFooter = defines<{ Footer: (...args: Array<unknown>) => Node }>({
+      Footer: isFunction,
+    });
     onCleanup(
       getModules(
-        (exports, id) =>
-          palace.metro.modules.get(id) === exports && !!ownFunction(exports, 'Footer'),
+        (exports, id): exports is { Footer: (...args: Array<unknown>) => Node } =>
+          palace.metro.modules.get(id) === exports && definesFooter(exports),
         (exports, id) => {
           onCleanup(
-            instead(exports as object, 'Footer', (args, original) => {
+            instead(exports, 'Footer', (args, original) => {
               const message = useEpisodeChatMessageState
                 ? useEpisodeChatMessageState().message
                 : undefined;
@@ -325,8 +366,10 @@ palace.plugin({
               const turn = useSyncExternalStore(subscribe, () =>
                 key ? turnNumbers.get(key) : undefined,
               );
-              const footer = original(...args) as Node;
-              if (!turn) return footer;
+              const footer = original(...args);
+              if (!turn) {
+                return footer;
+              }
               return (
                 <Fragment>
                   {footer}

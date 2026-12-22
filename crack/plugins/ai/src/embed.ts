@@ -40,7 +40,7 @@ export interface EmbedOptions {
  * splits them, and queues its calls when they should wait for each other.
  */
 export type Embed = (
-  texts: readonly string[],
+  texts: ReadonlyArray<string>,
   options: EmbedOptions,
 ) => Promise<AiResult<AiEmbedding>>;
 
@@ -64,7 +64,7 @@ interface Wire {
   /** Whether the provider gives vectors of the length the request asks for. A compatible server may ignore the field. */
   sized: boolean;
   /** What stands where each text's vector should, in the order of the texts, or why the answer has none. */
-  read(body: Record<string, unknown>): unknown[] | string;
+  read(body: Record<string, unknown>): Array<unknown> | string;
   /** The input tokens the answer reports, when it does. */
   tokens(body: Record<string, unknown>): number | undefined;
 }
@@ -79,7 +79,7 @@ const MISCOUNTED = '임베딩 결과 수가 요청 수와 다릅니다.';
 
 function geminiWire(
   key: string,
-  texts: readonly string[],
+  texts: ReadonlyArray<string>,
   { model, dimensions, task }: EmbedOptions,
 ): Wire {
   const prefix = task && model === 'gemini-embedding-2' ? TASK_PREFIX[task] : undefined;
@@ -92,21 +92,21 @@ function geminiWire(
     body: single
       ? {
           content: { parts: [{ text: sent[0] }] },
-          ...(dimensions ? { output_dimensionality: dimensions } : {}),
+          ...(dimensions ? { output_dimensionality: dimensions } : null),
           ...taskType,
         }
       : {
           requests: sent.map((text) => ({
             model: `models/${model}`,
             content: { parts: [{ text }] },
-            ...(dimensions ? { outputDimensionality: dimensions } : {}),
+            ...(dimensions ? { outputDimensionality: dimensions } : null),
             ...taskType,
           })),
         },
     sized: true,
     read(body) {
       const embeddings = Array.isArray(body.embeddings)
-        ? (body.embeddings as unknown[])
+        ? (body.embeddings as Array<unknown>)
         : body.embedding === undefined
           ? []
           : [body.embedding];
@@ -118,7 +118,7 @@ function geminiWire(
 
 function openAIWire(
   credential: Credential,
-  texts: readonly string[],
+  texts: ReadonlyArray<string>,
   { model, dimensions }: EmbedOptions,
 ): Wire {
   const base = credential.baseUrl
@@ -128,18 +128,20 @@ function openAIWire(
     url: `${base}/embeddings`,
     headers: {
       'Content-Type': 'application/json',
-      ...(credential.key ? { Authorization: `Bearer ${credential.key}` } : {}),
+      ...(credential.key ? { Authorization: `Bearer ${credential.key}` } : null),
     },
-    body: { model, input: texts, ...(dimensions ? { dimensions } : {}) },
+    body: { model, input: texts, ...(dimensions ? { dimensions } : null) },
     sized: false,
     read(body) {
-      const data = Array.isArray(body.data) ? (body.data as unknown[]) : [];
+      const data = Array.isArray(body.data) ? (body.data as Array<unknown>) : [];
       // Each vector names the text it is of. One that names none is of the text at its own place.
-      const placed: unknown[] = [];
+      const placed: Array<unknown> = [];
       for (const [position, item] of data.entries()) {
         const index = fieldOf(item, 'index');
         const at = typeof index === 'number' && Number.isInteger(index) ? index : position;
-        if (at in placed) return UNUSABLE;
+        if (at in placed) {
+          return UNUSABLE;
+        }
         placed[at] = fieldOf(item, 'embedding');
       }
       return placed.length === data.length ? placed : MISCOUNTED;
@@ -150,23 +152,27 @@ function openAIWire(
 
 /** The vectors of an answer, or why they cannot be used. */
 function vectorsOf(
-  placed: unknown[],
+  placed: Array<unknown>,
   count: number,
   dimensions: number | undefined,
-): number[][] | string {
-  if (placed.length !== count) return MISCOUNTED;
-  const vectors: number[][] = [];
+): Array<Array<number>> | string {
+  if (placed.length !== count) {
+    return MISCOUNTED;
+  }
+  const vectors: Array<Array<number>> = [];
   for (let at = 0; at < count; at++) {
     const vector: unknown = placed[at];
     if (
       !Array.isArray(vector) ||
       !vector.length ||
-      vector.some((value: unknown) => typeof value !== 'number' || !Number.isFinite(value))
-    )
+      !vector.every((value): value is number => typeof value === 'number' && Number.isFinite(value))
+    ) {
       return UNUSABLE;
-    if (vector.length !== (dimensions || vectors[0]?.length || vector.length))
+    }
+    if (vector.length !== (dimensions || vectors[0]?.length || vector.length)) {
       return '임베딩 벡터의 크기가 요청과 다릅니다.';
-    vectors.push(vector as number[]);
+    }
+    vectors.push(vector);
   }
   return vectors;
 }
@@ -184,7 +190,7 @@ export function createEmbed(
   const { backoffMs = 1500, warn = () => {} } = options;
 
   return async (texts, opts) => {
-    const usage: Usage[] = [];
+    const usage: Array<Usage> = [];
     const failed = (error: AiError): AiResult<AiEmbedding> => ({
       ok: false,
       error,
@@ -193,22 +199,29 @@ export function createEmbed(
     });
 
     const credential = stored(opts.credential);
-    if (!credential) return failed(missingConnection());
-    if (!embeds(credential.provider))
+    if (!credential) {
+      return failed(missingConnection());
+    }
+    if (!embeds(credential.provider)) {
       return failed({
         code: 'unsupported-operation',
         message: '임베딩 API가 없는 연결',
         retryable: false,
       });
-    if (credential.provider === 'gemini' && !credential.key)
+    }
+    if (credential.provider === 'gemini' && !credential.key) {
       return failed({ code: 'authentication', message: 'API 키 없음', retryable: false });
-    if (credential.provider === 'openai' && !credential.baseUrl)
+    }
+    if (credential.provider === 'openai' && !credential.baseUrl) {
       return failed({
         code: 'unsupported-operation',
         message: '연결에 URL 없음',
         retryable: false,
       });
-    if (!texts.length) return { ok: true, value: { vectors: [] }, usage, retries: 0 };
+    }
+    if (!texts.length) {
+      return { ok: true, value: { vectors: [] }, usage, retries: 0 };
+    }
 
     const wire =
       credential.provider === 'gemini'
@@ -220,10 +233,12 @@ export function createEmbed(
       const response = await post(
         fetch,
         { url: wire.url, headers: wire.headers, body },
-        opts.timeoutMs ?? 20000,
+        opts.timeoutMs ?? 20_000,
         opts.signal,
       );
-      if (isError(response)) return response;
+      if (isError(response)) {
+        return response;
+      }
       if (!response.ok) {
         warn(`The embedding request was refused: HTTP ${response.status} ${logged(response.text)}`);
         return refused(response.status);

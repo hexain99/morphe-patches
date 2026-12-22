@@ -6,9 +6,11 @@ import * as v from 'valibot';
 import type { AgentTool } from '../../ai/src/api.ts';
 import { parametersOf } from '../../lib/tool-schema.ts';
 import type { AuthorReplies, CrackGet } from './comments.ts';
-import { checkDraft, type DraftCheck, draftOf, isClean, sourcesOf, storyParts } from './draft.ts';
+import { checkDraft, draftOf, isClean, sourcesOf, storyParts } from './draft.ts';
+import type { DraftCheck } from './draft.ts';
 import { wikiLinks } from '../../lib/story-wiki.ts';
-import { readWikiPage, type StoryInfo } from './story.ts';
+import { readWikiPage } from './story.ts';
+import type { StoryInfo } from './story.ts';
 
 /** The most addresses a list in submit's answer holds. */
 const LISTED = 20;
@@ -28,7 +30,10 @@ const Draft = v.object({
 });
 const Pages = v.object({ ids: v.array(v.string()) });
 
-const some = (urls: readonly string[]) => ({ count: urls.length, first: urls.slice(0, LISTED) });
+const some = (urls: ReadonlyArray<string>) => ({
+  count: urls.length,
+  first: urls.slice(0, LISTED),
+});
 
 /**
  * The tools for one run. `submitted` gets the check of each draft that can be used, the last of
@@ -53,15 +58,17 @@ export function draftTools(
       parameters: parametersOf(Draft),
       execute(input) {
         const setup = draftOf(input);
-        if (!setup)
+        if (!setup) {
           throw new Error(
             'Give "template" as a string and "params" as a list of {"name", "type", "values", "role"}.',
           );
+        }
         const checked = checkDraft(setup, urls, { text, examples });
-        if (!checked.ok)
+        if (!checked.ok) {
           throw new Error(
             `This draft cannot be used: ${checked.reason} Fix it and submit it again.`,
           );
+        }
         const { check } = checked;
         latest = check;
         submitted(check);
@@ -89,13 +96,14 @@ export function draftTools(
       parameters: parametersOf(Parts),
       execute(input) {
         const asked = v.safeParse(Parts, input);
-        if (!asked.success || !asked.output.parts.length)
+        if (!asked.success || !asked.output.parts.length) {
           throw new Error(`Give names among ${[...parts.keys()].join(', ')} in "parts".`);
+        }
         return Object.fromEntries(asked.output.parts.map((name) => [name, parts.get(name)]));
       },
     };
   }
-  if (linked.size)
+  if (linked.size) {
     tools.wiki = {
       description: `Reads pages of the story's wiki by the IDs in links such as [name](/__wiki/ID), at most ${PAGES} a call.`,
       parameters: parametersOf(Pages),
@@ -103,10 +111,11 @@ export function draftTools(
         const asked = v.safeParse(Pages, input);
         const ids = asked.success ? Array.from(new Set(asked.output.ids)) : [];
         const known = ids.filter((id) => linked.has(id)).slice(0, PAGES);
-        if (!known.length)
+        if (!known.length) {
           throw new Error(
             'Give the IDs of pages that STORY INFORMATION or a page you read links to in "ids".',
           );
+        }
         const pages = await Promise.all(
           known.map((id) =>
             readWikiPage(get, id).then(
@@ -120,7 +129,9 @@ export function draftTools(
           text += `\n${page.title}\n${page.content}`;
           wikiLinks(page.content).forEach((id) => linked.add(id));
         }
-        if (latest) latest.unsourced = latest.unsourced.filter((code) => !text.includes(code));
+        if (latest) {
+          latest.unsourced = latest.unsourced.filter((code) => !text.includes(code));
+        }
         read(found.length);
         return {
           pages: found,
@@ -128,5 +139,6 @@ export function draftTools(
         };
       },
     };
+  }
   return tools;
 }

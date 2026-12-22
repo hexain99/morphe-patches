@@ -19,11 +19,11 @@ const DOCUMENT = 'rooms';
 
 interface Choice {
   /** The plugins the player put in order, from the one that gets space first. */
-  order: readonly string[];
+  order: ReadonlyArray<string>;
   /** The plugins the player switched on. */
-  on: readonly string[];
+  on: ReadonlyArray<string>;
   /** The plugins the player switched off. One in neither list is as its plugin says. */
-  off: readonly string[];
+  off: ReadonlyArray<string>;
 }
 
 const NONE: Choice = { order: [], on: [], off: [] };
@@ -47,16 +47,20 @@ export interface Rooms {
   /** Reads the stored choices again after a read that failed. Resolves when the read is over. */
   retry(): Promise<void>;
   /** Those of `plugins` that are on in the room, from the one that gets space first. None until the stored choices are in memory. */
-  priority(room: Room, plugins: readonly string[], defaultOn?: DefaultOn): readonly string[];
+  priority(
+    room: Room,
+    plugins: ReadonlyArray<string>,
+    defaultOn?: DefaultOn,
+  ): ReadonlyArray<string>;
   /**
    * One row for each of `plugins`, in the room's order. A plugin the player never placed comes
    * after those they did, by ID. Every row is off until the stored choices are in memory.
    */
-  rows(room: Room, plugins: readonly string[], defaultOn?: DefaultOn): readonly Row[];
+  rows(room: Room, plugins: ReadonlyArray<string>, defaultOn?: DefaultOn): ReadonlyArray<Row>;
   /** Changes nothing until the stored choices are in memory, as `move`. */
   setOn(room: Room, pluginId: string, on: boolean): void;
   /** Moves the plugin to position `to` among the rows of `plugins`. */
-  move(room: Room, pluginId: string, to: number, plugins: readonly string[]): void;
+  move(room: Room, pluginId: string, to: number, plugins: ReadonlyArray<string>): void;
   /**
    * Calls back with the room whose choice changed, and with null when a read of the stored choices
    * is over or a change that could not be saved was taken back. Returns the undo.
@@ -74,7 +78,7 @@ export interface RoomsDeps {
 const keyOf = (room: Room) => `${room.kind}:${room.chatId}`;
 
 /** `plugins` in the order given, then those it leaves out, by ID. */
-function arranged(order: readonly string[], plugins: readonly string[]): string[] {
+function arranged(order: ReadonlyArray<string>, plugins: ReadonlyArray<string>): Array<string> {
   const among = new Set(plugins);
   const placed = new Set(order);
   return [
@@ -117,7 +121,9 @@ export function createRooms(deps: RoomsDeps): Rooms {
   const choiceOf = (room: Room): Choice => choices?.[keyOf(room)] ?? NONE;
 
   function change(room: Room, next: Choice): void {
-    if (!choices) return;
+    if (!choices) {
+      return;
+    }
     const changed = { ...choices, [keyOf(room)]: next };
     choices = changed;
     const write = ++writes;
@@ -130,7 +136,9 @@ export function createRooms(deps: RoomsDeps): Rooms {
         (error: unknown) => {
           deps.warn(`Cannot save the chats' choices: ${errorMessage(error)}`);
           // A later change is still to be written, with this one in it.
-          if (write !== writes) return;
+          if (write !== writes) {
+            return;
+          }
           choices = saved;
           deps.unsaved?.();
           notify(null);
@@ -139,7 +147,7 @@ export function createRooms(deps: RoomsDeps): Rooms {
     notify(room);
   }
 
-  function rows(room: Room, plugins: readonly string[], defaultOn: DefaultOn): Row[] {
+  function rows(room: Room, plugins: ReadonlyArray<string>, defaultOn: DefaultOn): Array<Row> {
     const { order, on, off } = choiceOf(room);
     return arranged(order, plugins).map((pluginId) => ({
       pluginId,
@@ -151,7 +159,9 @@ export function createRooms(deps: RoomsDeps): Rooms {
     loaded,
     state: () => state,
     retry() {
-      if (state === 'unreadable') reading = read();
+      if (state === 'unreadable') {
+        reading = read();
+      }
       return reading;
     },
     priority(room, plugins, defaultOn = offByDefault) {
@@ -159,10 +169,14 @@ export function createRooms(deps: RoomsDeps): Rooms {
     },
     rows: (room, plugins, defaultOn = offByDefault) => rows(room, plugins, defaultOn),
     setOn(room, pluginId, on) {
-      if (!choices) return;
+      if (!choices) {
+        return;
+      }
       const choice = choiceOf(room);
-      if ((on ? choice.on : choice.off).includes(pluginId)) return;
-      const without = (list: readonly string[]) => list.filter((id) => id !== pluginId);
+      if ((on ? choice.on : choice.off).includes(pluginId)) {
+        return;
+      }
+      const without = (list: ReadonlyArray<string>) => list.filter((id) => id !== pluginId);
       change(room, {
         ...choice,
         on: on ? [...choice.on, pluginId] : without(choice.on),
@@ -170,13 +184,19 @@ export function createRooms(deps: RoomsDeps): Rooms {
       });
     },
     move(room, pluginId, to, plugins) {
-      if (!choices) return;
+      if (!choices) {
+        return;
+      }
       const choice = choiceOf(room);
       const shown = arranged(choice.order, plugins);
-      if (!shown.includes(pluginId)) return;
+      if (!shown.includes(pluginId)) {
+        return;
+      }
       const moved = shown.filter((id) => id !== pluginId);
       moved.splice(Math.max(0, Math.min(moved.length, to)), 0, pluginId);
-      if (moved.every((id, at) => id === shown[at])) return;
+      if (moved.every((id, at) => id === shown[at])) {
+        return;
+      }
       const absent = choice.order.filter((id) => !plugins.includes(id));
       change(room, { ...choice, order: [...moved, ...absent] });
     },

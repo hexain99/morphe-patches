@@ -7,32 +7,30 @@ import { crack, showToast } from '../../lib/crack.ts';
 import { errorMessage } from '../../lib/util.ts';
 import { ButtonRow, LinkRow, Note, Section, SelectRow, TextRow } from '../../lib/kit.tsx';
 import { h, useEffect, useState } from '../../lib/react.ts';
-import { type Navigation, ScreenPage, useVisits } from '../../lib/screen.tsx';
+import { ScreenPage, useVisits } from '../../lib/screen.tsx';
+import type { Navigation } from '../../lib/screen.tsx';
 import type { Store } from './store.ts';
 import {
   addParam,
   expand,
   importSiranLink,
-  type Param,
-  type ParamRole,
-  type ParamType,
   renameParam,
   renameProblem,
-  type Setup,
   withTemplate,
 } from './template.ts';
+import type { Param, ParamRole, ParamType, Setup } from './template.ts';
 
 export const TITLE = '외부 이미지';
 export const AI_TITLE = 'AI로 템플릿 만들기';
 const SPOILERS = '스포일러 방지';
 
 const EMPTY: Setup = { template: '', params: [] };
-const TYPES: [string, ParamType][] = [
+const TYPES: Array<[string, ParamType]> = [
   ['목록', 'list'],
   ['범위', 'range'],
   ['고정값', 'fixed'],
 ];
-const ROLES: [string, ParamRole][] = [
+const ROLES: Array<[string, ParamRole]> = [
   ['그룹으로 나누기', 'group'],
   ['그룹 안의 이미지', 'image'],
 ];
@@ -60,7 +58,7 @@ function ParamCard(props: {
         label="값 형식"
         value={param.type}
         options={TYPES}
-        onChange={(type) => props.onChange({ type: type as ParamType })}
+        onChange={(type) => props.onChange({ type })}
       />
       <TextRow
         label="값"
@@ -74,7 +72,7 @@ function ParamCard(props: {
           label="갤러리에서"
           value={param.role}
           options={ROLES}
-          onChange={(role) => props.onChange({ role: role as ParamRole })}
+          onChange={(role) => props.onChange({ role })}
         />
       )}
     </View>
@@ -116,13 +114,15 @@ export function EditorScreen(props: {
   // Back from the AI screen with a draft: it replaces what is being edited, and is not saved yet.
   useEffect(() => {
     const draft = store.takeDraft(chat);
-    if (!draft) return;
+    if (!draft) {
+      return;
+    }
     setSetup(draft);
     setBadNames({});
     setFromAi(true);
   }, [visits]);
 
-  if (!setup)
+  if (!setup) {
     return (
       <ScreenPage title={TITLE} navigation={props.navigation}>
         <Section>
@@ -140,6 +140,7 @@ export function EditorScreen(props: {
         </Section>
       </ScreenPage>
     );
+  }
 
   const expansion = expand(setup);
   const problems = expansion.ok ? [] : expansion.problems;
@@ -157,7 +158,9 @@ export function EditorScreen(props: {
       );
       return problem ? { ...others, [at]: problem } : others;
     });
-    if (!problem) edit(renameParam(setup, from, name));
+    if (!problem) {
+      edit(renameParam(setup, from, name));
+    }
   };
   const namesOk = setup.params.every((_, at) => !badNames[at]);
   const storyId = chat.kind === 'episode' ? chat.storyId : undefined;
@@ -249,7 +252,9 @@ export function EditorScreen(props: {
                 primaryLabel: '초기화',
                 secondaryLabel: '취소',
               }).then((answer) => {
-                if (answer !== 'primary') return;
+                if (answer !== 'primary') {
+                  return;
+                }
                 return store.clear(chat).then(
                   () => {
                     setSetup(EMPTY);
@@ -270,7 +275,9 @@ export function EditorScreen(props: {
             disabled={!expansion.ok || !namesOk}
             loading={busy}
             onPress={() => {
-              if (busy) return;
+              if (busy) {
+                return;
+              }
               setBusy(true);
               store
                 .save(chat, { ...setup, template: setup.template.trim() })

@@ -12,17 +12,17 @@
 // registered, so Kuji links and the Kuji icon of a story still open it. In the tab, the screen's
 // header is a title like the other tabs' instead of a back button, and its content ends above the tab
 // bar, which floats over the screens.
-import { ownFunction } from '../../lib/modules.ts';
-import {
-  type Component,
-  type Context,
-  cloneElement,
-  createContext,
-  type ElementOf,
-  h,
-  type Node,
-  useContext,
-} from '../../lib/react.ts';
+import type {
+  BottomTabNavigationOptions,
+  createBottomTabNavigator,
+} from '@react-navigation/bottom-tabs';
+import type { ParamListBase } from '@react-navigation/native';
+import type * as Svg from 'react-native-svg';
+import { defines } from '../../lib/modules.ts';
+import { isFunction } from '../../lib/util.ts';
+import { cloneElement, createContext, h, useContext } from '../../lib/react.ts';
+import type { Context, ReactElement } from 'react';
+import type { Component, Node } from '../../lib/react.ts';
 
 const KUJI_ROUTE = 'KujiTabNavigator';
 const MY_CONTENT_ROUTE = 'MyContentTabScreen';
@@ -32,12 +32,17 @@ const TITLE = '내 작품';
 interface ScreenElementProps {
   name: string;
   component: Component<unknown>;
-  options?: Record<string, unknown>;
+  options?: BottomTabNavigationOptions;
 }
 
-interface ProvidingContext<T> extends Context<T> {
-  Provider: Component<{ value: T; children?: Node }>;
+/** The props of a screen's header the plugin reads. Crack passes more, which it passes on. */
+interface HeaderProps {
+  variant?: string;
+  title?: Node;
+  onBackPress?: () => void;
 }
+
+type TabNavigator = ReturnType<typeof createBottomTabNavigator<ParamListBase>>;
 
 interface IconProps {
   color: string;
@@ -59,15 +64,15 @@ const ICON_PATHS = [
   'M16.31 11.35c.3-.08.58.13.63.43a4.99 4.99 0 0 1-3.66 5.55c-2.48.66-5.02-.66-5.93-2.99-.11-.28.04-.61.33-.68l8.63-2.3zM8.09 8.9a1 1 0 1 1 .508 1.934A1 1 0 0 1 8.09 8.9M15.253 8.581l-2.11.57-.287-1.062 2.11-.57zM19 4.94l-.74-2.3a.163.163 0 0 0-.31 0l-.74 2.3-2.3.74c-.15.05-.15.26 0 .31l2.3.74.74 2.3c.05.15.26.15.31 0l.74-2.3 2.3-.74c.15-.05.15-.26 0-.31z',
 ];
 
-function lookup(...props: string[]): Record<string, unknown> | undefined {
-  return palace.modules.lookupModule(palace.modules.withProps(...props))[0] as
-    | Record<string, unknown>
-    | undefined;
+function lookup<Exports>(...props: Array<string>): Exports | undefined {
+  return palace.modules.lookupModule(palace.modules.withProps<Exports>(...props))[0];
 }
 
 function MyContentIcon({ color, width, height }: IconProps): Node {
-  const svg = lookup('Svg', 'Path', 'SvgXml');
-  if (!svg) return null;
+  const svg = lookup<Pick<typeof Svg, 'Svg' | 'Path'>>('Svg', 'Path', 'SvgXml');
+  if (!svg) {
+    return null;
+  }
   return h(
     svg.Svg,
     { width, height, viewBox: '0 0 24 24', fill: 'none', color },
@@ -76,8 +81,10 @@ function MyContentIcon({ color, width, height }: IconProps): Node {
 }
 
 function tabIcon({ focused }: { focused: boolean }): Node {
-  const ThemedIcon = lookup('ThemedIcon', 'useColors')?.ThemedIcon as ThemedIcon | undefined;
-  if (!ThemedIcon) return null;
+  const ThemedIcon = lookup<{ ThemedIcon: ThemedIcon }>('ThemedIcon', 'useColors')?.ThemedIcon;
+  if (!ThemedIcon) {
+    return null;
+  }
   // As Crack draws its own tab icons.
   return (
     <ThemedIcon color={focused ? 'primary' : 'ring'} width={24} height={24} icon={MyContentIcon} />
@@ -94,15 +101,24 @@ palace.plugin({
     const { getModules } = palace.modules;
 
     // Whether a component is in the 내 작품 tab. Made on first use, since React does not exist yet.
-    let tabContext: ProvidingContext<boolean> | undefined;
-    const context = () => (tabContext ??= createContext(false) as ProvidingContext<boolean>);
+    let tabContext: Context<boolean> | undefined;
+    const context = () => (tabContext ??= createContext(false));
 
     function MyContentTab(props: object): Node {
-      const screen = lookup('MyContentScreen')?.MyContentScreen;
-      const design = lookup('Typo', 'useColors');
-      const tabBar = lookup('useBottomTabBarHeight', 'createBottomTabNavigator')
-        ?.useBottomTabBarHeight as (() => number) | undefined;
-      if (!screen || !design) return null;
+      const screen = lookup<{ MyContentScreen: Component<object> }>(
+        'MyContentScreen',
+      )?.MyContentScreen;
+      const design = lookup<{ View: Component<{ flex: boolean; pb: number; children?: Node }> }>(
+        'Typo',
+        'useColors',
+      );
+      const tabBar = lookup<{ useBottomTabBarHeight: () => number }>(
+        'useBottomTabBarHeight',
+        'createBottomTabNavigator',
+      )?.useBottomTabBarHeight;
+      if (!screen || !design) {
+        return null;
+      }
       // The tab bar floats over the screens, so the list would end under it.
       const bottom = tabBar ? tabBar() : 0;
       return h(
@@ -114,12 +130,13 @@ palace.plugin({
 
     // The header of a tab, as 홈's is, instead of a back button.
     onCleanup(
-      palace.react.wrapComponent(
+      palace.react.wrapComponent<Component<HeaderProps>>(
         'NavigationHeader',
-        (NavigationHeader) => (props: Record<string, unknown>) => {
+        (NavigationHeader) => (props) => {
           const inTab = useContext(context());
-          if (!inTab || props.variant !== 'back' || props.title !== TITLE)
+          if (!inTab || props.variant !== 'back' || props.title !== TITLE) {
             return h(NavigationHeader, props);
+          }
           return h(
             NavigationHeader,
             Object.assign({}, props, { variant: 'title', onBackPress: undefined }),
@@ -128,19 +145,24 @@ palace.plugin({
       ),
     );
 
-    type Screen = ElementOf<ScreenElementProps>;
+    type Screen = ReactElement<ScreenElementProps>;
     const isKuji = (child: unknown): child is Screen =>
       child != null &&
       typeof child === 'object' &&
       (child as { props?: { name?: unknown } }).props?.name === KUJI_ROUTE;
 
     /** The tab bar's screens with 내 작품 in 쿠지's place, or the children as they are in other navigators. */
-    function withMyContentTab(children: unknown): unknown {
-      if (!Array.isArray(children)) return children;
-      const kuji = children.find(isKuji);
-      if (!kuji) return children;
+    function withMyContentTab(children: Node): Node {
+      if (!Array.isArray(children)) {
+        return children;
+      }
+      const screens: ReadonlyArray<Node> = children;
+      const kuji = screens.find(isKuji);
+      if (!kuji) {
+        return screens;
+      }
       const options = kuji.props.options ?? {};
-      return children.flatMap((child: unknown) =>
+      return screens.flatMap((child) =>
         child !== kuji
           ? [child]
           : [
@@ -160,23 +182,20 @@ palace.plugin({
 
     onCleanup(
       getModules(
-        (exports) => !!ownFunction(exports, 'createBottomTabNavigator'),
+        defines<{ createBottomTabNavigator: () => TabNavigator }>({
+          createBottomTabNavigator: isFunction,
+        }),
         (exports, id) => {
           onCleanup(
-            palace.patcher.after(
-              exports as object,
-              'createBottomTabNavigator',
-              (navigator: unknown) => {
-                const made = navigator as { Navigator: Component<{ children?: unknown }> };
-                const Navigator = made.Navigator;
-                made.Navigator = (props) =>
-                  h(
-                    Navigator,
-                    Object.assign({}, props, { children: withMyContentTab(props.children) }),
-                  );
-                return made;
-              },
-            ),
+            palace.patcher.after(exports, 'createBottomTabNavigator', (made) => {
+              const Navigator = made.Navigator;
+              made.Navigator = (props) =>
+                h(
+                  Navigator,
+                  Object.assign({}, props, { children: withMyContentTab(props.children) }),
+                );
+              return made;
+            }),
           );
           logger.log(`Adding the 내 작품 tab through module ${id}`);
         },

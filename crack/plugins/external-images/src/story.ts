@@ -7,16 +7,17 @@
 //     failure leaves the wiki out.
 import { dataOf, readWikiPage as readPage, wikiPageOf } from '../../lib/story-wiki.ts';
 import { isRecord } from '../../lib/util.ts';
-import { type CrackGet, urlsIn } from './comments.ts';
+import { urlsIn } from './comments.ts';
+import type { CrackGet } from './comments.ts';
 
 export interface StoryInfo {
   description: string;
   /** Each starting set's name and opening messages. */
-  openings: string[];
+  openings: Array<string>;
   /** The wiki main page, or '' when the story has none or it could not be read. */
   wiki: string;
   /** The image addresses the openings show, each once, in order. */
-  examples: string[];
+  examples: Array<string>;
 }
 
 /** The most characters of each text sent, so one long wiki cannot crowd out the replies. */
@@ -41,7 +42,9 @@ export async function readStoryInfo(get: CrackGet, storyId: string): Promise<Sto
     get(`/stories/${storyId}/wiki`).catch(() => null),
   ]);
   const data = dataOf(story);
-  if (!data) throw new Error('크랙이 스토리 정보를 알 수 없는 형식으로 보냈습니다.');
+  if (!data) {
+    throw new Error('크랙이 스토리 정보를 알 수 없는 형식으로 보냈습니다.');
+  }
   const sets = Array.isArray(data.startingSets) ? data.startingSets.filter(isRecord) : [];
   const openings = sets.map((set) =>
     [text(set.name), ...(Array.isArray(set.initialMessages) ? set.initialMessages.map(text) : [])]

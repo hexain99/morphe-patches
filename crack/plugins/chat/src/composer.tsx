@@ -21,8 +21,16 @@ import {
   useEditedMessage,
 } from '../../lib/chat-screen.ts';
 import { crack, findDesignSystem, showToast } from '../../lib/crack.ts';
-import { BusyPill, type Detail, DetailsDialogContent } from '../../lib/kit.tsx';
-import { h, isFunctionComponent, useEffect, useRef, useState } from '../../lib/react.ts';
+import { BusyPill, DetailsDialogContent } from '../../lib/kit.tsx';
+import type { Detail } from '../../lib/kit.tsx';
+import {
+  ErrorBoundary,
+  h,
+  isFunctionComponent,
+  useEffect,
+  useRef,
+  useState,
+} from '../../lib/react.ts';
 import { errorMessage } from '../../lib/util.ts';
 
 export interface ComposerUiDeps {
@@ -43,7 +51,7 @@ interface SendButtonProps {
 }
 
 /** The statuses in which the button stops a reply instead of sending. */
-const REPLYING = ['streaming', 'loading'];
+const REPLYING = new Set(['streaming', 'loading']);
 const HELD = ' — 메시지를 보내지 않았습니다.';
 const SENTENCE_LABEL = '메시지에 붙는 문장';
 const OVER = { label: '한도 초과', note: '한도를 넘어 이번 메시지에는 붙지 않습니다.' };
@@ -52,14 +60,20 @@ const POSITIONS = { before: '메시지 앞', after: '메시지 뒤' };
 const keyOf = (room: Room) => `${room.kind}:${room.chatId}`;
 
 function cleanupLabel(cleanup: NonNullable<ReturnType<Plan['cleanup']['get']>>): string {
-  if (cleanup === 'firstChunk') return '답변이 시작되면';
-  if (cleanup === 'keep') return '지우지 않음';
+  if (cleanup === 'firstChunk') {
+    return '답변이 시작되면';
+  }
+  if (cleanup === 'keep') {
+    return '지우지 않음';
+  }
   return `${cleanup.afterTurns}턴 뒤`;
 }
 
 /** Why the plan's message cannot go out, for the player to read, or null when it can. */
 function holdOf(plan: Plan, nameOf: (pluginId: string) => string): string | null {
-  if (!plan.problems.length) return null;
+  if (!plan.problems.length) {
+    return null;
+  }
   const [problem] = plan.problems;
   switch (problem.kind) {
     case 'picks':
@@ -73,9 +87,13 @@ function holdOf(plan: Plan, nameOf: (pluginId: string) => string): string | null
 }
 
 /** Why the chip goes out with no message as planned, or undefined when it is in. */
-function outOf(planned: PlannedChip, problems: readonly Problem[]): Chip['unsent'] {
-  if (planned.chip.unsent) return planned.chip.unsent;
-  if (planned.included) return undefined;
+function outOf(planned: PlannedChip, problems: ReadonlyArray<Problem>): Chip['unsent'] {
+  if (planned.chip.unsent) {
+    return planned.chip.unsent;
+  }
+  if (planned.included) {
+    return undefined;
+  }
   // Picks their plugin holds the message for are fine themselves, apart from those it marked.
   const held = problems.some(
     (problem) => problem.pluginId === planned.pluginId && problem.kind !== 'over',
@@ -104,7 +122,7 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
     const { showDialog } = crack();
     const { chip, pluginId } = planned;
     const contributor = contributorOf(room, pluginId);
-    const details: Detail[] = [];
+    const details: Array<Detail> = [];
     try {
       details.push(...((await chip.details?.()) ?? []));
     } catch (error) {
@@ -112,13 +130,19 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
     }
     try {
       const position = contributor?.position(room);
-      if (position) details.push({ label: '위치', value: POSITIONS[position] });
+      if (position) {
+        details.push({ label: '위치', value: POSITIONS[position] });
+      }
     } catch (error) {
       warn(`${pluginId} could not say where its block goes: ${errorMessage(error)}`);
     }
-    if (chip.text) details.push({ label: '크기', value: `${size(chip.text)}자` });
+    if (chip.text) {
+      details.push({ label: '크기', value: `${size(chip.text)}자` });
+    }
     const cleanup = plan.cleanup.get(pluginId);
-    if (cleanup) details.push({ label: '지우는 때', value: cleanupLabel(cleanup) });
+    if (cleanup) {
+      details.push({ label: '지우는 때', value: cleanupLabel(cleanup) });
+    }
     const answer = await showDialog({
       title: chip.title,
       size: 'medium',
@@ -130,14 +154,18 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
       primaryLabel: '닫기',
       secondaryLabel: contributor?.remove ? '빼기' : undefined,
     });
-    if (answer === 'secondary') remove(room, planned);
+    if (answer === 'secondary') {
+      remove(room, planned);
+    }
   }
 
-  function ChipRow(props: { room: Room; plan: Plan | null; busy: readonly string[] }) {
+  function ChipRow(props: { room: Room; plan: Plan | null; busy: ReadonlyArray<string> }) {
     const { Pressable, Typo, View } = crack();
     const { room, plan, busy } = props;
     const chips = plan?.chips ?? [];
-    if (!plan || (!chips.length && !busy.length)) return null;
+    if (!plan || (!chips.length && !busy.length)) {
+      return null;
+    }
     return (
       <View ph={12} pt={8} pb={4}>
         <View row gap={6} style={{ flexWrap: 'wrap' }}>
@@ -203,23 +231,30 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
   }
 
   const unwrapInput = palace.react.wrapComponent<unknown>('ChatInput', (Original) => {
-    if (!isFunctionComponent<ChatInputProps>(Original)) return Original;
+    if (!isFunctionComponent<ChatInputProps>(Original)) {
+      return Original;
+    }
     const ChatInput = Original;
-    function ChatPluginChatInput(props: ChatInputProps) {
+    type Edited = ReturnType<typeof useEditedMessage>;
+    function ChatPluginChatInput(props: ChatInputProps & { edited: Edited }) {
+      const { edited, ...inputProps } = props;
       const chat = useChatOfSettingsScreen();
-      const edited = useEditedMessage();
       const [, setTick] = useState(0);
       useEffect(() => coordinator.onChange(() => setTick((tick) => tick + 1)), []);
       const key = chat && keyOf(chat);
       useEffect(
         () => () => {
-          if (key) drafts.delete(key);
+          if (key) {
+            drafts.delete(key);
+          }
         },
         [key],
       );
-      if (!chat || !findDesignSystem()) return <ChatInput {...props} />;
+      if (!chat || !findDesignSystem()) {
+        return <ChatInput {...inputProps} />;
+      }
       const room: Room = { chatId: chat.chatId, kind: chat.kind };
-      const original = typeof props.inputValue === 'string' ? props.inputValue : '';
+      const original = typeof inputProps.inputValue === 'string' ? inputProps.inputValue : '';
       // An edit of a reply, or of a message Crack names no ID for, is Crack's alone.
       const draft: Draft | null = !edited
         ? { kind: 'draft', room, original }
@@ -237,34 +272,59 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
             />
           }
         >
-          <ChatInput {...props} />
+          <ChatInput {...inputProps} />
         </AboveChatInput>
       );
     }
+    function EditingChatInput(props: ChatInputProps) {
+      return <ChatPluginChatInput {...props} edited={useEditedMessage()} />;
+    }
+    // Only a story chat has an edited message. When Crack's state for it cannot be read, the input
+    // goes on as if nothing were being edited.
+    function GuardedChatInput(props: ChatInputProps) {
+      const unedited = <ChatPluginChatInput {...props} edited={null} />;
+      return useChatOfSettingsScreen()?.kind === 'episode' ? (
+        <ErrorBoundary fallback={unedited}>
+          <EditingChatInput {...props} />
+        </ErrorBoundary>
+      ) : (
+        unedited
+      );
+    }
     // Crack reads the parts from the export, so the replacement carries them too.
-    return Object.assign(ChatPluginChatInput, ChatInput);
+    return Object.assign(GuardedChatInput, ChatInput);
   });
 
   const unwrapButton = palace.react.wrapComponent<unknown>('InputActionButton', (Original) => {
-    if (!isFunctionComponent<SendButtonProps>(Original)) return Original;
+    if (!isFunctionComponent<SendButtonProps>(Original)) {
+      return Original;
+    }
     const SendButton = Original;
     return function ChatPluginSendButton(props: SendButtonProps) {
       const chat = useChatOfSettingsScreen();
       const waiting = useRef(false);
       const { onPress } = props;
-      if (!chat || !onPress || props.isAutoPlay || REPLYING.includes(String(props.streamingStatus)))
+      if (!chat || !onPress || props.isAutoPlay || REPLYING.has(String(props.streamingStatus))) {
         return <SendButton {...props} />;
+      }
       const room: Room = { chatId: chat.chatId, kind: chat.kind };
       const send = () => {
         const draft = drafts.get(keyOf(room));
         const held = draft?.kind === 'draft' ? holdOf(coordinator.plan(draft), nameOf(room)) : null;
-        if (held) showToast(held + HELD, 'error');
-        else onPress();
+        if (held) {
+          showToast(held + HELD, 'error');
+        } else {
+          onPress();
+        }
       };
       const press = () => {
         const settling = coordinator.settling(room);
-        if (!settling) return send();
-        if (waiting.current) return;
+        if (!settling) {
+          return send();
+        }
+        if (waiting.current) {
+          return;
+        }
         waiting.current = true;
         void settling.then(() => {
           waiting.current = false;
