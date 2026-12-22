@@ -1,13 +1,13 @@
 name: Sync Crack patches
 
-# Brings what the Crack patches gained upstream as one commit a day, through a pull request to main.
+# Brings what the Crack patches gained upstream as one commit per run, through a pull request to main.
 # While that pull request is open, each run adds its commits to it. A run started by hand on another
 # branch still works on main.
 
 on:
   schedule:
-    # 05:00 in Seoul
-    - cron: '0 20 * * *'
+    # Every 3 hours, away from the top of the hour, when GitHub starts scheduled runs latest
+    - cron: '17 */3 * * *'
   workflow_dispatch:
 
 permissions: {}
