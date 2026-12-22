@@ -1,9 +1,23 @@
-// Crack's chat API, as much of it as the injector needs: reading a chat's messages, editing one
+// Crack's chat API, as much of it as the plugins need: reading a chat's messages, editing one
 // message, and the chat's title, persona, and memory. Requests go through Crack's own API client,
-// which adds the login token and refreshes it, so the injector never handles the token.
-import type { ChatMemories } from '../core/refine.ts';
-import type { ChatKind, RawChatMessage } from '../types.ts';
-import { cursorTrail, errorMessage, isRecord, sleep } from '../../../lib/util.ts';
+// which adds the login token and refreshes it, so no plugin handles the token.
+import type { ChatKind } from './chat-screen.ts';
+import { cursorTrail, errorMessage, isRecord, sleep } from './util.ts';
+
+/** A stored message as Crack's API gives it. */
+export interface RawChatMessage {
+  id: string;
+  role: string;
+  content: string;
+}
+
+/** What Crack itself remembers of a chat, by kind of memory. */
+export interface ChatMemories {
+  goal: string[];
+  shortTerm: string[];
+  longTerm: string[];
+  relationship: string[];
+}
 
 /**
  * One call on Crack's API client. Resolves to the response body; rejects with an error whose
@@ -22,6 +36,8 @@ export interface CrackChat {
   /** The chat's newest messages, oldest first. Rejects with a message for the user when Crack's API fails. */
   fetchLogs(chatId: string, maxCount: number): Promise<RawChatMessage[]>;
   getMessage(chatId: string, messageId: string): Promise<RawChatMessage | null>;
+  /** As `getMessage`, but null only when the chat does not hold the message: rejects when it cannot be read. */
+  readMessage(chatId: string, messageId: string): Promise<RawChatMessage | null>;
   patchMessage(
     chatId: string,
     messageId: string,
@@ -73,12 +89,12 @@ const MEMORY_REQUESTS: Record<
 };
 
 /** The HTTP status an error of Crack's API client carries, or 0. */
-function statusOf(error: unknown): number {
+export function statusOf(error: unknown): number {
   if (!isRecord(error)) return 0;
   return Number(error.status || (isRecord(error.response) && error.response.status)) || 0;
 }
 
-// What Crack's API answers with, as far as the injector reads it.
+// What Crack's API answers with, as far as the plugins read it.
 
 type Json = Record<string, unknown>;
 
@@ -244,12 +260,17 @@ export function createCrackChat(
       return newestFirst.reverse();
     },
 
-    async getMessage(chatId, messageId) {
+    getMessage(chatId, messageId) {
+      return this.readMessage(chatId, messageId).catch(() => null);
+    },
+
+    async readMessage(chatId, messageId) {
       if (!chatId || !messageId) return null;
       try {
         return messagePayload(await chatRequest('get', chatId, `/messages/${messageId}`));
-      } catch {
-        return null;
+      } catch (error) {
+        if (statusOf(error) === 404) return null;
+        throw error;
       }
     },
 

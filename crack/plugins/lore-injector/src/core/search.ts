@@ -116,7 +116,7 @@ export function bigramSimilarity(a: string, b: string): number {
   return (2 * shared) / (A.size + B.size);
 }
 
-export function cosineSimilarity(a: number[], b: number[]): number {
+function cosineSimilarity(a: number[], b: number[]): number {
   let dot = 0;
   let na = 0;
   let nb = 0;

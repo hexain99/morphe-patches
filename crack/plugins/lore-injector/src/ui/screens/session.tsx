@@ -8,7 +8,7 @@ import { Fragment, h } from '../../../../lib/react.ts';
 import type { Screen, Ui } from '../ui.ts';
 
 /** One entry's state as lines. `decay` is whether entries lose relevance over turns. */
-export function sessionLines(row: SessionRow, decay: boolean): string[] {
+function sessionLines(row: SessionRow, decay: boolean): string[] {
   const lines = [row.cooldownLeft > 0 ? `쿨다운 ${row.cooldownLeft}턴 남음` : '쿨다운 완료'];
   if (decay)
     lines.push(`망각: ${row.turnsSince}턴 경과 (재주입 점수: ${Math.round(100 * row.score)}%)`);

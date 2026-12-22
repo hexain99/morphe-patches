@@ -12,8 +12,7 @@ import {
   aiHelpers,
   type Provider,
 } from '../../ai/src/api.ts';
-import type { CrackChat } from '../../lore-injector/src/platform/crack.ts';
-import type { RawChatMessage } from '../../lore-injector/src/types.ts';
+import type { CrackChat, RawChatMessage } from '../../lib/crack-chat.ts';
 import { errorMessage, isRecord, sleep } from '../../lib/util.ts';
 import { FOOTER_QUESTION, WRITER_INSTRUCTION } from './prompts.ts';
 
@@ -61,7 +60,7 @@ export const writerChoice = (settings: Settings): AiChoice =>
     : { kind: 'automatic', provider: settings.provider };
 
 /** The decision model the settings name, when the Decisions API of the provider offers it. */
-export function decisionModelOn(settings: Settings, provider: Provider): string | undefined {
+function decisionModelOn(settings: Settings, provider: Provider): string | undefined {
   const helpers = aiHelpers();
   const decisions = helpers.decisionProviderOf(provider);
   return decisions &&
@@ -119,7 +118,7 @@ const tail = (text: string, length: number) =>
   text.length > length ? `…${text.slice(-length)}` : text;
 
 /** What the writing model is asked. */
-export function writerPrompt(earlier: readonly string[], reply: string): string {
+function writerPrompt(earlier: readonly string[], reply: string): string {
   const endings = earlier
     .map((text, index) => `--- ${index + 1} ---\n${tail(text, EARLIER_TAIL)}`)
     .join('\n\n');
@@ -131,7 +130,7 @@ export function writerPrompt(earlier: readonly string[], reply: string): string 
  * that starts by repeating the end of the reply has that repetition dropped: at least 8 characters
  * of it, or the whole cut-off last line, however short.
  */
-export function continuationOf(reply: string, answer: string): string {
+function continuationOf(reply: string, answer: string): string {
   const text = answer.trimEnd();
   if (!text.trim() || text.trim() === NONE) return '';
   for (let length = Math.min(text.length, reply.length, 400); length >= 2; length--) {

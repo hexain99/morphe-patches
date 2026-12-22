@@ -23,7 +23,6 @@ import {
   useState,
   useSyncExternalStore,
 } from '../../../lib/react.ts';
-import { useChatIdOfScreen } from '../../../lib/chat-screen.ts';
 import { isRecord } from '../../../lib/util.ts';
 import { ExtractLinkOpener } from './entry.tsx';
 import { ProposalHost } from './proposal.tsx';
@@ -107,20 +106,6 @@ function wrapChatInput(app: App): () => void {
         },
         () => app.chatStatus(),
       );
-      // A chat that uses the other memory plugin gets its input as Crack draws it, with nothing of this plugin's.
-      const chatId = useChatIdOfScreen();
-      const ours = useSyncExternalStore(
-        (onChange) => app.onOwner(onChange),
-        () => chatId === null || app.owns(chatId),
-      );
-      if (!ours) {
-        return (
-          <Fragment>
-            {null}
-            <ChatInput {...props} />
-          </Fragment>
-        );
-      }
       const step = status?.source === 'inject' ? status.text : null;
       // A chat Crack itself prohibits keeps Crack's own message.
       const lock =

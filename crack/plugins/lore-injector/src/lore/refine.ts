@@ -20,7 +20,7 @@ import {
 } from '../core/refine.ts';
 import { hybridSearch } from '../core/search.ts';
 import type { Config } from '../defaults.ts';
-import type { CrackChat } from '../platform/crack.ts';
+import type { CrackChat, RawChatMessage } from '../../../lib/crack-chat.ts';
 import type { Ai } from '../../../ai/src/api.ts';
 import { type Decide, decisionChoice } from '../providers/decide.ts';
 import { buildEmbeddingOpts, type EmbedTexts } from '../providers/embed.ts';
@@ -33,12 +33,10 @@ import {
   type ChatMessage,
   type ChatRef,
   type LoreEntry,
-  type RawChatMessage,
   type RefLogItem,
 } from '../types.ts';
 import { errorMessage, isRecord, sleep } from '../../../lib/util.ts';
 import type { ChatState } from './chat-state.ts';
-import { alwaysOurs, type Claim } from './cleanup.ts';
 
 /** How a message to the user should read: something is happening, it went well, or it did not. */
 export type NoticeTone = 'info' | 'ok' | 'error';
@@ -61,8 +59,6 @@ export interface RefinerDeps {
   showMessage?: (messageId: string, content: string) => void;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
-  /** Tells a chat that uses the other memory plugin from this plugin's own. Without it every chat is this plugin's. */
-  claim?: Claim;
 }
 
 /** What the refiner is doing, for the settings screen. */
@@ -210,7 +206,6 @@ export function createRefiner(deps: RefinerDeps): Refiner {
   const showStatus = deps.status || (() => {});
   const notify = deps.notify || (() => {});
   const showMessage = deps.showMessage || (() => {});
-  const claim = deps.claim || alwaysOurs;
 
   const queue: Job[] = [];
   let working = false;
@@ -385,8 +380,6 @@ export function createRefiner(deps: RefinerDeps): Refiner {
     const config = settings.config;
     if (!config.refinerEnabled && !force) return;
     const { chatId } = ref;
-    const mine = claim(chatId);
-    if (!mine()) return;
     status('에리가 문장 훑는 중');
     const chatKey = chatKeyOf(chatId);
     const matchTurns = config.refinerMatchTurns || 5;
@@ -465,10 +458,6 @@ export function createRefiner(deps: RefinerDeps): Refiner {
           recent_context: context,
           new_speech: reply,
         });
-        if (!mine()) {
-          status(null);
-          return;
-        }
         if (decision && decision.probability * 100 < config.refinerDecisionThreshold) {
           elapsedMs = now() - started;
           log({
@@ -509,10 +498,6 @@ export function createRefiner(deps: RefinerDeps): Refiner {
       const started = now();
       const answer = await generate(prompt, opts);
       elapsedMs = now() - started;
-      if (!mine()) {
-        status(null);
-        return;
-      }
       const cost = answer.cost || null;
       if (!answer.text) {
         // Logged once, with what the API said. The userscript logs it a second time as an error of its own.

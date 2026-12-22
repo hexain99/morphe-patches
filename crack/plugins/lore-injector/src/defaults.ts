@@ -12,7 +12,7 @@ export const MAX_INPUT_CHARS = 2000;
 export const TIMELINE_EVENT_TYPE = 'timeline_event';
 export const TIMELINE_SCHEMA_VERSION = 1;
 
-export const RERANK_PROMPT = `Given the current RP conversation context, score each lore entry for INJECTION PRIORITY (1-5).
+const RERANK_PROMPT = `Given the current RP conversation context, score each lore entry for INJECTION PRIORITY (1-5).
 
 Scoring criteria:
 5 = Directly referenced or contradicted in current scene

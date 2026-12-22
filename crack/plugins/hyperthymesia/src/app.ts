@@ -1,10 +1,9 @@
 // The plugin assembled on its database, so the same assembly runs on the device (index.tsx) and on
 // a database in memory in tests.
-import type { RoomChoice } from './api.ts';
+import type { Chat, Detail } from '../../chat/src/api.ts';
 import { type Composer, createComposer } from './compose/composer.ts';
 import { createCheckLinks } from './compose/relevance.ts';
 import { type Continuity, createContinuity } from './check/continuity.ts';
-import type { Preview } from './compose/preview.ts';
 import { createDelivery, type Delivery } from './deliver/delivery.ts';
 import type { CloudEncoder } from './embed/cloud.ts';
 import { createSemantic, type EncoderHost, type Semantic } from './embed/semantic.ts';
@@ -12,6 +11,7 @@ import { createLearner, type Learner } from './learn/learner.ts';
 import { createRanker } from './learn/relevance.ts';
 import type { ChatNotice } from './platform/crack.ts';
 import type { HistoryReader } from './platform/history.ts';
+import type { WikiReader } from './platform/wiki.ts';
 import { createRoomChoices, everyRoomChoices, type RoomChoices } from './room/choice.ts';
 import { createSwitch, type OwnSwitch, type Switch } from './room/consent.ts';
 import { createDecider, type Decider } from './room/decider.ts';
@@ -54,9 +54,9 @@ import { errorMessage } from '../../lib/util.ts';
 export interface App {
   /** Resolves once the database can be used. Rejects when it cannot, and then nothing is stored. */
   ready: Promise<void>;
+  /** Which rooms use the plugin. */
   choices: RoomChoices;
-  /** What the other memory plugin gets of `choices`. */
-  shared: RoomChoice;
+
   /** Whether rooms may add reminders to the messages they send, which a room may also choose for itself. */
   consents: OwnSwitch;
   /** Whether rooms whose messages carry reminders give them to rerolls too. */
@@ -77,8 +77,12 @@ export interface App {
   graph: Graph;
   /** What messages were sent with. */
   deliveries: DeliveryLog;
-  /** Sends a message as its preview and edits it back once its reply has started. */
+  /** Offers a message its reminders and edits them out once its reply has started. */
   delivery: Delivery;
+  /** Whether the chat uses the plugin and allowed reminders in its messages: what the plugin's switch in the chat plugin starts as. */
+  allows(chatId: string): boolean;
+  /** Whether the chat's messages carry reminders: it allows them and has the plugin switched on in the chat plugin. */
+  reminds(chatId: string): boolean;
   /** What is in memory of the chats whose composer shows. */
   sessions: Sessions;
   /** The drafts of those chats, with their picks and preview. */
@@ -122,11 +126,6 @@ export interface App {
   /** The newest `limit` steps of the room's change history, from its chain. */
   changelog(chatId: string, limit: number): Promise<Changelog>;
   /**
-   * Why a send in the chat should wait for the player: a pick that cannot go out as shown, in a chat
-   * whose messages carry reminders. Null when the draft may go out.
-   */
-  held(chatId: string): Preview['problem'];
-  /**
    * What a send in the chat waits for before it goes out: the recall still pending for its draft,
    * for at most SEND_WAIT_MS. Null in a chat whose messages carry no reminders.
    */
@@ -149,6 +148,14 @@ export interface App {
     nodeId: string | undefined,
     rule: Omit<RuleDraft, 'nodeId'> | null,
   ): Promise<Collection>;
+  /** Adds one release of the collection with the rules added, and moves the room as `edit` does. */
+  addRules(
+    chatId: string | null,
+    from: Collection,
+    rules: readonly Omit<RuleDraft, 'nodeId'>[],
+  ): Promise<Collection>;
+  /** Reads the wiki of a chat's story, or undefined in an app without Crack's API. */
+  wiki?: WikiReader;
   /** Every room's memory as a file's text, encrypted to the password unless it is '', with the file it holds. */
   exportMemories(password?: string): Promise<{ text: string; file: MemoryFile }>;
   /** The memory file in a file's text, with the password it was encrypted to. Rejects, with why for the player, for anything else. */
@@ -169,18 +176,25 @@ const PIN_ATTEMPTS = 3;
 export interface Platform {
   /** True in an app without the lore injector: every room uses this plugin, and none chooses. */
   everyRoom?: boolean;
+  /**
+   * Whether the plugin is switched on in the chat, among the plugins that add to its messages.
+   * Switched off, no message, reroll, or autoPlay of the chat is given reminders. Without it every chat has it on.
+   */
+  switchedOn?: (chatId: string) => boolean;
   /** Crack's chat. Without it nothing of a chat is read. */
   reader?: ChatReader;
   /** Runs `run` after `ms`. Returns the undo. */
   later?: (run: () => void, ms: number) => () => void;
-  /** Edits a stored message of Crack's. Without it no message is sent with reminders. */
-  edit?: (
+  /**
+   * The chat plugin's record of the stored messages that hold blocks, which takes the reminders out
+   * of a message again. Without it no message is sent with reminders.
+   */
+  messages?: Pick<Chat, 'holds' | 'shown' | 'onChange'>;
+  /** What a chip's dialog shows of its entry. */
+  details?: (
     chatId: string,
-    messageId: string,
-    text: string,
-  ) => Promise<{ ok: boolean; status: number; error?: string }>;
-  /** Shows a message's new text in the chat on screen. */
-  show?: (messageId: string, content: string) => void;
+    chip: { nodeId: string; revision: number },
+  ) => Promise<readonly Detail[]>;
   /** Tells the player something went wrong. */
   alert?: (message: string) => void;
   /** Palace's AI connections. Without them nothing is learned from a chat. */
@@ -189,6 +203,8 @@ export interface Platform {
   agent?: Agent;
   /** Crack's stored history of a chat. Without it nothing is learned from a chat. */
   history?: HistoryReader;
+  /** The wikis of stories. Without it no rules are imported from one. */
+  wiki?: WikiReader;
   /** Android's notification of the chats learning or being indexed, which keeps the app running while they are. Without it none shows. */
   notice?: ChatNotice;
   /** The device's encoder runtime. Without it memories are found by their words only. */
@@ -229,6 +245,7 @@ export function createApp(
       (error: unknown) => warn(`Cannot delete what no chat reaches: ${errorMessage(error)}`),
     );
   const choices = platform.everyRoom ? everyRoomChoices() : createRoomChoices(orm, ready, warn);
+  const uses = (chatId: string) => choices.uses(chatId) === true;
   const graph = createGraph(db, orm);
   const facts = createFacts(db, orm);
 
@@ -246,14 +263,14 @@ export function createApp(
     );
   }
 
-  const sessions = createSessions({ choices, prepare: view, reader: platform.reader, warn });
+  const sessions = createSessions({ uses, prepare: view, reader: platform.reader, warn });
   const consents = createSwitch(orm, ready, warn, 'inline');
   const rerolls = createSwitch(orm, ready, warn, 'rerolls');
   const deliveries = createDeliveryLog(orm, ready, warn);
   const learning = createLearning(orm, ready, warn);
   const learner = createLearner({
     ready,
-    claim: (chatId) => choices.claim(chatId, 'hyperthymesia'),
+    uses,
     choice: (chatId) => learning.of(chatId),
     ai: platform.ai,
     agent: platform.agent,
@@ -262,7 +279,7 @@ export function createApp(
     graph,
     additions: async (chatId) =>
       new Map((await deliveries.of(chatId)).map((record) => [record.messageId, record.addition])),
-    typed: (messageId, content) => delivery.shown(messageId, content),
+    typed: (messageId, content) => platform.messages?.holds(messageId, content)?.typed,
     known: async (chatId) => (await view(chatId)).known,
     rank: createRanker(() => semantic),
     committed: () => sessions.changed(),
@@ -345,9 +362,7 @@ export function createApp(
   const replyCheckLacks = (chatId: string) =>
     !ai ? 'ai' : decidesWith(chatId) === undefined ? 'decider' : null;
   const checksReplies = (chatId: string) =>
-    choices.owner(chatId) === 'hyperthymesia' &&
-    replyChecks.given(chatId) &&
-    !replyCheckLacks(chatId);
+    uses(chatId) && replyChecks.given(chatId) && !replyCheckLacks(chatId);
   const continuity =
     deciding &&
     createContinuity({
@@ -364,13 +379,14 @@ export function createApp(
       warn,
       log: platform.log || (() => {}),
     });
-  const { edit, reader } = platform;
-  const reminds = (chatId: string) =>
-    choices.owner(chatId) === 'hyperthymesia' && edit !== undefined && consents.given(chatId);
+  const { messages, reader } = platform;
+  const switchedOn = platform.switchedOn ?? (() => true);
+  const allows = (chatId: string) =>
+    uses(chatId) && messages !== undefined && consents.given(chatId);
+  const reminds = (chatId: string) => allows(chatId) && switchedOn(chatId);
   const delivery = createDelivery({
-    ours: (chatId) => choices.owner(chatId) === 'hyperthymesia',
-    claim: (chatId) => choices.claim(chatId, 'hyperthymesia'),
-    consented: (chatId) => edit !== undefined && consents.given(chatId),
+    ours: uses,
+    consented: reminds,
     rerolls: (chatId) => rerolls.given(chatId),
     composer,
     log: deliveries,
@@ -379,9 +395,11 @@ export function createApp(
       return recent.length > 0 && recent[recent.length - 1].role === 'assistant';
     },
     recent: (chatId) => (reader ? reader.recent(chatId, REROLL_READ) : Promise.resolve([])),
-    edit: (chatId, messageId, text) =>
-      edit ? edit(chatId, messageId, text) : Promise.resolve({ ok: false, status: 0 }),
-    show: platform.show || (() => {}),
+    details: platform.details,
+    holdsBlock: (messageId, content) =>
+      messages?.holds(messageId, content)?.plugins.includes('hyperthymesia') ?? false,
+    shown: (messageId, content) => messages?.shown(messageId, content),
+    onShown: (listener) => messages?.onChange(() => listener()) ?? (() => {}),
     alert: platform.alert || warn,
     warn,
   });
@@ -405,9 +423,9 @@ export function createApp(
     composer.refresh(null);
     continuity?.close(null);
   });
-  // A room that switched away keeps its graph and loses what its composer held.
+  // A room that stopped using the plugin keeps its graph and loses what its composer held.
   const unwatchChoices = choices.onChange((chatId) => {
-    if (chatId === null || choices.owner(chatId) === 'hyperthymesia') return;
+    if (chatId === null || uses(chatId)) return;
     sessions.close(chatId);
     semantic?.close(chatId);
     composer.close(chatId);
@@ -437,6 +455,13 @@ export function createApp(
         if (!isStaleHead(error) || attempt >= PIN_ATTEMPTS) throw error;
       }
     }
+  }
+
+  /** Moves the room, if it uses the release a collection was edited from, to the one the edit made. */
+  async function follow(chatId: string | null, from: Collection, next: Collection) {
+    if (chatId !== null && (await graph.pins(chatId)).get(from.id) === from.head)
+      await pin(chatId, from.id, next.head);
+    return next;
   }
 
   async function amend(
@@ -481,12 +506,6 @@ export function createApp(
   return {
     ready,
     choices,
-    shared: {
-      loaded: choices.loaded,
-      owner: choices.owner,
-      claim: choices.claim,
-      onChange: choices.onChange,
-    },
     consents,
     rerolls,
     recallChecks,
@@ -497,6 +516,8 @@ export function createApp(
     graph,
     deliveries,
     delivery,
+    allows,
+    reminds,
     sessions: {
       ...sessions,
       open(chatId) {
@@ -531,7 +552,6 @@ export function createApp(
         limit,
       );
     },
-    held: (chatId) => (reminds(chatId) ? (composer.state(chatId).preview?.problem ?? null) : null),
     recalling: (chatId) => (reminds(chatId) ? composer.recalled(chatId) : null),
     choosing: (chatId, text) => (reminds(chatId) ? composer.choose(chatId, text) : null),
     pin,
@@ -542,10 +562,13 @@ export function createApp(
         : nodeId
           ? await graph.removeRule(from, nodeId)
           : from;
-      if (chatId !== null && (await graph.pins(chatId)).get(from.id) === from.head)
-        await pin(chatId, from.id, next.head);
-      return next;
+      return follow(chatId, from, next);
     },
+    async addRules(chatId, from, rules) {
+      await ready;
+      return follow(chatId, from, await graph.addRules(from, rules));
+    },
+    wiki: platform.wiki,
     async exportMemories(password) {
       await ready;
       const file = await exportMemories(orm);
@@ -570,7 +593,6 @@ export function createApp(
       continuity?.close(null);
       unwatchDecider();
       unwatchChoices();
-      choices.stop();
     },
   };
 }

@@ -15,9 +15,17 @@ export interface CloudModel {
 
 export type Side = 'query' | 'passage';
 
+const RATE_LIMITED = 'RateLimited';
+/** The provider refused a request for its rate limit or quota: the same request may succeed later. */
+export const rateLimited = (message: string): Error =>
+  Object.assign(new Error(message), { name: RATE_LIMITED });
+export const isRateLimited = (error: unknown): boolean =>
+  error instanceof Error && error.name === RATE_LIMITED;
+
 /**
  * Encodes texts with a provider, only on the connection with the ID the player chose for the
- * model. Rejects when none was chosen, it was removed, it lacks something, or the call fails.
+ * model. Rejects when none was chosen, it was removed, it lacks something, or the call fails, with
+ * `rateLimited` when the provider's rate limit is why.
  */
 export interface CloudEncoder {
   /** Why the provider cannot be asked, or '' when the chosen connection to it is ready. */
@@ -86,7 +94,10 @@ export function cloudEncoder(ai: Pick<Ai, 'connections' | 'embed'>): CloudEncode
         retries: 0,
         feature: packFeatureRef(model),
       });
-      if (!result.ok) throw new Error(result.error.message);
+      if (!result.ok) {
+        const { code, message } = result.error;
+        throw code === 'rate-limit' ? rateLimited(message) : new Error(message);
+      }
       return result.value.vectors;
     },
   };

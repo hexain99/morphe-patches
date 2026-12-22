@@ -7,7 +7,8 @@ import type { AgentTool } from '../../ai/src/api.ts';
 import { parametersOf } from '../../lib/tool-schema.ts';
 import type { AuthorReplies, CrackGet } from './comments.ts';
 import { checkDraft, type DraftCheck, draftOf, isClean, sourcesOf, storyParts } from './draft.ts';
-import { readWikiPage, type StoryInfo, wikiLinks } from './story.ts';
+import { wikiLinks } from '../../lib/story-wiki.ts';
+import { readWikiPage, type StoryInfo } from './story.ts';
 
 /** The most addresses a list in submit's answer holds. */
 const LISTED = 20;
@@ -31,7 +32,8 @@ const some = (urls: readonly string[]) => ({ count: urls.length, first: urls.sli
 
 /**
  * The tools for one run. `submitted` gets the check of each draft that can be used, the last of
- * which is the run's, and `read` how many wiki pages each call read.
+ * which is the run's, and `read` how many wiki pages each call read. A page read after a draft
+ * takes the codes it contains out of that draft's `unsourced`.
  */
 export function draftTools(
   { replies, urls }: AuthorReplies,
@@ -43,6 +45,7 @@ export function draftTools(
   const { text: given, examples } = sourcesOf(replies, story);
   let text = given;
   const linked = new Set(wikiLinks(text));
+  let latest: DraftCheck | undefined;
   const tools: Record<string, AgentTool> = {
     submit: {
       description:
@@ -60,6 +63,7 @@ export function draftTools(
             `This draft cannot be used: ${checked.reason} Fix it and submit it again.`,
           );
         const { check } = checked;
+        latest = check;
         submitted(check);
         return {
           images: check.count,
@@ -116,6 +120,7 @@ export function draftTools(
           text += `\n${page.title}\n${page.content}`;
           wikiLinks(page.content).forEach((id) => linked.add(id));
         }
+        if (latest) latest.unsourced = latest.unsourced.filter((code) => !text.includes(code));
         read(found.length);
         return {
           pages: found,

@@ -84,7 +84,7 @@ const authClaims = (claims: Record<string, unknown>): Record<string, unknown> =>
  * The tokens an answer of the token endpoint holds, with the account and email its ID token names.
  * A refresh may leave any of them out, so each falls back to what the sign-in had before.
  */
-export function tokensFrom(
+function tokensFrom(
   answer: Record<string, unknown>,
   previous?: CodexTokens,
   now = Date.now(),

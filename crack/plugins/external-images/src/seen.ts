@@ -6,7 +6,7 @@
 // still arriving then.
 import type { ScreenChat } from '../../lib/chat-screen.ts';
 import { cursorTrail, isRecord } from '../../lib/util.ts';
-import type { CrackRequest } from '../../lore-injector/src/platform/crack.ts';
+import type { CrackRequest } from '../../lib/crack-chat.ts';
 import { urlsIn } from './comments.ts';
 
 /** Whether the chat has shown the image at an address. */

@@ -1,9 +1,9 @@
 // The record of what the newest reply to each message was written with (schema.ts, `delivery`): the
-// exact addition the message was sent or rerolled with, under the room that was open and the stored
-// message's ID, and whether the message was edited back since.
-// Later steps read it to tell a reminder this plugin added from text the player wrote.
+// reminders the message was sent or rerolled with, under the room that was open and the stored
+// message's ID, for the pills under the message and the next reroll of its reply. What the message
+// itself holds is the chat plugin's record.
 import { and, eq, ne } from 'drizzle-orm/sql';
-import { delivery, type DeliveryState } from '../schema.ts';
+import { delivery } from '../schema.ts';
 import type { Orm } from '../../../lib/database.ts';
 
 import { errorMessage, isRecord } from '../../../lib/util.ts';
@@ -29,6 +29,28 @@ export interface Reminder {
   why?: Reason;
 }
 
+/** Why a reminder came, for the player to read. `writing` names the text it was recalled from, such as `쓰고 있는 글`. */
+export function reasonOf(reminder: Pick<Reminder, 'origin' | 'why'>, writing: string): string {
+  const why = reminder.why;
+  if (!why)
+    return reminder.origin === 'manual'
+      ? '@로 직접 고른 기억입니다.'
+      : '자동으로 떠올린 기억입니다.';
+  switch (why.by) {
+    case 'words':
+      return `${writing}의 ${why.words.map((word) => `‘${word}’`).join(', ')}에 맞아 자동으로 떠올렸습니다.`;
+    case 'reply':
+      if (!why.words.length) return 'AI 답변과 뜻이 가까워 자동으로 떠올렸습니다.';
+      return `AI 답변 속 ${why.words.map((word) => `‘${word}’`).join(', ')}에 맞아 자동으로 떠올렸습니다.`;
+    case 'link':
+      return `떠올린 기억 ‘${why.from.title}’에 이어져 있어 함께 떠올렸습니다.`;
+    case 'meaning':
+      return `${writing}과 뜻이 가까워 자동으로 떠올렸습니다.`;
+    case 'repair':
+      return '이전 AI 답변이 이 기억과 어긋나, 연속성 확인에서 다시 생성하며 붙였습니다.';
+  }
+}
+
 function parseReason(value: unknown): Reason | undefined {
   if (!isRecord(value)) return undefined;
   if (value.by === 'meaning' || value.by === 'repair') return { by: value.by };
@@ -45,23 +67,16 @@ function parseReason(value: unknown): Reason | undefined {
 export interface DeliveryRecord {
   chatId: string;
   messageId: string;
+  /** What versions before the chat plugin's record added to the message. Empty in records written since. */
   addition: string;
-  state: DeliveryState;
   reminders: readonly Reminder[];
   /** The node IDs of the entries the player took out while editing the message. */
   excluded: readonly string[];
 }
 
 export interface DeliveryLog {
-  /** The newest reply to the stored message is written with the addition, made of the reminders. Replaces what was recorded. */
-  sent(
-    chatId: string,
-    messageId: string,
-    addition: string,
-    reminders: readonly Reminder[],
-  ): Promise<void>;
-  /** The stored message was edited back to what the player typed. */
-  cleaned(chatId: string, messageId: string): Promise<void>;
+  /** The newest reply to the stored message is written with the reminders. Replaces what was recorded. */
+  sent(chatId: string, messageId: string, reminders: readonly Reminder[]): Promise<void>;
   /**
    * Crack stored the player's edit of the message, confirmed with these reminders and without the
    * entries of `excluded`: they replace what the record held. A message without a record gets one
@@ -156,22 +171,16 @@ export function createDeliveryLog(
   }
 
   return {
-    async sent(chatId, messageId, addition, reminders) {
+    async sent(chatId, messageId, reminders) {
       rooms.get(chatId)?.set(messageId, reminders);
       listeners.forEach((listener) => listener());
       await ready;
       await orm
         .insert(delivery)
-        .values({
-          chatId,
-          messageId,
-          addition,
-          state: 'sent',
-          reminders: JSON.stringify(reminders),
-        })
+        .values({ chatId, messageId, reminders: JSON.stringify(reminders) })
         .onConflictDoUpdate({
           target: [delivery.chatId, delivery.messageId],
-          set: { addition, state: 'sent', reminders: JSON.stringify(reminders) },
+          set: { reminders: JSON.stringify(reminders) },
         });
     },
     async forget(chatId, messageId) {
@@ -180,7 +189,7 @@ export function createDeliveryLog(
       const row = and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId));
       await orm
         .update(delivery)
-        .set({ addition: '', state: 'cleaned', reminders: '[]' })
+        .set({ addition: '', reminders: '[]' })
         .where(and(row, ne(delivery.excluded, '[]')));
       await orm.delete(delivery).where(and(row, eq(delivery.excluded, '[]')));
     },
@@ -193,21 +202,11 @@ export function createDeliveryLog(
           .update(delivery)
           .set(changed)
           .where(and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId)));
-      else
-        await orm
-          .insert(delivery)
-          .values({ chatId, messageId, addition: '', state: 'cleaned', ...changed });
+      else await orm.insert(delivery).values({ chatId, messageId, ...changed });
       rooms.get(chatId)?.set(messageId, reminders);
       listeners.forEach((listener) => listener());
     },
     record,
-    async cleaned(chatId, messageId) {
-      await ready;
-      await orm
-        .update(delivery)
-        .set({ state: 'cleaned' })
-        .where(and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId)));
-    },
     of,
     open(chatId) {
       if (rooms.has(chatId)) return;

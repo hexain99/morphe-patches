@@ -36,7 +36,7 @@ function topicFields(settingKey: 'autoExtractTopics' | 'manualExtractTopics'): F
   );
 }
 
-export function extractSections(): {
+function extractSections(): {
   auto: FieldSection;
   manual: FieldSection;
   rest: FieldSection[];
@@ -141,7 +141,7 @@ function useExtractProgress(app: App): ExtractProgress | null {
 }
 
 /** What a whole-chat run did, in one line. */
-export function batchReportLine(report: BatchReport, seconds: number): string {
+function batchReportLine(report: BatchReport, seconds: number): string {
   let line = `완료 (${seconds}초) · 이번 실행 ${report.attemptedBatches}개 구간 / 내용 있음 ${report.ok} / 변경 없음 ${report.empty} / 저장 ${report.entriesAdded}건`;
   if (report.failed > 0) line += ` / 다시 시도 ${report.failedBatchIndexes.join(', ')}`;
   if (report.embedError) line += ` / 검색 준비 실패: ${report.embedError.slice(0, 60)}`;

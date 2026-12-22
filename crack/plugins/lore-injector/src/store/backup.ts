@@ -19,10 +19,10 @@ import type { TableName, Unsaved } from './db.ts';
 import { deletePackData, recountPacks, uniqueName } from './packs.ts';
 import type { Store } from './store.ts';
 
-export const BACKUP_SCHEMA = 'crack-lore-full-backup';
-export const BACKUP_VERSION = 1;
+const BACKUP_SCHEMA = 'crack-lore-full-backup';
+const BACKUP_VERSION = 1;
 /** Written as the backup's appVersion. The userscript does not read it. */
-export const APP_VERSION = '1.4.0.260706-universal.40+crack-android';
+const APP_VERSION = '1.4.0.260706-universal.40+crack-android';
 
 const DB_TABLES = [
   'packs',
@@ -35,7 +35,7 @@ const DB_TABLES = [
 ] as const;
 
 /** The userscript's localStorage keys that a backup carries. The store keeps them in `values`. */
-export const LS_KEYS = [
+const LS_KEYS = [
   'lore-active-packs-v1',
   'lore-turn-counters',
   'lore-last-mention',
@@ -52,7 +52,7 @@ const PAGE_LS_KEYS: readonly string[] = [
   'lore-last-mention',
 ];
 
-export const SECRET_SETTING_KEYS = [
+const SECRET_SETTING_KEYS = [
   'autoExtKey',
   'autoExtVertexJson',
   'autoExtFirebaseScript',

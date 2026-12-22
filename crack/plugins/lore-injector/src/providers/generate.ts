@@ -239,17 +239,17 @@ function featureThinkingKey(feature: string | undefined): ThinkingFeature {
  * A feature's reasoning setting for an OpenAI-compatible API. A feature without one of its own
  * uses the extraction's. The settings screen shows this value, and requests are built from it.
  */
-export function openAIReasoningSetting(config: Config, feature: ThinkingFeature): string {
+function openAIReasoningSetting(config: Config, feature: ThinkingFeature): string {
   return (config[`${feature}OpenAIReasoning`] || config.autoExtOpenAIReasoning).trim() || 'off';
 }
 
 /** A feature's reasoning setting for Gemini, with the same fallback to the extraction's. */
-export function geminiReasoningSetting(config: Config, feature: ThinkingFeature): string {
+function geminiReasoningSetting(config: Config, feature: ThinkingFeature): string {
   return config[`${feature}Reasoning`] || config.autoExtReasoning || 'default';
 }
 
 /** A feature's thinking budget for Gemini 2.5, with the same fallback. */
-export function geminiBudgetSetting(config: Config, feature: ThinkingFeature): number {
+function geminiBudgetSetting(config: Config, feature: ThinkingFeature): number {
   return config[`${feature}Budget`] || config.autoExtBudget || 2048;
 }
 

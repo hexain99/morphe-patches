@@ -17,5 +17,12 @@ export const migrations: Migration[] = [
     ],
     "folderMillis": 1797556705815,
     "hash": "b8dd6498dd26b0584297b678e7cf0c01d32f5165af4c5125694685b1e52459bf"
+  },
+  {
+    "sql": [
+      "DROP TABLE `cleanupQueue`;"
+    ],
+    "folderMillis": 1797869998454,
+    "hash": "e606f7c7e72fea4c0339d0664eac0e17668d5de46539a03b5969397ede38beda"
   }
 ];

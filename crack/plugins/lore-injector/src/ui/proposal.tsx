@@ -25,7 +25,7 @@ import {
   useSyncExternalStore,
 } from '../../../lib/react.ts';
 
-export const PROPOSAL_TITLE = 'AI 응답 교정 제안';
+const PROPOSAL_TITLE = 'AI 응답 교정 제안';
 /** The tallest the text box grows before it scrolls, so the buttons stay on screen. */
 const MAX_TEXT_HEIGHT = 280;
 

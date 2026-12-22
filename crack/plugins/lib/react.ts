@@ -103,10 +103,14 @@ interface ReactNative {
     /** Scrolls sideways; its content is as wide as it needs. */
     horizontal?: boolean;
     showsHorizontalScrollIndicator?: boolean;
+    /** Android: shows the scrollbar while the view is still, not only while it scrolls. */
+    persistentScrollbar?: boolean;
     style?: Style;
     contentContainerStyle?: Style;
     children?: Node;
   }>;
+  /** The app window's size in dp; the component renders again when it changes. */
+  useWindowDimensions: () => { width: number; height: number };
   /** A list that mounts only the items near what is on screen. */
   FlatList: <Item>(props: FlatListProps<Item>) => Node;
   ActivityIndicator: Component<{ size?: 'small' | 'large'; color?: string }>;
@@ -119,6 +123,18 @@ interface ReactNative {
     style: Style;
     onLoad?(event: { nativeEvent: { source: { width: number; height: number } } }): void;
     onError(): void;
+  }>;
+  /** Something to press that takes a long press too. Without `activeOpacity` it fades while pressed. */
+  TouchableOpacity: Component<{
+    activeOpacity?: number;
+    disabled?: boolean;
+    hitSlop?: number;
+    accessibilityRole?: 'button';
+    accessibilityLabel?: string;
+    onPress?: () => void;
+    onLongPress?: () => void;
+    style?: Style;
+    children?: Node;
   }>;
   Keyboard: { isVisible(): boolean; dismiss(): void };
   /** Android's back button. A handler that returns true takes the press; the one added last asks first. */

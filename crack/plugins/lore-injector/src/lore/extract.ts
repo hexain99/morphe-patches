@@ -14,7 +14,7 @@ import {
   readExtractItem,
 } from '../core/read-entry.ts';
 import { type Config, type ExtractTemplate, TIMELINE_EVENT_TYPE } from '../defaults.ts';
-import type { CrackChat } from '../platform/crack.ts';
+import type { CrackChat } from '../../../lib/crack-chat.ts';
 import { buildEmbeddingOpts, type Embeddings } from '../providers/embed.ts';
 import {
   apiMissingReason,
@@ -63,12 +63,12 @@ function activeTemplate(config: Config): Partial<ExtractTemplate> {
   );
 }
 
-export function buildExtractSchema(template: Partial<ExtractTemplate>): string {
+function buildExtractSchema(template: Partial<ExtractTemplate>): string {
   return `${template.schema || prompts.DEFAULT_AUTO_EXTRACT_SCHEMA}${prompts.EXTRACT_SCHEMA_ADDENDUM}${prompts.DEFAULT_AUTO_EXTRACT_PATCH_SCHEMA}`;
 }
 
 /** Which topics a run extracts. A topic is on unless the setting turns it off. */
-export function normalizeExtractTopics(
+function normalizeExtractTopics(
   setting: Partial<Record<string, boolean>>,
 ): Record<string, boolean> {
   return Object.fromEntries(
@@ -76,7 +76,7 @@ export function normalizeExtractTopics(
   );
 }
 
-export function buildExtractionScope(rawTopics: Partial<Record<string, boolean>>): string {
+function buildExtractionScope(rawTopics: Partial<Record<string, boolean>>): string {
   const topics = normalizeExtractTopics(rawTopics);
   const rows = prompts.EXTRACTION_SCOPE_ROWS;
   const enabled = rows.filter(([key]) => topics[key]).map(([, text]) => `- ${text}`);
@@ -87,7 +87,7 @@ export function buildExtractionScope(rawTopics: Partial<Record<string, boolean>>
 }
 
 /** The output instructions as the provider needs them: DeepSeek's JSON mode returns an object, never a bare array. */
-export function providerOutputMode(text: string, apiType: string | undefined): string {
+function providerOutputMode(text: string, apiType: string | undefined): string {
   if (apiType !== 'deepseek') return text;
   const empty = '{"entries":[]}';
   return `${text
@@ -225,7 +225,7 @@ function digestScore(entry: LoreEntry, context: string, now: number): number {
 }
 
 /** The stored entries most relevant to the chat context, as the JSON digest the prompt carries. */
-export function buildExistingLoreContext(
+function buildExistingLoreContext(
   entries: LoreEntry[],
   context: string,
   limit: number,
@@ -281,7 +281,7 @@ DEDUP RULE:
 }
 
 /** The new scene memories of a model's answer, with scores in the entry fields the merge reads. */
-export function normalizeSceneCandidates(answer: ExtractAnswer, limit: number): AddItem[] {
+function normalizeSceneCandidates(answer: ExtractAnswer, limit: number): AddItem[] {
   const listed = Array.isArray(answer)
     ? undefined
     : ['events', 'entries', 'items', 'timeline_events', 'memories', 'results']
@@ -324,7 +324,7 @@ export function normalizeSceneCandidates(answer: ExtractAnswer, limit: number): 
  * Asks for JSON. When the answer is not one of the shapes an extraction returns, asks once more
  * with a note saying so, calling `onRepair` first. `parsed` is null when both answers are unusable.
  */
-export async function callJsonWithRepair(
+async function callJsonWithRepair(
   generate: Generate,
   prompt: string,
   opts: GenerationOpts,
@@ -469,8 +469,6 @@ export interface ExtractorDeps {
   backoffMs?: number;
   /** Keeps the app running while a run goes, so leaving the app does not cut it off. */
   keepRunning?: (title: string) => BackgroundHold;
-  /** Whether the chat uses this plugin and not the other memory plugin. Without it every chat does. */
-  owns?: (chatId: string) => boolean;
 }
 
 export interface ExtractReport {
@@ -549,7 +547,6 @@ const REPAIR_STEP = '답 형식 오류로 다시 요청 중';
  * closing cut off is done the next time. The userscript has no such key, so no backup carries it.
  */
 const DUE_RUNS = 'lore-injector-due-extractions';
-const OTHER_PLUGIN_NOTE = '이 채팅은 Hyperthymesia를 사용 중이라 로어 인젝터가 추출하지 않습니다.';
 const CUT_OFF_NOTE = '앱이 백그라운드에 있는 동안 끊김. 앱으로 돌아오면 다시 추출함';
 
 /** The run in progress, as far as the app's coming and going touches it. */
@@ -582,7 +579,6 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
   const now = deps.now || Date.now;
   const wait = deps.wait || sleep;
   const status = deps.status || (() => {});
-  const owns = deps.owns || (() => true);
   /** Starts the control of a run, which holds the app running until `release`, and whose notification opens 로어 추출 over the chat. */
   function startControl(ref: ChatRef, title: string): RunControl {
     const cancel = new AbortController();
@@ -933,10 +929,6 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
   }
 
   async function run(ref: ChatRef, manual = false): Promise<ExtractReport | null> {
-    if (!owns(ref.chatId)) {
-      if (manual) throw new Error(OTHER_PLUGIN_NOTE);
-      return null;
-    }
     if (!manual) {
       if (stopped) return null;
       setDue(ref, true);
@@ -1236,7 +1228,6 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
   }
 
   async function runBatch(ref: ChatRef, options: BatchOptions = {}): Promise<BatchReport> {
-    if (!owns(ref.chatId)) throw new Error(OTHER_PLUGIN_NOTE);
     if (current) throw new Error('이미 로어 추출이 진행 중입니다. 완료 후 다시 시도해 주세요.');
     const control = startControl(ref, '전체 대화 로어 추출 중');
     current = control;

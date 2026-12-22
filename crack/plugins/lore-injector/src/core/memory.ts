@@ -41,7 +41,7 @@ function unique(value: readonly (string | undefined)[] | undefined): string[] {
 
 // Time decay
 
-export function getHalfLife(entryType: string, config?: DecayConfig): number {
+function getHalfLife(entryType: string, config?: DecayConfig): number {
   const halfLife = config?.decayHalfLife || CORE_DEFAULTS.decayHalfLife;
   return halfLife[entryType] || halfLife.default || 20;
 }
@@ -413,7 +413,7 @@ export function normalizeTemporalGraph<T extends Entry>(entry: T, ctx: TurnConte
 }
 
 /** Turns since the entry's event, or null when either turn is unknown. */
-export function temporalGap(entry: Entry, currentTurn: number): number | null {
+function temporalGap(entry: Entry, currentTurn: number): number | null {
   const eventTurn = entry.eventTurn || entry.timeline?.eventTurn || entry.createdTurn;
   if (!eventTurn || !currentTurn) return null;
   return Math.max(0, currentTurn - eventTurn);

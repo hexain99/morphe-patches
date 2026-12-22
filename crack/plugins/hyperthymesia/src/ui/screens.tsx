@@ -1,5 +1,5 @@
-// The plugin's screens, in Crack's navigator. A room's screen holds what the chat chose for itself: its
-// memory plugin, which an app without the lore injector does not offer, and its own choice of the
+// The plugin's screens, in Crack's navigator. A room's screen holds what the chat chose for itself: whether
+// it uses the plugin, which an app without the lore injector does not ask, and its own choice of the
 // two switches a chat may set apart from every chat, with pages for what it remembers, how that
 // changed, the collections it uses, and learning from the chat now.
 // The shared screen holds what every chat has in common: where the features send what, the
@@ -20,6 +20,7 @@ import { type Collection, isStaleHead, type Rule } from '../store/graph.ts';
 import type { Amendment, Cited } from '../store/facts.ts';
 import { MEMORY_FORMAT } from '../store/backup.ts';
 import type { EntryChange, LogItem } from '../store/changelog.ts';
+import { type PageRules, wikiRules } from '../wiki-rules.ts';
 import { VALUE_ROLE } from '../learn/contract.ts';
 import { type Entry, LEARNED_SOURCE, type RoomView } from '../store/view.ts';
 import { crack, crackIcon, type IconPaths, type IconProps, showToast } from '../../../lib/crack.ts';
@@ -33,6 +34,8 @@ import {
 } from '../../../ai/src/api.ts';
 import {
   ButtonRow,
+  type Detail,
+  Details,
   LinkRow,
   Note,
   NumberRow,
@@ -66,9 +69,9 @@ export const SHARED_TITLE = 'Hyperthymesia 설정';
 const SHARED_ROW = '모든 채팅 공통 설정';
 
 const OPT_IN_LABEL = '이 채팅에서 Hyperthymesia 사용';
-const OPT_IN_NOTE = '이 채팅에서만 로어 인젝터를 멈추며, 끄면 원래대로 돌아옵니다.';
+
 const NEW_CHATS_LABEL = '새 채팅에서 Hyperthymesia 사용';
-const NEW_CHATS_NOTE = '직접 켜거나 끈 채팅은 그대로입니다. 끄면 새 채팅은 로어 인젝터를 씁니다.';
+const NEW_CHATS_NOTE = '직접 켜거나 끈 채팅은 그대로입니다.';
 const OWN_TITLE = '이 채팅만 따로';
 const FOLLOW_LABEL = '공통 설정 따르기';
 const OWN_NOTE = ' 채팅마다 따로 켜거나 끌 수 있습니다.';
@@ -128,6 +131,9 @@ const SEMANTIC_NOTE =
   '모델을 켜면 자동으로 떠올릴 기억을 낱말 대신 뜻이 가까운 것으로만 찾습니다. 아직 준비되지 않은 기억은 찾지 않고, 모델이 멈추거나 답하지 못하면 아무 기억도 떠올리지 않습니다. 모든 채팅이 같은 모델을 씁니다. 내려받은 모델은 이 기기에서만 돌아가고, 클라우드 모델은 채팅의 기억과, 잠시 멈춘 뒤의 쓰는 글을 그 모델의 AI 연결로 보냅니다. ‘AI 답변으로도 기억 찾기’나 ‘답변을 기억과 대조’를 켜면 AI의 답변도 보냅니다.';
 const PACKS_TITLE = '의미 검색 모델·연결';
 const LIBRARY_TITLE = '규칙 모음 관리';
+const WIKI_TITLE = '스토리 위키에서 가져오기';
+const WIKI_NOTE =
+  '고른 문서의 글을 제목별로 나눠 규칙으로 저장합니다. 긴 글은 여러 규칙으로 나뉘고, 스포일러로 가린 글과 그림은 빠집니다. 이 채팅에서 쓰려면 규칙 모음에서 이 모음을 켜세요.';
 const BACKUP_TITLE = '기억 내보내기·가져오기';
 const BACKUP_NOTE =
   '모든 채팅의 기억과 변경 기록, 규칙 모음을 한 파일로 Download 폴더에 저장하고, 그 파일을 이 기기나 다른 기기에서 가져옵니다. 가져오면 파일에 있는 채팅과 규칙 모음은 파일의 내용으로 바뀌고, 파일에 없는 것은 그대로입니다. 채팅마다 켠 설정과 AI 연결은 파일에 들어가지 않습니다.';
@@ -222,11 +228,10 @@ const modelName = (credential: AiConnection, model: string) =>
 
 /** Whether the chat uses this plugin, or undefined until that is known. */
 function useOwned(app: App, chatId: string): boolean | undefined {
-  const owner = useSyncExternalStore(
+  return useSyncExternalStore(
     (onChange) => app.choices.onChange(onChange),
-    () => app.choices.owner(chatId),
+    () => app.choices.uses(chatId),
   );
-  return owner === undefined ? undefined : owner === 'hyperthymesia';
 }
 
 /** `read` of a store that calls back when it changes, kept current. */
@@ -782,12 +787,9 @@ function Room(props: RoomParams & { visits: number }) {
           <Switch
             accessibilityLabel={OPT_IN_LABEL}
             label={OPT_IN_LABEL}
-            description={OPT_IN_NOTE}
             disabled={owned === undefined}
             value={!!owned}
-            onValueChange={(value) =>
-              act(() => app.choices.set(chatId, value ? 'hyperthymesia' : 'lore-injector'), reload)
-            }
+            onValueChange={(value) => act(() => app.choices.set(chatId, value), reload)}
           />
         )}
         <Note text={app.choices.everyRoom ? EVERY_ROOM_NOTE : OPT_IN_EFFECT_NOTE} />
@@ -1153,13 +1155,6 @@ const CUE_KINDS: Record<string, string> = {
   condition: '조건',
 };
 
-interface Detail {
-  label: string;
-  /** Plain text, or chips. */
-  value: string | string[];
-  quote?: string;
-}
-
 /**
  * What the room learned at `revision`, the phase of its promise, and the title of a node the room
  * knows. An authored rule is not learned, so it has neither.
@@ -1219,48 +1214,6 @@ export function detailsOf(entry: Entry, view: RoomView, cited: Cited | undefined
     value: `r${known.revision}${earlier} · ${known.edited ? EDITED : `메시지 ${known.pos}에서 ${known.earlier ? '바뀜' : '배움'}`}`,
   });
   return details;
-}
-
-export function Details(props: { body: string; details: Detail[] }) {
-  const { Typo, View } = crack();
-  return (
-    <View gap={12} pb={8}>
-      <Typo size="sm">{props.body}</Typo>
-      <View bg="secondary" rounded={12} ph={14} pv={12} gap={8}>
-        {props.details.map((detail, index) => (
-          <View key={index} row gap={14}>
-            <Typo size="xs" fontColor="mutedForeground" style={{ width: 84 }}>
-              {detail.label}
-            </Typo>
-            <View flex gap={2}>
-              {detail.quote ? (
-                <View style={{ borderLeftWidth: 2, paddingLeft: 8 }} borderColor="border">
-                  <Typo size="xs">{`“${detail.quote}”`}</Typo>
-                </View>
-              ) : null}
-              {Array.isArray(detail.value) ? (
-                <View row gap={4} style={{ flexWrap: 'wrap' }}>
-                  {detail.value.map((chip) => (
-                    <View key={chip} border rounded={6} ph={6}>
-                      <Typo size="xs">{chip}</Typo>
-                    </View>
-                  ))}
-                </View>
-              ) : (
-                <Typo
-                  size="xs"
-                  weight={detail.quote ? undefined : 'medium'}
-                  fontColor={detail.quote ? 'mutedForeground' : undefined}
-                >
-                  {detail.value}
-                </Typo>
-              )}
-            </View>
-          </View>
-        ))}
-      </View>
-    </View>
-  );
 }
 
 interface MemoryParams extends RoomParams {
@@ -1858,6 +1811,15 @@ function CollectionRules(props: CollectionParams) {
           label="규칙 추가"
           onPress={() => ruleScreen.open({ app, chatId, collectionId })}
         />
+        {app.wiki && chatId ? (
+          <Button
+            variant="outline"
+            size="default"
+            fullWidth
+            label={WIKI_TITLE}
+            onPress={() => wikiScreen.open({ app, chatId, collectionId })}
+          />
+        ) : null}
       </Section>
     </Fragment>
   );
@@ -1941,6 +1903,127 @@ const ruleScreen = defineScreen<RuleParams>('hyperthymesia/rule', (props) => (
     {...props}
     title={props.route.params.nodeId ? '규칙 수정' : '규칙 추가'}
     content={() => <RulePage {...props.route.params} back={() => props.navigation.goBack()} />}
+  />
+));
+
+interface WikiParams extends CollectionParams {
+  chatId: string;
+}
+
+/** What reading the wiki came to. */
+type WikiRead =
+  | { state: 'reading'; pages: number }
+  | { state: 'none' }
+  | { state: 'failed'; error: string }
+  | { state: 'read'; collection: Collection; pages: PageRules[]; unread: number };
+
+/** The pages of the wiki of the chat's story, each with a switch, and importing the ones switched on. */
+function Wiki(props: WikiParams & { back: () => void }) {
+  const { app, chatId, collectionId } = props;
+  const { Button, Switch } = crack();
+  const [read, setRead] = useState<WikiRead>({ state: 'reading', pages: 0 });
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let shown = true;
+    const load = async (): Promise<WikiRead> => {
+      const wiki = await app.wiki?.read(
+        chatId,
+        (pages) => shown && setRead({ state: 'reading', pages }),
+        () => !shown,
+      );
+      const now = await loadCollection(app, collectionId);
+      if (!wiki || !now) return { state: 'none' };
+      // A rule the collection already has stays as it is, so what the player changed in it is kept.
+      const held = new Set(now.rules.map((rule) => rule.title));
+      const pages = wikiRules(wiki.pages)
+        .filter((page) => page.rules.length)
+        .map((page) => ({ ...page, rules: page.rules.filter((rule) => !held.has(rule.title)) }));
+      return { state: 'read', collection: now.collection, pages, unread: wiki.unread };
+    };
+    load().then(
+      (loaded) => shown && setRead(loaded),
+      (error: unknown) => shown && setRead({ state: 'failed', error: errorMessage(error) }),
+    );
+    return () => {
+      shown = false;
+    };
+  }, []);
+  if (read.state !== 'read')
+    return (
+      <Section>
+        {read.state === 'reading' ? (
+          <Note text={`위키를 읽는 중입니다. 문서 ${read.pages}개를 읽었습니다.`} />
+        ) : read.state === 'none' ? (
+          <Note text="이 스토리에는 위키가 없습니다." />
+        ) : (
+          <Note text={`위키를 읽지 못했습니다: ${read.error}`} tone="error" />
+        )}
+      </Section>
+    );
+  const open = read.pages.filter((page) => page.rules.length);
+  const all = open.length > 0 && open.every((page) => picked.has(page.id));
+  const rules = open.flatMap((page) => (picked.has(page.id) ? page.rules : []));
+  return (
+    <Fragment>
+      <Section>
+        <Note text={WIKI_NOTE} />
+        {read.unread ? (
+          <Note text={`문서 ${read.unread}개는 읽지 못해 목록에 없습니다.`} tone="error" />
+        ) : null}
+        <Button
+          size="default"
+          fullWidth
+          label={rules.length ? `규칙 ${rules.length}개 가져오기` : '가져올 문서를 고르세요'}
+          disabled={!rules.length}
+          loading={saving}
+          onPress={() => {
+            setSaving(true);
+            app.addRules(chatId, read.collection, rules).then(props.back, (error: unknown) => {
+              setSaving(false);
+              fail(error);
+            });
+          }}
+        />
+      </Section>
+      <Section title="문서">
+        {read.pages.length ? null : <Note text="위키에 가져올 글이 없습니다." />}
+        {open.length > 1 ? (
+          <Switch
+            accessibilityLabel="모두 고르기"
+            label="모두 고르기"
+            value={all}
+            onValueChange={(on) => setPicked(new Set(on ? open.map((page) => page.id) : []))}
+          />
+        ) : null}
+        {read.pages.map((page) => (
+          <Switch
+            key={page.id}
+            accessibilityLabel={page.title}
+            label={page.title}
+            description={
+              page.rules.length ? `규칙 ${page.rules.length}개` : '이미 모두 가져왔습니다.'
+            }
+            disabled={!page.rules.length}
+            value={picked.has(page.id)}
+            onValueChange={(on) => {
+              const next = new Set(picked);
+              if (on) next.add(page.id);
+              else next.delete(page.id);
+              setPicked(next);
+            }}
+          />
+        ))}
+      </Section>
+    </Fragment>
+  );
+}
+
+const wikiScreen = defineScreen<WikiParams>('hyperthymesia/wiki', (props) => (
+  <Page
+    {...props}
+    title={WIKI_TITLE}
+    content={() => <Wiki {...props.route.params} back={() => props.navigation.goBack()} />}
   />
 ));
 
@@ -2320,6 +2403,7 @@ export function registerScreens(): () => void {
     collectionsScreen.register(),
     collectionScreen.register(),
     ruleScreen.register(),
+    wikiScreen.register(),
     backupScreen.register(),
   ];
   return () => undo.forEach((each) => each());

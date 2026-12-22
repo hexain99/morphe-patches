@@ -2,8 +2,7 @@
 // read in the background when the chat opens and when a reply finishes, and a send uses that read
 // once: only when its newest message is the one Crack says the send follows, since an edit, a
 // reroll, or a deletion in Crack's own UI is not seen here. Otherwise the send reads the log itself.
-import type { CrackChat } from '../platform/crack.ts';
-import type { RawChatMessage } from '../types.ts';
+import type { CrackChat, RawChatMessage } from '../../../lib/crack-chat.ts';
 
 export interface ChatHistory {
   /**

@@ -1,10 +1,9 @@
 // The lore injector, assembled. Everything it needs from outside comes in as a Platform, so the
 // same assembly runs on the device (index.ts) and on fakes in tests.
 import { createCloudSave, type CloudSave } from './cloud/cloud-save.ts';
-import type { RoomChoice } from '../../hyperthymesia/src/api.ts';
-import type { SendHookDeps } from './hook/send.ts';
+import type { Contributor, Fit } from '../../chat/src/api.ts';
 import { createChatState, type ChatState } from './lore/chat-state.ts';
-import { type Claim, createCleanup, type Cleanup } from './lore/cleanup.ts';
+import { createCleanup, type Cleanup } from './lore/cleanup.ts';
 import { type Consolidator, createConsolidator } from './lore/consolidate.ts';
 import { createConverter, type Converter } from './lore/convert.ts';
 import { createExtractor, type Extractor } from './lore/extract.ts';
@@ -17,8 +16,9 @@ import {
   createCrackChat,
   type CrackChat,
   type CrackRequest,
+  type RawChatMessage,
   type ShowMessage,
-} from './platform/crack.ts';
+} from '../../lib/crack-chat.ts';
 import type { Ai } from '../../ai/src/api.ts';
 import type { BackgroundHold } from '../../lib/background.ts';
 import { createCostLog, type CostLog } from './providers/cost.ts';
@@ -54,12 +54,6 @@ export interface Platform {
   keepRunning?: (title: string) => BackgroundHold;
   /** Opens a file the user picks and saves files to the Download folder. Without it packs move only as pasted JSON. */
   userFiles?: UserFiles;
-  /**
-   * Which memory plugin each chat uses, in an app that has the other one, Hyperthymesia. A chat that
-   * uses it is not this plugin's: nothing here holds its messages, reads its log, or edits it.
-   * Without it every chat is this plugin's.
-   */
-  rooms?: RoomChoice;
 }
 
 /** The part of the injector that a status comes from. */
@@ -69,6 +63,12 @@ export interface Status {
   source: StatusSource;
   text: string;
 }
+
+/**
+ * How long a message waits for its lore: the search, with a query embedding, a judge, and a rerank
+ * when they are on. After that it goes out without lore.
+ */
+const LORE_WAIT_MS = 30_000;
 
 /** How long after a chat opens its old injections are cleaned, so the chat's own loading goes first. */
 const CLEANUP_AFTER_OPEN_MS = 4000;
@@ -93,8 +93,19 @@ export interface App {
   converter: Converter;
   refiner: Refiner;
   cloud: CloudSave;
-  /** What the send hook calls. */
-  hook: SendHookDeps;
+  /** What the plugin follows of a chat, as the chat plugin tells it. */
+  hook: {
+    /** Crack entered a chat, before any message is sent in it. */
+    onEnterChat(chat: ChatRef): void;
+    /** The story or character has finished writing a reply. */
+    onReply(chat: ChatRef, reply: RawChatMessage): void;
+  };
+  /**
+   * What the plugin offers the chat plugin for a message going out: its lore block, searched for
+   * when the message is sent. A chat that never set the plugin's switch has it on when the chat is
+   * this plugin's.
+   */
+  contribution: Pick<Contributor, 'position' | 'defaultOn' | 'onChange' | 'snapshot'>;
   /** What the injector, extraction, or the refiner is waiting on, or null. */
   status(): string | null;
   /** Calls back when the status changes. Returns the undo. */
@@ -109,20 +120,12 @@ export interface App {
   injecting(): boolean;
   /** Calls back when `injecting` changes. Returns the undo. */
   onInjecting(listener: (injecting: boolean) => void): () => void;
-  /** Whether the chat uses this plugin. False for a chat that uses the other memory plugin, and until the choices have loaded. */
-  owns(chatId: string): boolean;
-  /** Calls back when a chat's choice of memory plugin changes. Returns the undo. */
-  onOwner(listener: () => void): () => void;
   /** Stops timers and waiting work, then resolves when every change is on disk. */
   stop(): Promise<void>;
 }
 
 export function createApp(platform: Platform): App {
-  const { ai, rooms, warn } = platform;
-  const owns = (chatId: string) => !rooms || rooms.owner(chatId) === 'lore-injector';
-  const claim: Claim = (chatId) => (rooms ? rooms.claim(chatId, 'lore-injector') : () => true);
-  /** Resolves once the stored data is loaded and it is known which chats are this plugin's. */
-  const roomsReady = () => Promise.all([ready, rooms?.loaded]);
+  const { ai, warn } = platform;
   const store = createStore(platform.db, warn);
   // Nothing runs before the credentials have loaded either, or a first extraction would find none.
   const ready = Promise.all([store.load(), ai.ready]).then(() => {});
@@ -138,7 +141,7 @@ export function createApp(platform: Platform): App {
   const generate = createGenerate(ai, costs);
   const embedTexts = createEmbedTexts(ai, costs);
   const embeddings = createEmbeddings(store.db, embedTexts);
-  const cleanup = createCleanup(store, state, chat, warn, undefined, claim);
+  const cleanup = createCleanup(store, state, chat, warn);
 
   function notify<T>(listeners: Set<(value: T) => void>, value: T) {
     listeners.forEach((listener) => {
@@ -186,7 +189,6 @@ export function createApp(platform: Platform): App {
     warn,
     status: setStatus('extract'),
     keepRunning: platform.keepRunning,
-    owns,
   });
   const converter = createConverter({
     store,
@@ -227,13 +229,6 @@ export function createApp(platform: Platform): App {
     status: setStatus('refine'),
     notify: platform.notify,
     showMessage: platform.showMessage,
-    claim,
-  });
-  // A chat that switched to the other plugin loses the work waiting for it here. What is stored stays.
-  const unwatchRooms = rooms?.onChange((chatId) => {
-    if (chatId === null || owns(chatId)) return;
-    extractor.cancel(chatId);
-    refiner.cancel(chatId);
   });
 
   return {
@@ -256,27 +251,20 @@ export function createApp(platform: Platform): App {
     refiner,
     cloud: createCloudSave(store, platform.binary, platform.fetch),
     hook: {
-      // A message typed while the data still loads waits for it.
-      inject(ref: ChatRef, text: string, prevMessageId?: string) {
-        if (!owns(ref.chatId)) return Promise.resolve(text);
-        hold(1);
-        return ready.then(() => injector.inject(ref, text, prevMessageId)).finally(() => hold(-1));
-      },
       onEnterChat(ref) {
         chat.noteKind(ref.chatId, ref.kind);
-        void roomsReady().then(() => {
-          if (stopped || !owns(ref.chatId)) return;
+        void ready.then(() => {
+          if (stopped) return;
+          cleanup.schedule(ref, CLEANUP_AFTER_OPEN_MS);
           history.refresh(ref.chatId);
           void injector.prepare(ref);
-          cleanup.schedule(ref, 'chat-open', CLEANUP_AFTER_OPEN_MS);
           // An extraction the app closing cut off is done once the chat is open again.
           extractor.resume(ref.chatId);
         }, ignoreFailedLoad);
       },
       onReply(ref, reply) {
         chat.noteKind(ref.chatId, ref.kind);
-        void roomsReady().then(() => {
-          if (!owns(ref.chatId)) return;
+        void ready.then(() => {
           // The next send reads the log that ends with this reply.
           if (!stopped) {
             history.refresh(ref.chatId);
@@ -285,9 +273,59 @@ export function createApp(platform: Platform): App {
           refiner.onReply(ref, reply);
         }, ignoreFailedLoad);
       },
-      // Decided when the message is sent: one of another plugin's chat, or of a chat not known yet, is not held.
-      owns,
-      warn,
+    },
+    contribution: {
+      position: () => (store.settings.config.position === 'after' ? 'after' : 'before'),
+      defaultOn: () => true,
+      onChange: () => () => {},
+      snapshot(draft) {
+        // A message that already carries an out-of-character note is the user's own instruction: leave it alone.
+        if (stopped || draft.kind !== 'send' || draft.original.includes('OOC:')) return null;
+        const ref: ChatRef = { chatId: draft.room.chatId, kind: draft.room.kind };
+        return {
+          chips: [],
+          current: () => !stopped,
+          // Read as the message leaves, which `prepare` holds until the settings have loaded.
+          get cleanup() {
+            const config = store.settings.config;
+            return config.injectionCleanupEnabled
+              ? { afterTurns: Math.max(1, config.injectionCleanupTurns || 8) }
+              : 'keep';
+          },
+          wait: LORE_WAIT_MS,
+          // A message typed while the data still loads waits for it.
+          prepare(signal) {
+            let holding = true;
+            const release = () => {
+              if (holding) hold(-1);
+              holding = false;
+            };
+            hold(1);
+            signal.addEventListener('abort', release);
+            return ready
+              .then(() => injector.propose(ref, draft.original, draft.prevMessageId))
+              .then((fit): Fit => (room) => {
+                const block = fit(room);
+                return (
+                  block && {
+                    text: block.text,
+                    chips: [
+                      {
+                        id: 'lore',
+                        title: '로어',
+                        origin: 'auto',
+                        text: block.text.trim(),
+                        reason: `이 메시지에 맞는 로어입니다: ${block.names.join(', ')}`,
+                      },
+                    ],
+                    stored: () => block.record(),
+                  }
+                );
+              })
+              .finally(release);
+          },
+        };
+      },
     },
     status: () => shown && shown.text,
     onStatus(listener) {
@@ -307,12 +345,9 @@ export function createApp(platform: Platform): App {
       injectingListeners.add(listener);
       return () => injectingListeners.delete(listener);
     },
-    owns,
-    onOwner: (listener) => rooms?.onChange(listener) ?? (() => {}),
     async stop() {
       stopped = true;
       unwatchAppState?.();
-      unwatchRooms?.();
       extractor.stop();
       converter.stop();
       refiner.stop();

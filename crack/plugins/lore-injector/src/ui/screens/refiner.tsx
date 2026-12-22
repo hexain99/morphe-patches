@@ -161,7 +161,7 @@ function decisionFields(config: Config, ai: Pick<Ai, 'resolve'>): Field[] {
  * The refiner's settings. `custom` is whether the user chose to write the prompt themselves on
  * this visit, which the stored settings cannot tell from a template left as it is.
  */
-export function refinerSections(
+function refinerSections(
   config: Config,
   ai: Pick<Ai, 'resolve'>,
   custom: boolean,
@@ -247,7 +247,7 @@ const STATE_LABELS: Record<RefinerStatus['state'], string> = {
 };
 
 /** What the refiner is doing, as one line. */
-export function refinerStatusLine(status: RefinerStatus, now: number): string {
+function refinerStatusLine(status: RefinerStatus, now: number): string {
   if (!status.at) return '상태: 대기';
   const age = Math.max(0, Math.floor((now - status.at) / 1000));
   return `상태: ${STATE_LABELS[status.state]}${status.detail ? ` · ${status.detail}` : ''} · ${age}초 전`;

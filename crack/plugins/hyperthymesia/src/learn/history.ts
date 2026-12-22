@@ -76,9 +76,8 @@ export const cutShort = (messages: readonly StoredMessage[]): boolean =>
 
 /**
  * The selected history of messages listed oldest first. `typed` gives what the player typed for a
- * message that holds an addition this plugin is editing on or off right now, before its record says
- * so, as before a reroll. Otherwise `additions` holds, by message ID, the exact text this plugin
- * recorded adding to a message, which is taken off its end. A message without text is a placeholder
+ * message that holds blocks the chat plugin added. Otherwise `additions` holds, by message ID, the
+ * exact text earlier versions of this plugin recorded adding to a message, which is taken off its end. A message without text is a placeholder
  * of a reply being written and is left out, and so is everything after an unfinished one.
  */
 export function selectHistory(

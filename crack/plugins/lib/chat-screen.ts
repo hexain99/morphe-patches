@@ -2,7 +2,16 @@
 // components for a chat's settings screen, which load with that screen, and adding a row to that
 // screen.
 import { findDesignSystem, type IconProps } from './crack.ts';
-import { type Component, Fragment, h, useEffect, useState } from './react.ts';
+import {
+  type Component,
+  type Context,
+  Fragment,
+  h,
+  type Node,
+  useContext,
+  useEffect,
+  useState,
+} from './react.ts';
 import { isRecord } from './util.ts';
 
 /** Which of Crack's two chat products a chat belongs to. They have separate message APIs. */
@@ -53,7 +62,7 @@ export function crackExport<Value>(name: string): Value | undefined {
  * Crack loads a module when a component that uses it first renders, which for the component being
  * wrapped is after the wrapper's first render. So this looks again once that render is done.
  */
-export function useCrackComponent<Props>(name: string): Component<Props> | undefined {
+function useCrackComponent<Props>(name: string): Component<Props> | undefined {
   const [, setChecked] = useState(false);
   const component = crackExport<Component<Props>>(name);
   useEffect(() => {
@@ -94,6 +103,72 @@ export function useChatOfSettingsScreen(): ScreenChat | null {
     kind: characterInfo || params.baseSetId ? 'episode' : 'character',
     ...(typeof storyId === 'string' && storyId ? { storyId } : {}),
   };
+}
+
+/**
+ * A hook: the stored message the player is editing in a story chat's input, their own or a reply
+ * (Crack 2.2.12, modules 7100 and 8152), or null. Its fields are as Crack holds them, unchecked.
+ */
+export function useEditedMessage(): { id: unknown; role: unknown; content: unknown } | null {
+  const useDataState = crackExport<() => unknown>('useEpisodeChatDataState');
+  if (!useDataState) return null;
+  try {
+    const state = useDataState();
+    return isRecord(state) && isRecord(state.editingMessage)
+      ? {
+          id: state.editingMessage._id,
+          role: state.editingMessage.role,
+          content: state.editingMessage.content,
+        }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+interface Insets {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+interface ProvidingContext<T> extends Context<T> {
+  Provider: Component<{ value: T; children?: Node }>;
+}
+
+/**
+ * Crack's ChatInput, given as the child, with a bar above it. Crack lets a dragged-up input grow to
+ * 20 dp under the safe area's top (Crack 2.2.12, module 7186), so the input gets a top that is
+ * larger by the bar's height, which keeps the bar on screen above it.
+ */
+export function AboveChatInput(props: { bar: Node; children?: Node }): Node {
+  const [insetsContext] = useState(() =>
+    crackExport<ProvidingContext<Insets | null>>('SafeAreaInsetsContext'),
+  );
+  const insets = insetsContext ? useContext(insetsContext) : null;
+  const [height, setHeight] = useState(0);
+  const ds = findDesignSystem();
+  if (!ds) return h(Fragment, null, props.children);
+  return h(
+    Fragment,
+    null,
+    h(
+      ds.View,
+      {
+        onLayout: (event: { nativeEvent: { layout: { height: number } } }) =>
+          setHeight(event.nativeEvent.layout.height),
+      },
+      props.bar,
+    ),
+    insetsContext && insets
+      ? h(
+          insetsContext.Provider,
+          { value: { ...insets, top: insets.top + height } },
+          props.children,
+        )
+      : props.children,
+  );
 }
 
 /** The section of a chat's settings screen that the plugins that keep a chat's long-term memory share. */

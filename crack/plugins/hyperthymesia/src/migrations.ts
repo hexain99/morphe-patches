@@ -95,5 +95,17 @@ export const migrations: Migration[] = [
     ],
     "folderMillis": 1797874854099,
     "hash": "daf56b67ea9f42fdfc4964dcda05f337188b866777554e27761a0953231fa236"
+  },
+  {
+    "sql": [
+      "PRAGMA foreign_keys=OFF;",
+      "\nCREATE TABLE `__new_delivery` (\n\t`chat_id` text NOT NULL,\n\t`message_id` text NOT NULL,\n\t`addition` text DEFAULT '' NOT NULL,\n\t`reminders` text DEFAULT '[]' NOT NULL,\n\t`excluded` text DEFAULT '[]' NOT NULL,\n\tPRIMARY KEY(`chat_id`, `message_id`)\n);\n",
+      "\nINSERT INTO `__new_delivery`(\"chat_id\", \"message_id\", \"addition\", \"reminders\", \"excluded\") SELECT \"chat_id\", \"message_id\", \"addition\", \"reminders\", \"excluded\" FROM `delivery`;",
+      "\nDROP TABLE `delivery`;",
+      "\nALTER TABLE `__new_delivery` RENAME TO `delivery`;",
+      "\nPRAGMA foreign_keys=ON;"
+    ],
+    "folderMillis": 1797914433710,
+    "hash": "b7cd3dfdcd0e7880f72277cf15ddfd2cb91aa2a2f9acc068a5ba452909d679a4"
   }
 ];

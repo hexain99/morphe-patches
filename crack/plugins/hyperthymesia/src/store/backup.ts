@@ -27,7 +27,7 @@ import {
   span,
 } from '../schema.ts';
 import { type AgeBinary, decrypt, encrypt, isAgeArmor } from '../../../lib/age.ts';
-import { newId } from './graph.ts';
+import { chunks, newId } from './graph.ts';
 import type { Orm } from '../../../lib/database.ts';
 import { isRecord } from '../../../lib/util.ts';
 import { fromBytes, toBytes, type Binary } from '../../../lib/binary.ts';
@@ -128,9 +128,6 @@ export interface MemoryFile {
 /** What packing a file takes of the device's binary methods. */
 export type FileBinary = Pick<Binary, 'utf8Encode' | 'utf8Decode' | 'gzip' | 'gunzip'> & AgeBinary;
 
-/** SQLite takes at most 999 parameters a statement on older Android. */
-const PARAMETERS = 900;
-
 export async function exportMemories(orm: Orm): Promise<MemoryFile> {
   const entries = await Promise.all(
     Object.entries(TABLES).map(
@@ -222,9 +219,6 @@ function readTables(raw: unknown): MemoryTables {
   return result.output;
 }
 
-/** Whether the file's text is encrypted, and needs its password to be read. */
-export const isEncrypted = isAgeArmor;
-
 const passwordBytes = async (binary: FileBinary, password: string) =>
   toBytes(await binary.utf8Encode(password));
 
@@ -270,13 +264,6 @@ export async function readMemoryFile(
     exportedAt: typeof raw.exportedAt === 'number' ? raw.exportedAt : 0,
     tables: readTables(raw.tables),
   };
-}
-
-function chunks<T>(rows: readonly T[], columns: number): T[][] {
-  const size = Math.max(1, Math.floor(PARAMETERS / columns));
-  const out: T[][] = [];
-  for (let at = 0; at < rows.length; at += size) out.push(rows.slice(at, at + size));
-  return out;
 }
 
 const byId = <T extends { id: number }>(rows: readonly T[]) =>

@@ -4,7 +4,7 @@ import { refreshCodexTokens } from './codex.ts';
 import type { Credential } from './credentials.ts';
 
 /** How long before its expiry an access token is renewed. */
-export const RENEW_MARGIN_MS = 60 * 1000;
+const RENEW_MARGIN_MS = 60 * 1000;
 
 /** The sign-in with a new access token. Rejects when the provider turns the refresh token away. */
 export type Renew = (credential: Credential) => Promise<Credential>;

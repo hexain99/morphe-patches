@@ -377,7 +377,6 @@ export function RunContent(props: {
 }) {
   const { run } = props;
   const { Button, Divider, Typo, View } = crack();
-  const [, setAsked] = useState(0);
   const [opened, setOpened] = useState<readonly number[]>([]);
   const status = runStatus(run);
   const steps: Shown[] = [
@@ -411,16 +410,6 @@ export function RunContent(props: {
           <Typo size="sm" fontColor="destructive">
             {run.error.message}
           </Typo>
-        ) : null}
-        {status === 'running' ? (
-          <ButtonRow>
-            <Button
-              label="새로고침"
-              variant="outline"
-              size="small"
-              onPress={() => setAsked((count) => count + 1)}
-            />
-          </ButtonRow>
         ) : null}
       </View>
       <Divider />

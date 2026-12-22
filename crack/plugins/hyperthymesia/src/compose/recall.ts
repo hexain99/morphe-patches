@@ -71,7 +71,7 @@ export const sameClaim = (a: Pick<Entry, 'body'>, b: Pick<Entry, 'body'>): boole
  * was not read. A learned entry is covered also when every message it cites is one of the newest
  * `IN_CONTEXT`, which the story's model reads with the reply however the entry words it.
  */
-export function isCovered(
+function isCovered(
   entry: Pick<Entry, 'body' | 'cites'>,
   draft: string,
   context: ChatContext,

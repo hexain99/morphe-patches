@@ -15,7 +15,7 @@ import { connectionChoice, featureRef, providerOf } from './generate.ts';
 import { apiTypeLabel } from './models.ts';
 
 /** The decision model the settings choose for a Decisions API. OpenAI's serves one model alone. */
-export function decisionModel(config: Config, provider: DecisionProvider): string {
+function decisionModel(config: Config, provider: DecisionProvider): string {
   const chosen =
     provider === 'gemini'
       ? config.refinerDecisionGeminiModel

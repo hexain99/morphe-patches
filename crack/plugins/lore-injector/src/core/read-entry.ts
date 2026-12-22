@@ -106,6 +106,7 @@ const historyEvent: Schema<HistoryEvent> = refine(historyEventFields, (event) =>
   event.summary ? { ...event, summary: event.summary } : undefined,
 );
 
+/** Where an entry sits in the story's order of events. */
 const timeline = object({
   eventTurn: number,
   turnStart: number,
@@ -117,8 +118,6 @@ const timeline = object({
   sceneId: text,
   arcId: text,
 });
-/** Where an entry sits in the story's order of events. */
-export type Timeline = v.InferOutput<typeof timeline>;
 
 const eventTime = object({
   turnStart: number,

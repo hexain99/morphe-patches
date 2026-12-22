@@ -135,7 +135,7 @@ function stableForCompare(value: unknown): unknown {
 }
 
 /** The entry's content as a string, without timestamps and other bookkeeping: equal when a merge changed nothing. */
-export function entryContentSignature(entry: Entry): string {
+function entryContentSignature(entry: Entry): string {
   return JSON.stringify(stableForCompare(entry));
 }
 
@@ -162,7 +162,7 @@ const inPack = (ctx: MergeContext) =>
   ctx.store.db.entries.filter((entry) => entry.packName === ctx.packName);
 
 /** The stored entry that an incoming one is about, found by ID or by how much the two share. */
-export function findExistingForIncoming(ctx: MergeContext, incoming: Entry): LoreEntry | null {
+function findExistingForIncoming(ctx: MergeContext, incoming: Entry): LoreEntry | null {
   if (!incoming.name) return null;
   if (incoming.id != null) {
     const byId = ctx.store.db.entries.get(incoming.id);
@@ -392,7 +392,7 @@ const graphContext = (ctx: MergeContext) => ({
 const SCENE_LISTS = ['participants', 'hooks', 'recallTriggers', 'linkedLore', 'actions'] as const;
 
 /** Applies {"op":"patch"} to the entry it names. Resolves to 1 when the entry changed. */
-export function applyExtractPatchOp(ctx: MergeContext, op: PatchItem): number {
+function applyExtractPatchOp(ctx: MergeContext, op: PatchItem): number {
   const stored = ctx.store.db.entries.get(op.id);
   if (!stored || stored.packName !== ctx.packName) return 0;
   let entry = cloneJson(stored);

@@ -106,27 +106,6 @@ export function select(
   };
 }
 
-export function text(
-  label: string,
-  key: TextSetting,
-  extra: {
-    desc?: string;
-    placeholder?: string;
-    secret?: boolean;
-    multiline?: boolean;
-    trim?: boolean;
-  } = {},
-): Field {
-  const { trim, ...shown } = extra;
-  return {
-    kind: 'text',
-    label,
-    get: (config) => config[key],
-    set: (config, value) => void (config[key] = trim ? value.trim() : value),
-    ...shown,
-  };
-}
-
 export const note = (message: string): Field => ({ kind: 'note', text: message });
 
 export const custom = (key: string, render: (ui: Ui) => Node): Field => ({

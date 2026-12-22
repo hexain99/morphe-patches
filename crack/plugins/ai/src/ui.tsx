@@ -15,7 +15,15 @@ import {
   SelectRow,
   TextRow,
 } from '../../lib/kit.tsx';
-import { Fragment, h, native, type Node, useEffect, useState } from '../../lib/react.ts';
+import {
+  Fragment,
+  h,
+  native,
+  type Node,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from '../../lib/react.ts';
 import { defineScreen, type Navigation, ScreenPage, useVisits } from '../../lib/screen.tsx';
 import { registerSettingRow } from '../../lib/setting-list.ts';
 import type { AiStore } from './ai.ts';
@@ -29,13 +37,12 @@ import {
   type Provider,
   PROVIDER_OPTIONS,
   providerLabel,
-  SETTINGS_TITLE,
 } from './credentials.ts';
 import { affectedBy, type FeatureUse, featureUses } from './features.ts';
 import { type CredentialField, credentialFields, withField } from './fields.ts';
 import { type CustomModel, customModelLabel, providerModelIds } from './models.ts';
 import type { OpenRouterAuthorization } from './openrouter.ts';
-import { CONNECTIONS_TITLE } from './place.ts';
+import { CONNECTIONS_TITLE, SETTINGS_TITLE } from './place.ts';
 import { RunContent, RunsContent } from './runs-ui.tsx';
 import { COVERAGE, RUNS_TITLE, USAGE_TITLE } from './summary.ts';
 import {
@@ -178,7 +185,7 @@ function resetsIn(resetTime: string | undefined, now: number): string {
 }
 
 /** A pool's window, such as "Gemini 5시간: 82% 남음 (2시간 5분 뒤 초기화)". */
-export function quotaLine(reading: QuotaReading, now = Date.now()): string {
+function quotaLine(reading: QuotaReading, now = Date.now()): string {
   return `${POOLS[reading.pool] || reading.pool} ${reading.window === 'weekly' ? '주간' : '5시간'}: ${Math.floor(reading.remaining * 100)}% 남음${resetsIn(reading.resetTime, now)}`;
 }
 
@@ -650,9 +657,13 @@ function UsageScreen(props: { ai: AiStore; navigation: Navigation }) {
   );
 }
 
+/** Draws the screen again each time a tool run starts, says or does something, or ends. A transcript grows in place, so the revision tells that it did. */
+function useLiveRuns(ai: AiStore) {
+  useSyncExternalStore(ai.onRunsChange, ai.runsRevision);
+}
+
 function RunsScreen(props: { ai: AiStore; navigation: Navigation; openRun: (id: number) => void }) {
-  // Runs may have started or ended while another screen covered this one.
-  useVisits(props.navigation);
+  useLiveRuns(props.ai);
   return (
     <ScreenPage title={RUNS_TITLE} navigation={props.navigation}>
       <RunsContent
@@ -666,6 +677,7 @@ function RunsScreen(props: { ai: AiStore; navigation: Navigation; openRun: (id: 
 
 function RunScreen(props: { ai: AiStore; navigation: Navigation; id: number }) {
   const { ai, id } = props;
+  useLiveRuns(ai);
   // Held while the screen is open: newer runs may push it out of those kept.
   const [run] = useState(() => ai.transcripts().find((each) => each.id === id));
   const credential = ai.credentials().find((each) => each.id === run?.credential);

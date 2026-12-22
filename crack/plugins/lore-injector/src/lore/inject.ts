@@ -1,9 +1,8 @@
 // The injection pipeline: given the message the user is sending, find the lore that matters now
-// and return the message with a lore block added. Follows the userscript's inject (injecter-5.js)
+// and offer a lore block to go with it. Follows the userscript's inject (injecter-5.js)
 // step for step; each early return logs why nothing was injected.
 import type { Ai } from '../../../ai/src/api.ts';
 import {
-  buildInjectedMessage,
   buildTemporalRecallBlock,
   eventIdOf,
   planInjectionBudget,
@@ -41,9 +40,9 @@ import {
   type ChatRef,
   type InjLogItem,
   type LoreEntry,
-  type RawChatMessage,
   type TemporalDecision,
 } from '../types.ts';
+import type { RawChatMessage } from '../../../lib/crack-chat.ts';
 import * as prompts from '../upstream/prompts.ts';
 import { charLen, cloneJson, fill } from '../util.ts';
 import { errorMessage, isRecord } from '../../../lib/util.ts';
@@ -68,14 +67,29 @@ export interface InjectorDeps {
   now?: () => number;
 }
 
+/** The lore block a send would add to its message. */
+export interface LoreBlock {
+  /** The block with its wrapper, as it goes next to the message. */
+  text: string;
+  /** The names of the entries in it. */
+  names: string[];
+  /** The block went out: records its mentions and cooldowns and logs it, once. */
+  record(): void;
+}
+
 /**
- * Resolves to the message to send: the input with lore added, or the input unchanged.
- * `prevMessageId` is the newest message the send follows, when Crack names it.
+ * The best block for a send within `room` code points, or null when nothing is added, which is
+ * logged once with the reason. Chooses again for another `room` without searching again.
  */
-export type Inject = (chat: ChatRef, userInput: string, prevMessageId?: string) => Promise<string>;
+export type LoreFit = (room: number) => LoreBlock | null;
 
 export interface Injector {
-  inject: Inject;
+  /**
+   * Counts the send as a turn and searches the lore for it. `prevMessageId` is the newest message
+   * the send follows, when Crack names it. Resolves to what the search offers the
+   * message, for whoever puts the message together to ask with the room it has.
+   */
+  propose: (chat: ChatRef, userInput: string, prevMessageId?: string) => Promise<LoreFit>;
   /**
    * Works out in the background what the chat's next send would otherwise work out while the user
    * waits, from the log `history` read ahead for it. Call it after a refresh; resolves when done.
@@ -464,7 +478,7 @@ export function createInjector(deps: InjectorDeps): Injector {
     const chatKey = chatKeyOf(ref.chatId);
     const config = settings.config;
     const turn = state.incrementTurn(chatKey);
-    cleanup.schedule(ref, 'turn-start', 2500);
+    cleanup.schedule(ref, 2500);
     const activePacks = state.activePacks(chatKey);
     // Extraction is checked before the injection switch, so the lorebook keeps growing with injection off.
     const extractHere = !config.autoOnlyWithPacks || activePacks.length > 0;
@@ -706,8 +720,11 @@ export function createInjector(deps: InjectorDeps): Injector {
     }
   }
 
-  /** Chooses what to add from the ranked rows. Changes nothing: `finish` applies what the outcome earned. */
-  function select(send: Send, ranked: Ranked): Outcome {
+  /**
+   * Chooses what to add from the ranked rows, as a block of at most `room` code points. Changes
+   * nothing: `finish` applies what the outcome earned.
+   */
+  function select(send: Send, ranked: Ranked, room: number): Outcome {
     const { config, chatKey, turn, userInput } = send;
     const activePacks = send.activePacks.slice(0, 8);
 
@@ -751,7 +768,8 @@ export function createInjector(deps: InjectorDeps): Injector {
       };
     }
     const userChars = charLen(userInput);
-    if (userChars >= MAX_INPUT_CHARS - 20) {
+    // A message of its own takes all but 2 of the limit's code points, for the break before it.
+    if (room <= 18) {
       return {
         kind: 'unchanged',
         staleCooldowns,
@@ -767,7 +785,7 @@ export function createInjector(deps: InjectorDeps): Injector {
     const notes = sceneNotes(send, ranked);
     const plan = planInjectionBudget({
       userInput,
-      maxInputChars: MAX_INPUT_CHARS,
+      maxInputChars: userChars + 2 + room,
       entries: lore,
       activeNames: ranked.activeNames,
       sceneTag: notes.sceneTag,
@@ -818,30 +836,26 @@ export function createInjector(deps: InjectorDeps): Injector {
   }
 
   /**
-   * Records what the outcome earned, logs it, and returns the message to send. Before this, every
-   * send counted its turn and started cleanup and extraction. Here a send that reached selection
-   * forgets stale cooldowns, and only an injection records mentions and cooldowns, and queues the
-   * cleanup.
+   * Records what the outcome earned and logs it. Before this, every send counted its turn and
+   * started cleanup and extraction. Here a send that reached selection forgets stale cooldowns, and
+   * only an injection records mentions and cooldowns.
    */
-  function finish(send: Send, outcome: Outcome): string {
+  function finish(send: Send, outcome: Outcome): void {
     if (outcome.staleCooldowns.length) {
       const cooldowns = state.cooldownMap(send.chatKey);
       outcome.staleCooldowns.forEach((id) => delete cooldowns[id]);
       settings.save();
     }
-    if (outcome.kind !== 'injected') {
-      log(send, outcome.why);
-      return send.userInput;
-    }
-    return recordInjection(send, outcome.selection, outcome.plan);
+    if (outcome.kind !== 'injected') return log(send, outcome.why);
+    recordInjection(send, outcome.selection, outcome.plan);
   }
 
   function recordInjection(
     send: Send,
     { ranked, notes, temporalPlan }: Selection,
     plan: InjectionPlan,
-  ): string {
-    const { ref, chatKey, config, turn, userInput } = send;
+  ): void {
+    const { chatKey, turn, userInput } = send;
     const included = Array.from(
       new Map(
         plan.included.concat(temporalPlan.entries).map((entry) => [entry.id, entry]),
@@ -890,19 +904,44 @@ export function createInjector(deps: InjectorDeps): Injector {
         lore: charLen(plan.text || ''),
       },
     });
+  }
 
-    const finalMessage = buildInjectedMessage(userInput, plan.injected, config.position);
-    cleanup.queue(ref, userInput, plan.injected, finalMessage, turn, config.position);
-    return finalMessage;
+  async function propose(
+    ref: ChatRef,
+    userInput: string,
+    prevMessageId?: string,
+  ): Promise<LoreFit> {
+    const { send, skip } = begin(ref, userInput, prevMessageId);
+    if (skip) {
+      finish(send, { kind: 'unchanged', staleCooldowns: [], why: skip });
+      return () => null;
+    }
+    const ranked = await rank(send);
+    let logged = false;
+    return (room) => {
+      const outcome = select(send, ranked, room);
+      if (outcome.kind !== 'injected') {
+        if (!logged) finish(send, outcome);
+        logged = true;
+        return null;
+      }
+      let recorded = false;
+      return {
+        text: outcome.plan.injected,
+        names: outcome.plan.included
+          .concat(outcome.selection.temporalPlan.entries)
+          .map((entry) => entry.name),
+        record() {
+          logged = true;
+          if (!recorded) finish(send, outcome);
+          recorded = true;
+        },
+      };
+    };
   }
 
   return {
-    async inject(ref, userInput, prevMessageId) {
-      const { send, skip } = begin(ref, userInput, prevMessageId);
-      if (skip) return finish(send, { kind: 'unchanged', staleCooldowns: [], why: skip });
-      const ranked = await rank(send);
-      return finish(send, select(send, ranked));
-    },
+    propose,
     async prepare(ref) {
       const messages = await history.peek(ref.chatId);
       const config = settings.config;

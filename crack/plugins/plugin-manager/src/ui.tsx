@@ -11,7 +11,7 @@ import { errorMessage } from '../../lib/util.ts';
 import type { Installed, Manager, Offer } from './manager.ts';
 import { hostOf } from './manifest.ts';
 
-export const TITLE = '플러그인 관리';
+const TITLE = '플러그인 관리';
 /** The ai plugin's row; this row goes after it, or first without that plugin. */
 const AFTER = 'AI 연결 설정';
 

@@ -1,7 +1,7 @@
 // The building blocks of a plugin's settings screens: Crack's components (crack.ts) put together
 // the way its own settings screens put them together, so a screen reads as rows and sections.
 import { crack, type Color, findStepSlider, type TouchEvent } from './crack.ts';
-import { Fragment, h, native, type Node, useRef, useState } from './react.ts';
+import { Fragment, h, native, type Node, useEffect, useRef, useState } from './react.ts';
 
 /** A choice as [label, value]. */
 export type Option = [label: string, value: string];
@@ -445,6 +445,126 @@ export function Stat(props: { label: string; value: string; ok: boolean }) {
         numberOfLines={1}
       >
         {props.value}
+      </Typo>
+    </View>
+  );
+}
+
+/** One row of what `Details` shows under its text: plain text or small chips, under an optional quote. */
+export interface Detail {
+  label: string;
+  value: string | readonly string[];
+  quote?: string;
+}
+
+/** A text with a box of labeled rows about it underneath. */
+export function Details(props: { body: string; details: readonly Detail[] }) {
+  const { Typo, View } = crack();
+  return (
+    <View gap={12} pb={8}>
+      <Typo size="sm">{props.body}</Typo>
+      <View bg="secondary" rounded={12} ph={14} pv={12} gap={8}>
+        {props.details.map((detail, index) => (
+          <View key={index} row gap={14}>
+            <Typo size="xs" fontColor="mutedForeground" style={{ width: 84 }}>
+              {detail.label}
+            </Typo>
+            <View flex gap={2}>
+              {detail.quote ? (
+                <View style={{ borderLeftWidth: 2, paddingLeft: 8 }} borderColor="border">
+                  <Typo size="xs">{`“${detail.quote}”`}</Typo>
+                </View>
+              ) : null}
+              {typeof detail.value === 'string' ? (
+                <Typo
+                  size="xs"
+                  weight={detail.quote ? undefined : 'medium'}
+                  fontColor={detail.quote ? 'mutedForeground' : undefined}
+                >
+                  {detail.value}
+                </Typo>
+              ) : (
+                <View row gap={4} style={{ flexWrap: 'wrap' }}>
+                  {detail.value.map((chip) => (
+                    <View key={chip} border rounded={6} ph={6}>
+                      <Typo size="xs">{chip}</Typo>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The height a medium dialog keeps for itself around its content, in dp: a two-line title, a
+ * two-line description, the buttons, the panel's padding and gaps, and a margin above and below.
+ */
+const DIALOG_CHROME = 320;
+/** The least a dialog's content shows before it scrolls, on a screen too short for the rest. */
+const DIALOG_CONTENT_MIN = 120;
+
+/**
+ * A labeled text and its details, as a medium dialog's content. It grows as tall as the screen
+ * leaves room for under the dialog's title and above its buttons, then scrolls, with its
+ * scrollbar showing that there is more.
+ */
+export function DetailsDialogContent(props: {
+  label: string;
+  body: string;
+  details?: readonly Detail[];
+}) {
+  const { Typo, View } = crack();
+  const { ScrollView, useWindowDimensions } = native();
+  const { height } = useWindowDimensions();
+  return (
+    <ScrollView
+      persistentScrollbar
+      style={{ maxHeight: Math.max(DIALOG_CONTENT_MIN, height - DIALOG_CHROME) }}
+    >
+      <View gap={4}>
+        <Typo size="xs" fontColor="mutedForeground">
+          {props.label}
+        </Typo>
+        {props.details ? (
+          <Details body={props.body} details={props.details} />
+        ) : (
+          <Typo size="sm">{props.body}</Typo>
+        )}
+      </View>
+    </ScrollView>
+  );
+}
+
+const PULSE_MS = 500;
+
+/** A pulsing note of work a plugin does in the background. The first of a row keeps to its right end. */
+export function BusyPill(props: { label: string; first: boolean }) {
+  const { Typo, View } = crack();
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setOn(!on), PULSE_MS);
+    return () => clearTimeout(timer);
+  }, [on]);
+  return (
+    <View
+      pointerEvents="none"
+      row
+      items="center"
+      gap={6}
+      border
+      borderColor="border"
+      rounded={12}
+      bg="card"
+      style={{ marginLeft: props.first ? 'auto' : 0, paddingHorizontal: 10, paddingVertical: 4 }}
+    >
+      <View width={8} height={8} rounded={4} bg="green" style={{ opacity: on ? 1 : 0.35 }} />
+      <Typo size="xs" leading="none" fontColor="mutedForeground" numberOfLines={1}>
+        {props.label}
       </Typo>
     </View>
   );

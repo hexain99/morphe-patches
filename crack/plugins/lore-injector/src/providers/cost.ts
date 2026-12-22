@@ -65,7 +65,7 @@ export interface CostEvent {
   cost?: number;
 }
 
-export function normalizeModel(model: string): string {
+function normalizeModel(model: string): string {
   const m = model.trim().toLowerCase();
   return (m.startsWith('models/') ? m.slice(7) : m).replace(/^(tuned-|ft-)/, '');
 }
@@ -80,7 +80,7 @@ function priceOf(model: string): Price | null {
 }
 
 /** The cost in US dollars, or null for a model without a known price or a call whose tokens the provider did not report. */
-export function computeCost(event: CostEvent): number | null {
+function computeCost(event: CostEvent): number | null {
   if (typeof event.cost === 'number' && Number.isFinite(event.cost) && event.cost >= 0)
     return event.cost;
   if (event.uncounted) return null;

@@ -3,7 +3,6 @@
 // rows in its next save. The userscript keeps the same tables in IndexedDB (Dexie database
 // "lore-injector"), and backup.ts converts between the two.
 import type {
-  CleanupItem,
   EmbeddingRow,
   EncounterRow,
   EntryVersionRow,
@@ -191,7 +190,6 @@ export interface Tables {
   encounters: Table<EncounterRow, Unsaved<EncounterRow>>;
   entryVersions: Table<EntryVersionRow, Unsaved<EntryVersionRow>>;
   snapshots: Table<SnapshotRow, Unsaved<SnapshotRow>>;
-  cleanupQueue: Table<CleanupItem>;
 }
 
 export type TableName = keyof Tables;
@@ -204,11 +202,10 @@ export const TABLE_NAMES: TableName[] = [
   'encounters',
   'entryVersions',
   'snapshots',
-  'cleanupQueue',
 ];
 
 /** The field each table is keyed by. The numbered tables number their rows. */
-export const KEY_FIELDS: Record<TableName, string> = {
+const KEY_FIELDS: Record<TableName, string> = {
   entries: 'id',
   packs: 'name',
   embeddings: 'id',
@@ -216,15 +213,8 @@ export const KEY_FIELDS: Record<TableName, string> = {
   encounters: 'id',
   entryVersions: 'id',
   snapshots: 'id',
-  cleanupQueue: 'id',
 };
-export const NUMBERED: TableName[] = [
-  'entries',
-  'embeddings',
-  'encounters',
-  'entryVersions',
-  'snapshots',
-];
+const NUMBERED: TableName[] = ['entries', 'embeddings', 'encounters', 'entryVersions', 'snapshots'];
 
 export interface Database extends Tables {
   /**
@@ -259,7 +249,6 @@ export function createDatabase(changed: () => void): StoredDatabase {
     encounters: table<'id', EncounterRow, Unsaved<EncounterRow>>('encounters'),
     entryVersions: table<'id', EntryVersionRow, Unsaved<EntryVersionRow>>('entryVersions'),
     snapshots: table<'id', SnapshotRow, Unsaved<SnapshotRow>>('snapshots'),
-    cleanupQueue: table<'id', CleanupItem>('cleanupQueue'),
   };
   const all = Object.values(tables);
 

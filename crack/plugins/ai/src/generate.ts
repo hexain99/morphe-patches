@@ -1,21 +1,12 @@
-// Text generation with the user's own API key or sign-in: the AI SDK's generateText on the model of a
-// connection (sdk.ts), with the options each provider takes, whose prompts and limits follow the lore
-// injector's userscript (callGeminiApi and friends) that they were tuned against. What the SDK does
-// not do is here: the request shapes tried in turn on servers that differ in what they accept, and
-// asking again for an answer without a text.
+// Text generation with the user's own API key or sign-in: one request to the model of a connection
+// (provider.ts), with the options each provider takes, whose prompts and limits follow the lore
+// injector's userscript (callGeminiApi and friends) that they were tuned against, the request
+// shapes tried in turn on servers that differ in what they accept, and asking again for an answer
+// without a text.
 import type { AbortSignalLike } from '@azure/abort-controller';
-import { generateText, Output } from 'ai';
 import { uid } from 'uid/single';
-import { errorMessage, isRecord } from '../../lib/util.ts';
-import {
-  cancelled,
-  isError,
-  logged,
-  missingConnection,
-  reasonWord,
-  retrying,
-  unreadable,
-} from './call.ts';
+import { isRecord } from '../../lib/util.ts';
+import { cancelled, isError, logged, missingConnection, reasonWord, retrying } from './call.ts';
 import { CODEX_INSTRUCTIONS } from './codex.ts';
 import { type Credential, normalizeOpenAIFormat } from './credentials.ts';
 import type { AiFeatureRef } from './features.ts';
@@ -23,7 +14,8 @@ import { type CustomModel, defaultModel, reasoningOverride } from './models.ts';
 import { type ProviderReasoning, providerReasoning } from './reasoning.ts';
 import { createRenew, type Renew } from './renew.ts';
 import type { AiError, AiGeneration, AiResult } from './result.ts';
-import { hostOf, nothingSent, reportedUsage, sdkModel } from './sdk.ts';
+import { type Ask, type AskReasoning, textOf } from './protocol.ts';
+import { hostOf, providerModel } from './provider.ts';
 
 /** What one call asks for. An option for another provider than the credential's is ignored. */
 export interface GenerateOptions {
@@ -83,13 +75,6 @@ export interface Usage {
  */
 export type Generate = (prompt: string, opts: GenerateOptions) => Promise<AiResult<AiGeneration>>;
 
-const SAFETY = [
-  { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
-  { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
-  { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-  { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
-  { category: 'HARM_CATEGORY_CIVIC_INTEGRITY', threshold: 'BLOCK_NONE' },
-];
 const OPENAI_JSON_SYSTEM =
   'Return only valid JSON. Do not output markdown fences, explanations, comments, or trailing text.';
 const DEEPSEEK_JSON_SYSTEM =
@@ -101,11 +86,6 @@ const ANTHROPIC_MAX_TOKENS = 16000;
 /** OpenRouter's normalized reasoning effort levels. A call that names none of them leaves reasoning unset. */
 const OPENROUTER_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
-/** Asks for JSON in the provider's own way and gives the text as it came: the caller parses it. */
-const JSON_TEXT = { ...Output.text(), responseFormat: Promise.resolve({ type: 'json' as const }) };
-
-type TextRequest = Parameters<typeof generateText>[0];
-
 /** One form of a request to try, for servers that differ in what they accept. */
 interface Shape {
   /** Tells it from the request's other shapes, to remember the one a server took. */
@@ -115,8 +95,8 @@ interface Shape {
   /** Whether it uses something a server may reject with a 400, so that the next shape is worth trying. */
   optional: boolean;
   maxOutputTokens?: number;
-  /** The provider's own options, under its name in the SDK. */
-  providerOptions?: TextRequest['providerOptions'];
+  tokenField?: Ask['tokenField'];
+  reasoning?: AskReasoning;
 }
 
 /** Where a chat completions request states the reasoning effort: `reasoning_effort`, `reasoning.effort`, or nowhere. */
@@ -179,10 +159,12 @@ interface Empty {
 
 /** One provider's request. */
 interface ProviderRequest {
-  instructions?: string;
+  /** The system prompts, in order. */
+  system?: string[];
   /** Asks for JSON in every shape. A shape's own `json` is for servers that may not take it. */
   json?: boolean;
   temperature?: number;
+  unfiltered?: boolean;
   /** The shapes each attempt tries in turn. The one a server answered is tried first by later calls with the same `cacheKey`. */
   shapes: Shape[];
   cacheKey?: string;
@@ -215,18 +197,6 @@ const firstOf = (list: unknown): Record<string, unknown> => {
   return isRecord(first) ? first : {};
 };
 
-/** A model that declines says so apart from its answer, in the Chat Completions and Responses formats. The SDK gives it as text. */
-function refusalIn(body: Record<string, unknown>): string {
-  const { message } = firstOf(body.choices);
-  if (isRecord(message) && typeof message.refusal === 'string') return message.refusal;
-  const items = Array.isArray(body.output) ? (body.output as unknown[]).filter(isRecord) : [];
-  const parts = items.flatMap(({ content }) =>
-    Array.isArray(content) ? (content as unknown[]).filter(isRecord) : [],
-  );
-  const refused = parts.find((part) => part.type === 'refusal');
-  return typeof refused?.refusal === 'string' ? refused.refusal : '';
-}
-
 /** A request to a Gemini model, which the Gemini API and Firebase AI Logic take alike. */
 function geminiRequest(
   opts: GenerateOptions,
@@ -236,14 +206,14 @@ function geminiRequest(
 ): ProviderRequest {
   const google = (thinking: typeof thinkingConfig) => ({
     maxOutputTokens: opts.maxOutputTokens ?? undefined,
-    providerOptions: {
-      google: {
-        ...(Object.keys(thinking).length ? { thinkingConfig: { ...thinking } } : {}),
-        ...(opts.unfiltered ? { safetySettings: SAFETY } : {}),
-      },
-    },
+    reasoning: { thinkingConfig: thinking },
   });
-  const request = { json, temperature: opts.temperature, empty: emptyGemini };
+  const request = {
+    json,
+    temperature: opts.temperature,
+    unfiltered: opts.unfiltered,
+    empty: emptyGemini,
+  };
   if (thinkingConfig.thinkingLevel !== 'minimal')
     return { ...request, shapes: only(google(thinkingConfig)) };
   // A model that does not take the "minimal" thinking level is asked with "low".
@@ -265,16 +235,15 @@ function deepSeekRequest(
   const thinking = reasoning.deepSeekThinking !== false;
   return {
     json,
-    instructions: json
-      ? (opts.deepSeekJsonSystemPrompt || '').trim() || DEEPSEEK_JSON_SYSTEM
+    // DeepSeek refuses JSON mode unless a prompt names JSON.
+    system: json
+      ? ['Return JSON.', (opts.deepSeekJsonSystemPrompt || '').trim() || DEEPSEEK_JSON_SYSTEM]
       : undefined,
     shapes: only({
       maxOutputTokens: opts.maxOutputTokens ?? undefined,
-      providerOptions: {
-        deepseek: {
-          thinking: { type: thinking ? 'enabled' : 'disabled' },
-          ...(thinking ? { reasoningEffort: reasoning.deepSeekReasoning ?? 'high' } : {}),
-        },
+      reasoning: {
+        thinking,
+        ...(thinking ? { effort: reasoning.deepSeekReasoning ?? 'high' } : {}),
       },
     }),
     empty: ({ reason, thought }) =>
@@ -290,11 +259,11 @@ function anthropicRequest(
   json: boolean,
 ): ProviderRequest {
   return {
-    instructions: json ? OPENAI_JSON_SYSTEM : undefined,
+    system: json ? [OPENAI_JSON_SYSTEM] : undefined,
     shapes: only({
       maxOutputTokens: opts.maxOutputTokens ?? ANTHROPIC_MAX_TOKENS,
       // Current models think adaptively and take no thinking budget: the effort sets how much.
-      ...(ANTHROPIC_EFFORTS.includes(effort) ? { providerOptions: { anthropic: { effort } } } : {}),
+      ...(ANTHROPIC_EFFORTS.includes(effort) ? { reasoning: { effort } } : {}),
     }),
     empty: emptyClaude,
   };
@@ -313,12 +282,10 @@ function openRouterRequest(
     json: withJson,
     optional: withJson || withReasoning,
     maxOutputTokens: opts.maxOutputTokens ?? undefined,
-    providerOptions: {
-      openrouter: { stream: false, ...(withReasoning && effort ? { reasoning: { effort } } : {}) },
-    },
+    reasoning: withReasoning && effort ? { effort, nested: true } : undefined,
   });
   return {
-    instructions: json ? OPENAI_JSON_SYSTEM : undefined,
+    system: json ? [OPENAI_JSON_SYSTEM] : undefined,
     shapes: [
       ...(json && effort ? [shape(true, true)] : []),
       ...(json ? [shape(true, false)] : []),
@@ -333,11 +300,9 @@ function openRouterRequest(
   };
 }
 
-/** The Responses format's options that state a reasoning effort, whichever model it is: a compatible server's is not in the SDK's list. */
-const responsesEffort = (effort: string) =>
-  effort && !['off', 'default', 'none'].includes(effort)
-    ? { forceReasoning: true, reasoningEffort: effort, reasoningSummary: null }
-    : undefined;
+/** The reasoning effort a Responses request states, when it states one. */
+const responsesEffort = (effort: string): AskReasoning | undefined =>
+  effort && !['off', 'default', 'none'].includes(effort) ? { effort } : undefined;
 
 function openAIRequest(
   opts: GenerateOptions,
@@ -346,11 +311,11 @@ function openAIRequest(
   json: boolean,
 ): ProviderRequest {
   const format = normalizeOpenAIFormat(credential.format);
-  const instructions = json ? OPENAI_JSON_SYSTEM : undefined;
+  const system = json ? [OPENAI_JSON_SYSTEM] : undefined;
   const limit = opts.maxOutputTokens ?? undefined;
   if (format === 'anthropic_messages')
     return {
-      instructions,
+      system,
       shapes: only({ maxOutputTokens: Math.max(1, limit || 4096) }),
       empty: emptyOpenAI,
     };
@@ -362,15 +327,10 @@ function openAIRequest(
       json: withJson,
       optional: withJson || withReasoning,
       maxOutputTokens: limit,
-      providerOptions: {
-        openai: {
-          store: false,
-          ...(instructions ? { instructions } : {}),
-          ...(withReasoning ? reasoning : {}),
-        },
-      },
+      reasoning: withReasoning ? reasoning : undefined,
     });
     return {
+      system,
       shapes: [
         ...(json ? [shape(true, !!reasoning)] : []),
         ...(reasoning ? [shape(false, true)] : []),
@@ -388,7 +348,7 @@ function openAIRequest(
         ? ['nested', 'flat']
         : ['flat', 'nested'];
   return {
-    instructions,
+    system,
     shapes: buildOpenAICompatVariants(json, limit != null, styles).map((variant) => ({
       id: variantId(variant),
       json: variant.withJsonMode,
@@ -396,17 +356,12 @@ function openAIRequest(
         variant.withJsonMode ||
         variant.tokenField === 'max_tokens' ||
         variant.reasoningStyle !== 'none',
-      maxOutputTokens: variant.tokenField === 'max_tokens' ? limit : undefined,
-      providerOptions: {
-        openaiCompatible: {
-          stream: false,
-          ...(variant.tokenField === 'max_completion_tokens' && limit != null
-            ? { max_completion_tokens: limit }
-            : {}),
-          ...(variant.reasoningStyle === 'flat' ? { reasoningEffort: effort } : {}),
-          ...(variant.reasoningStyle === 'nested' ? { reasoning: { effort } } : {}),
-        },
-      },
+      maxOutputTokens: variant.tokenField ? limit : undefined,
+      tokenField: variant.tokenField ?? undefined,
+      reasoning:
+        variant.reasoningStyle === 'none'
+          ? undefined
+          : { effort, nested: variant.reasoningStyle === 'nested' },
     })),
     cacheKey,
     empty: emptyOpenAI,
@@ -415,15 +370,8 @@ function openAIRequest(
 
 /** Codex's backend stores nothing, takes instructions only as a field and requires them, and takes no token limit. */
 const codexRequest = ({ effort = '' }: ProviderReasoning, json: boolean): ProviderRequest => ({
-  shapes: only({
-    providerOptions: {
-      openai: {
-        store: false,
-        instructions: json ? OPENAI_JSON_SYSTEM : CODEX_INSTRUCTIONS,
-        ...responsesEffort(effort),
-      },
-    },
-  }),
+  system: [json ? OPENAI_JSON_SYSTEM : CODEX_INSTRUCTIONS],
+  shapes: only({ reasoning: responsesEffort(effort) }),
   empty: ({ reason }) => `Codex 최종 응답이 비어 있음${bracketed(reason)}`,
 });
 
@@ -441,7 +389,7 @@ function requestOf(
     case 'antigravity':
       return {
         json,
-        instructions: json ? OPENAI_JSON_SYSTEM : undefined,
+        system: json ? [OPENAI_JSON_SYSTEM] : undefined,
         temperature: opts.temperature,
         shapes: only({ maxOutputTokens: opts.maxOutputTokens ?? undefined }),
         empty: emptyGemini,
@@ -477,14 +425,14 @@ export function reasoningFor(
 }
 
 /**
- * The provider's own options that state a reasoning, as the shapes a request with it tries in turn:
+ * How a request states a reasoning, as the shapes a request with it tries in turn:
  * the next is for a server that rejects one that is `optional` with a 400.
  */
 export const reasoningShapes = (
   credential: Credential,
   model: string,
   reasoning: ProviderReasoning,
-): Pick<Shape, 'optional' | 'providerOptions'>[] =>
+): Pick<Shape, 'optional' | 'reasoning'>[] =>
   requestOf({ credential: credential.id, model }, credential, model, reasoning).shapes;
 
 /** The result of a call that was never sent. */
@@ -536,27 +484,27 @@ export function createGenerate(
     const { signal } = opts;
     if (signal?.aborted) return unsent(cancelled());
     const reasoning = reasoningFor(opts, credential, options.customModels?.() ?? []);
-    const sent = nothingSent();
-    const made = sdkModel(
-      {
-        fetch,
-        timeoutMs: opts.timeoutMs ?? 90000,
-        signal,
-        credential,
-        model: opts.model,
-        effort: reasoning.effort,
-        headers:
-          credential.provider === 'openai' &&
-          /(^|\.)opencode\.ai$/i.test(hostOf(credential.baseUrl.trim()))
-            ? openCodeHeaders(opts.scope || 'global')
-            : undefined,
-        renew,
-        warn,
+    let resent = 0;
+    const made = providerModel({
+      fetch,
+      timeoutMs: opts.timeoutMs ?? 90000,
+      signal,
+      credential,
+      model: opts.model,
+      effort: reasoning.effort,
+      headers:
+        credential.provider === 'openai' &&
+        /(^|\.)opencode\.ai$/i.test(hostOf(credential.baseUrl.trim()))
+          ? openCodeHeaders(opts.scope || 'global')
+          : undefined,
+      renew,
+      warn,
+      resent: () => {
+        resent++;
       },
-      sent,
-    );
+    });
     if (isError(made)) return unsent(made);
-    const { id, model } = made;
+    const model = made;
 
     const request = requestOf(
       opts,
@@ -572,28 +520,6 @@ export function createGenerate(
     ];
     const usage: Usage[] = [];
 
-    /** Asks once, in one shape: resolves to the answer, or to why there is none. */
-    async function ask(shape: Shape) {
-      try {
-        return await generateText({
-          model,
-          prompt,
-          instructions: request.instructions,
-          temperature: request.temperature,
-          maxOutputTokens: shape.maxOutputTokens,
-          providerOptions: shape.providerOptions,
-          ...(request.json || shape.json ? { output: JSON_TEXT } : {}),
-          // An answer without a text is asked for again too, so the retries are the plugin's own (call.ts).
-          maxRetries: 0,
-          include: { responseBody: true },
-        });
-      } catch (error) {
-        if (sent.failure) return sent.failure;
-        warn(`The answer cannot be read: ${logged(errorMessage(error))}`);
-        return unreadable(sent.status);
-      }
-    }
-
     /**
      * Tries the request's shapes in turn, going on to the next when a server rejects an optional one
      * with a 400 or answers a JSON one with nothing. An answer without a text is billed like any other.
@@ -602,28 +528,38 @@ export function createGenerate(
       for (let index = 0; ; index++) {
         const shape = shapes[index];
         const more = index < shapes.length - 1;
-        const answer = await ask(shape);
-        if (isError(answer)) {
-          if (answer.status === 400 && shape.optional && more) continue;
-          return answer;
+        const asked = await model.ask(
+          {
+            system: request.system ?? [],
+            temperature: request.temperature,
+            maxOutputTokens: shape.maxOutputTokens,
+            json: request.json || shape.json,
+            unfiltered: request.unfiltered,
+            tokenField: shape.tokenField,
+            reasoning: shape.reasoning,
+          },
+          model.protocol.start(prompt),
+        );
+        if (isError(asked)) {
+          if (asked.status === 400 && shape.optional && more) continue;
+          return asked;
         }
-        const body = isRecord(answer.response.body) ? answer.response.body : {};
-        const refusal = refusalIn(body);
-        const text = refusal || !answer.text.trim() ? '' : answer.text;
-        const reported = reportedUsage(id, answer.usage);
+        const { answer, body, status } = asked;
+        const written = textOf(answer);
+        // A model that declines says so apart from its answer, and that is no answer.
+        const text = answer.refusal || !written.trim() ? '' : written;
         usage.push(
-          reported.tokens === 'reported'
-            ? reported
+          answer.usage.tokens === 'reported'
+            ? { model: model.id, ...answer.usage }
             : {
-                ...reported,
+                model: model.id,
+                ...answer.usage,
                 inTok: Math.ceil(prompt.length / 4),
                 outTok: Math.ceil(text.length / 4),
                 tokens: 'estimated',
               },
         );
-        // The Responses format says how an answer that is whole ended only as its status.
-        const finishReason =
-          answer.rawFinishReason ?? (typeof body.status === 'string' ? body.status : '');
+        const { finishReason } = answer;
         if (text) {
           if (cacheKey) shapeCache.set(cacheKey, shape.id);
           return { value: { text, ...(finishReason ? { finishReason } : {}) } };
@@ -631,16 +567,16 @@ export function createGenerate(
         if (shape.json && more) continue;
         const feedback = isRecord(body.promptFeedback) ? body.promptFeedback : {};
         const said =
-          refusal || feedback.blockReasonMessage || firstOf(body.candidates).finishMessage;
+          answer.refusal || feedback.blockReasonMessage || firstOf(body.candidates).finishMessage;
         if (typeof said === 'string' && said)
           warn(`The model answered without a text: ${logged(said)}`);
         return {
           code: 'invalid-response',
           message: empty({
             reason: reasonWord(feedback.blockReason || finishReason),
-            thought: !!answer.reasoningText,
+            thought: answer.said.some((each) => each.type === 'reasoning' && !!each.text),
           }),
-          status: sent.status,
+          status,
           retryable: true,
         };
       }
@@ -653,6 +589,6 @@ export function createGenerate(
       signal,
       usage,
     });
-    return { ...result, retries: result.retries + sent.resent };
+    return { ...result, retries: result.retries + resent };
   };
 }

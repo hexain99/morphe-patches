@@ -53,9 +53,9 @@ import {
 import { errorMessage } from '../../../lib/util.ts';
 
 /** How many completed turns one request reads: a run the player asks for always, an automatic one unless the room chose otherwise. */
-export const BATCH_TURNS = 4;
+const BATCH_TURNS = 4;
 /** The most text one request reads, in code points. A batch over it takes fewer turns. */
-export const INPUT_LIMIT = 12000;
+const INPUT_LIMIT = 12000;
 /** How many of the newest messages a wake reads again. */
 const WINDOW = 12;
 /** After this many requests in a row that gave nothing usable, the room waits for the player. */
@@ -140,7 +140,7 @@ export interface LearnerDeps {
   /** Resolves once the database can be used. */
   ready: Promise<void>;
   /** A check that stays true while the room has used this plugin without a break. */
-  claim(chatId: string): () => boolean;
+  uses(chatId: string): boolean;
   choice(chatId: string): LearnChoice | undefined;
   ai?: Pick<Ai, 'ready' | 'connections' | 'generate'>;
   /** The ai plugin's tool loop. Without it every room learns with one request a batch. */
@@ -148,9 +148,12 @@ export interface LearnerDeps {
   history?: HistoryReader;
   facts: Facts;
   graph: Pick<Graph, 'room' | 'rebase'>;
-  /** The exact text this plugin added to the messages of a room, by message ID. Also asked for the rooms a fork's messages are from. */
+  /**
+   * The exact text versions of this plugin before the chat plugin's record added to the messages of
+   * a room, by message ID. Also asked for the rooms a fork's messages are from.
+   */
   additions(chatId: string): Promise<ReadonlyMap<string, string>>;
-  /** What the player typed for a message that holds an addition being edited on or off now, or undefined. */
+  /** What the player typed for a message the chat plugin's record says holds blocks, or undefined. */
   typed(messageId: string, content: string): string | undefined;
   /** What the room learned and may show. */
   known(chatId: string): Promise<readonly Known[]>;
@@ -434,7 +437,7 @@ export function createLearner(deps: LearnerDeps): Learner {
    */
   async function pass(chatId: string, held: Room, everything: boolean): Promise<boolean> {
     const { ai, history, facts } = deps;
-    const ours = deps.claim(chatId);
+    const ours = () => deps.uses(chatId);
     const choice = deps.choice(chatId);
     if (!ours() || !choice || !ai || !history) {
       if (ours() && history) await link(chatId, held, history, ours);

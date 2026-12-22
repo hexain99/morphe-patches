@@ -16,7 +16,7 @@ import { defineScreen, type Navigation, ScreenPage } from '../../lib/screen.tsx'
 import { registerSettingRow } from '../../lib/setting-list.ts';
 import { type Filler, judgeChoice, PLUGIN, type Settings, writerChoice } from './fill.ts';
 
-export const TITLE = PLUGIN.name;
+const TITLE = PLUGIN.name;
 const SWITCH = '이 채팅에서 잘린 하단 채우기';
 
 /** Crack's ArrowDownSquareStroke icon. */

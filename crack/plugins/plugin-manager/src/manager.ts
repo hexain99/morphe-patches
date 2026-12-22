@@ -16,7 +16,7 @@ import { type Cached, cachedAfter, isFresh, readCached, revalidationHeaders } fr
 import { type Build, isHttps, type Manifest, readManifest } from './manifest.ts';
 
 const DIRECTORY = 'crack-inject/url-plugins';
-export const INDEX_FILE = `${DIRECTORY}/index.json`;
+const INDEX_FILE = `${DIRECTORY}/index.json`;
 /** How long a plugin run in the running app gets to register, checked every POLL_MS. */
 const REGISTER_MS = 3000;
 const POLL_MS = 100;

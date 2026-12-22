@@ -90,6 +90,10 @@ export interface CredentialsExport {
 
 /** What other plugins get (Ai) apart from the helpers, and what only this plugin's own settings screen gets: the credentials and the means to change them. */
 export interface AiStore extends Omit<Ai, keyof AiHelpers | keyof AiPicker> {
+  /** Calls back each time a tool run starts, its transcript grows, or it ends. Returns the unsubscribe. */
+  onRunsChange: (listener: () => void) => () => void;
+  /** Another number after each such change. The transcripts themselves change in place. */
+  runsRevision: () => number;
   /** The credentials as they are now, with what a request is made with. Other plugins get `connections()`. */
   credentials(): readonly Credential[];
   /** Adds an empty credential for the provider, named after it, and returns it. */
@@ -280,6 +284,12 @@ export function createAi(platform: AiPlatform): AiStore {
   const features = createFeatures(warn);
   const usage = createUsageSummary();
   const transcripts: AgentTranscript[] = [];
+  const runListeners = new Set<() => void>();
+  let runsRevision = 0;
+  function runsChanged() {
+    runsRevision++;
+    for (const listener of runListeners) listener();
+  }
 
   /**
    * A call as plugins make it: the answers the provider billed are counted, under the connection as
@@ -476,9 +486,16 @@ export function createAi(platform: AiPlatform): AiStore {
         record(transcript) {
           transcripts.push(transcript);
           if (transcripts.length > KEPT_RUNS) transcripts.shift();
+          runsChanged();
         },
+        changed: runsChanged,
       }),
     ),
     transcripts: () => [...transcripts],
+    runsRevision: () => runsRevision,
+    onRunsChange(listener) {
+      runListeners.add(listener);
+      return () => runListeners.delete(listener);
+    },
   };
 }

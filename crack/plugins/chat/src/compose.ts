@@ -33,8 +33,18 @@ export type Composition =
   /** The text and the picks do not fit together. `required` are the plugins whose picks reserved space, `over` how many code points too many. */
   | { held: true; over: number; required: readonly string[] };
 
+/** The message the text makes with the blocks, which are in the order their texts appear. */
+export const assemble = (original: string, blocks: readonly Placed[]): string =>
+  [
+    ...blocks.filter((placed) => placed.position === 'before').map((placed) => placed.block.text),
+    original,
+    ...blocks.filter((placed) => placed.position === 'after').map((placed) => placed.block.text),
+  ]
+    .filter(Boolean)
+    .join(SEPARATOR);
+
 /** The minimum when it reserves space: one with text that holds only what the player picked. */
-function reserved(minimum: Block | undefined): Block | undefined {
+export function reserved(minimum: Block | undefined): Block | undefined {
   if (!minimum?.text.trim() || !minimum.chips.length) return undefined;
   return minimum.chips.every((chip) => chip.origin === 'manual') ? minimum : undefined;
 }
@@ -71,14 +81,7 @@ export function compose(
       return block ? [{ id: source.id, position, block }] : [];
     });
   const blocks = () => [...side('before'), ...side('after')];
-  const render = () =>
-    [
-      ...side('before').map((placed) => placed.block.text),
-      original,
-      ...side('after').map((placed) => placed.block.text),
-    ]
-      .filter(Boolean)
-      .join(SEPARATOR);
+  const render = () => assemble(original, blocks());
 
   for (const source of priority) {
     const minimum = reserved(source.minimum);

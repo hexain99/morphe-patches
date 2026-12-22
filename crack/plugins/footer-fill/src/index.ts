@@ -19,7 +19,7 @@ import {
   nativeCrackRequest,
   nativeShowMessage,
   toMessage,
-} from '../../lore-injector/src/platform/crack.ts';
+} from '../../lib/crack-chat.ts';
 import { createFiller, featuresOf, PLUGIN, readSettings, type Settings } from './fill.ts';
 import { migrations } from './migrations.ts';
 import { installSettingsUi } from './ui.tsx';

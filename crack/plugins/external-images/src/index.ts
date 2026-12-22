@@ -14,7 +14,7 @@
 // Image hosts get plain image requests from Crack's image loader and nothing else.
 import { useAi } from '../../ai/src/api.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
-import { nativeCrackRequest } from '../../lore-injector/src/platform/crack.ts';
+import { nativeCrackRequest } from '../../lib/crack-chat.ts';
 import { DRAFT_FEATURE, PLUGIN } from './draft-screen.tsx';
 import { AI_TITLE, TITLE } from './editor.tsx';
 import { migrations } from './migrations.ts';

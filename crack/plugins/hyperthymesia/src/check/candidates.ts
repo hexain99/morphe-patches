@@ -30,7 +30,7 @@ export interface Pair {
 /** How many of a sentence's words an entry must hold. */
 const WORDS_NEEDED = 2;
 /** The most pairs one reply is checked for. */
-export const PAIRS = 3;
+const PAIRS = 3;
 /** How many sentences before a sentence go with it, and how many after. */
 const BEFORE = 2;
 const AFTER = 1;

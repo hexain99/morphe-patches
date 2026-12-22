@@ -1,7 +1,7 @@
-// How requests go out for a ChatGPT or Antigravity sign-in. The SDK's provider
-// writes a request of the OpenAI Responses or the Gemini format for an address of its own; here it
-// is sent as the sign-in's CLI sends it, with the sign-in's access token, and the stream that
-// answers is given back as the one JSON answer the provider reads.
+// How requests go out for a ChatGPT or Antigravity sign-in. provider.ts writes a request of the
+// OpenAI Responses or the Gemini format; here it is sent as the sign-in's CLI sends it, with the
+// sign-in's access token, and the stream that answers is given back as the one JSON answer the
+// format reads.
 import type { AbortSignalLike } from '@azure/abort-controller';
 import { errorMessage, isRecord } from '../../lib/util.ts';
 import {
@@ -21,15 +21,15 @@ import {
   joinAntigravityStream,
 } from './antigravity-request.ts';
 
-/** A request of an SDK provider: always a POST. */
-export interface SdkRequest {
+/** A request to a model: always a POST. */
+export interface Outgoing {
   url: string;
   headers: Record<string, string>;
   body: string;
 }
 
-/** Sends one request of an SDK provider, and resolves to its answer or to why there is none. Never rejects. */
-export type Send = (request: SdkRequest) => Promise<Answered | AiError>;
+/** Sends one request, and resolves to its answer or to why there is none. Never rejects. */
+export type Send = (request: Outgoing) => Promise<Answered | AiError>;
 
 export interface SignIn {
   fetch: typeof globalThis.fetch;
@@ -59,7 +59,7 @@ function parse(body: string): Record<string, unknown> {
  */
 function signedSend(
   signIn: SignIn,
-  attempt: (signedIn: Credential, request: SdkRequest) => Promise<Answered | AiError>,
+  attempt: (signedIn: Credential, request: Outgoing) => Promise<Answered | AiError>,
   renewalFailed: string,
 ): Send {
   let signedIn = signIn.credential;

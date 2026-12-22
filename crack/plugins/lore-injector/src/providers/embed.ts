@@ -32,7 +32,7 @@ export interface EmbeddingOpts {
 /** Resolves to one unit-length vector per text. Rejects when the API fails. */
 export type EmbedTexts = (texts: string[], opts?: EmbeddingOpts) => Promise<number[][]>;
 
-export function normalizeVector(vector: number[]): number[] {
+function normalizeVector(vector: number[]): number[] {
   let norm = 0;
   for (let i = 0; i < vector.length; i++) norm += vector[i] * vector[i];
   norm = Math.sqrt(norm);

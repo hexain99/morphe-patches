@@ -3,7 +3,7 @@
 // as a story chat's own screen does.
 import type { Component } from '../../lib/react.ts';
 
-export const HIDE_ADULT_RECENTS_PLUGIN = 'hide-adult-recents';
+const HIDE_ADULT_RECENTS_PLUGIN = 'hide-adult-recents';
 
 export interface HideAdultRecents {
   /**

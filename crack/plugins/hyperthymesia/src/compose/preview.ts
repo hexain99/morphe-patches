@@ -54,6 +54,12 @@ export interface Preview {
   problem: 'stale' | 'over' | null;
 }
 
+/** Why picks hold a message, for the player to read. */
+export const PROBLEMS = {
+  stale: '고른 기억이 바뀌었거나 이 채팅에서 빠졌습니다. 빼거나 다시 골라 주세요.',
+  over: '고른 기억이 한도를 넘습니다. 하나를 빼 주세요.',
+};
+
 /** The block the statements make after a draft: two line breaks, then one statement a line between the marks. */
 export const render = (statements: readonly string[]): string =>
   statements.length ? `\n\n${OPEN}\n${statements.join('\n')}\n${CLOSE}` : '';

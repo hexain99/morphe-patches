@@ -20,7 +20,7 @@ export type { Option, OptionGroup };
 export const CUSTOM_MODEL = '_custom';
 
 /** The providers, by the userscript's name for each, which `autoExtApiType` holds. "key" is Gemini with an API key. */
-export const API_TYPES: Option[] = [
+const API_TYPES: Option[] = [
   ['Gemini API Key', 'key'],
   ['DeepSeek', 'deepseek'],
   ['Anthropic API', 'anthropic'],

@@ -9,7 +9,7 @@ import { isRecord } from '../../../../lib/util.ts';
 import type { Screen, Ui } from '../ui.ts';
 
 /** One injection, as lines: when, how much of the input limit it used, and what went in. */
-export function injectionLines(item: InjLogItem): string[] {
+function injectionLines(item: InjLogItem): string[] {
   const lines = [`${item.turn}턴 (${item.time})`];
   if (item.totalChars && item.maxChars) {
     const percent = Math.round((item.totalChars / item.maxChars) * 100);
@@ -44,14 +44,14 @@ function timingLine(timings: unknown): string {
   return [seconds(timings.total), ...steps].join(' · ');
 }
 
-export function extractionLine(item: ExtLogItem): string {
+function extractionLine(item: ExtLogItem): string {
   return `[${item.time}] ${item.isManual ? '수동' : '자동'} - ${item.status} (${item.count || 0}개)${item.error ? ` · ${item.error}` : ''}`;
 }
 
 const MAX_SHOWN_CORRECTION = 300;
 
 /** One checked reply, as lines: when and how it ended, why, the corrected reply, and the call. */
-export function refinementLines(item: RefLogItem): string[] {
+function refinementLines(item: RefLogItem): string[] {
   const lines = [`[${item.time}] ${item.isPass ? '통과' : item.isError ? '에러' : '교정됨'}`];
   if (item.isError && item.result) lines.push(item.result);
   if (item.reason) lines.push(item.reason);
@@ -120,7 +120,7 @@ function LogSection<Item>(props: {
 }
 
 /** One contradiction, as lines: the entry, how its status changed, and when. */
-export function contradictionLines(item: Contradiction): string[] {
+function contradictionLines(item: Contradiction): string[] {
   return [
     item.name,
     `"${item.oldStatus}" → "${item.newStatus}"`,

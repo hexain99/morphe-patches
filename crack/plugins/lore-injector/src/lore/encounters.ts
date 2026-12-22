@@ -8,7 +8,7 @@ function orderedPair(char1: string, char2: string): [string, string] {
   return [first, second];
 }
 
-export function findEncounter(
+function findEncounter(
   db: Database,
   char1: string,
   char2: string,

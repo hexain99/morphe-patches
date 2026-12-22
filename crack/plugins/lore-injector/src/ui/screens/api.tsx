@@ -113,7 +113,7 @@ function reasoningFields(config: Config, name: string, feature: ThinkingFeature)
   return fields;
 }
 
-export function apiSections(
+function apiSections(
   config: Config,
   ai: Pick<Ai, 'resolve' | 'models'>,
 ): { connection: FieldSection; rest: FieldSection[] } {

@@ -88,7 +88,7 @@ export interface Converter {
 }
 
 /** A page's text, as the userscript takes it: scripts, styles, and tags out, entities blanked, runs of empty lines shortened. */
-export function htmlToText(html: string): string {
+function htmlToText(html: string): string {
   return html
     .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
     .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')

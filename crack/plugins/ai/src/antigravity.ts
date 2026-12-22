@@ -108,7 +108,7 @@ function routesOf(model: string): string[] {
  * The catalog models a fetchAvailableModels answer offers, as their IDs. The answer maps routes,
  * such as "gemini-4-carbon-high", to their details, and lists only those the account can call.
  */
-export function offeredModels(answer: unknown): string[] {
+function offeredModels(answer: unknown): string[] {
   const routes = isRecord(answer) && isRecord(answer.models) ? answer.models : {};
   return ANTIGRAVITY_MODELS.map(([, id]) => id).filter((id) =>
     routesOf(id).some((route) => Object.prototype.hasOwnProperty.call(routes, route)),
@@ -202,7 +202,7 @@ function param(query: string, name: string): string | null {
  * The authorization code in what the user pasted: the address the browser was sent to, or the code
  * alone. Throws a message for the user when it is neither, or belongs to another sign-in.
  */
-export function codeFrom(pasted: string, authorization: Authorization): string {
+function codeFrom(pasted: string, authorization: Authorization): string {
   const input = pasted.trim();
   if (!input) throw new Error('주소를 붙여넣을 것');
   if (!/^https?:\/\//i.test(input)) {

@@ -14,7 +14,7 @@ function clampText(text: string, max: number): string {
 
 export type Summary = Required<SummaryLevels>;
 
-export function normalizeSummaryValue(
+function normalizeSummaryValue(
   summary: string | SummaryLevels | undefined,
   name = '',
   state = '',

@@ -63,7 +63,7 @@ const ADDRESS = /^https:\/\/([^/?#{}\s]+)(?:[/?#]|$)/;
 const SIRAN_LINK = /^https?:\/\/(?:www\.)?si-ran\.com\/preview\/?(?:\?([^#]*))?/;
 
 /** The distinct placeholder names of a template, in the order they first appear. */
-export function placeholdersOf(template: string): string[] {
+function placeholdersOf(template: string): string[] {
   const names: string[] = [];
   template.replace(PLACEHOLDER, (whole, name: string) => {
     if (!names.includes(name)) names.push(name);

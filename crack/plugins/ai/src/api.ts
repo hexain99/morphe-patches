@@ -167,7 +167,7 @@ export interface Ai extends AiHelpers, AiPicker {
   embed: Embed;
 }
 
-export const AI_PLUGIN = 'ai';
+const AI_PLUGIN = 'ai';
 
 /**
  * The ai plugin's API as it runs now. Throws an error that says why when the plugin is not in the

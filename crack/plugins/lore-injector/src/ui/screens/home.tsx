@@ -20,7 +20,7 @@ export interface StatusChip {
 }
 
 /** The overview at the top, of what the chat uses. */
-export function homeStatus(app: App, chat: ChatRef): StatusChip[] {
+function homeStatus(app: App, chat: ChatRef): StatusChip[] {
   const { settings, db } = app.store;
   const config = settings.config;
   const chips: StatusChip[] = [];
@@ -57,7 +57,7 @@ export function homeStatus(app: App, chat: ChatRef): StatusChip[] {
   return chips;
 }
 
-export function homeSections(config: Config): FieldSection[] {
+function homeSections(config: Config): FieldSection[] {
   const customFormat = (config.oocFormat || 'custom') === 'custom';
   return [
     {

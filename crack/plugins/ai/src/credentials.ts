@@ -4,7 +4,7 @@
 // are that feature's own settings as well.
 import * as v from 'valibot';
 import { isRecord } from '../../lib/util.ts';
-import { SETTINGS_PLACE, SETTINGS_TITLE } from './place.ts';
+import { SETTINGS_PLACE } from './place.ts';
 import { lineField, listById, record, textField } from './util.ts';
 
 export const PROVIDERS = [
@@ -28,7 +28,6 @@ export const providerSchema = v.picklist(PROVIDERS);
 /** How an OpenAI-compatible server is called: at the URL as typed, or at the path of one of three APIs under it. */
 export type OpenAIFormat = 'custom' | 'chat_completions' | 'responses' | 'anthropic_messages';
 /** Which Gemini API a Firebase project calls. */
-export type FirebaseBackend = v.InferOutput<typeof firebaseBackendSchema>;
 const firebaseBackendSchema = v.picklist(['googleAI', 'vertexAI']);
 
 /** The providers as a settings screen offers them, as [label, value]. */
@@ -190,8 +189,6 @@ export function firebaseApp(firebaseConfig: string): {
     appId: line(config.appId),
   };
 }
-
-export { SETTINGS_PLACE, SETTINGS_TITLE };
 
 /**
  * Why a provider cannot be asked to write with a credential, for the user to read, or '' when it

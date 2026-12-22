@@ -3,7 +3,6 @@
 // All of it is read in the background, when the chat's composer shows, when a reply has finished,
 // and when a rule or a pin changed, and never while a message is typed or sent. What was read for a
 // room that has switched plugins since is thrown away.
-import type { RoomChoice } from '../api.ts';
 import type { ChatContext, NativeMemory, Turn } from '../compose/recall.ts';
 import type { RoomView } from '../store/view.ts';
 import { errorMessage } from '../../../lib/util.ts';
@@ -35,7 +34,8 @@ export interface Sessions {
 }
 
 export interface SessionDeps {
-  choices: Pick<RoomChoice, 'claim'>;
+  /** Whether the chat uses this plugin. */
+  uses(chatId: string): boolean;
   prepare(chatId: string): Promise<RoomView>;
   /** Without a reader nothing of the chat is read, and nothing counts as already said. */
   reader?: ChatReader;
@@ -63,7 +63,7 @@ export function createSessions(deps: SessionDeps): Sessions {
   const listeners = new Set<(chatId: string) => void>();
 
   /**
-   * Reads one part for the chat and keeps it when the chat is still this plugin's and still open.
+   * Reads one part for the chat and keeps it when the chat still uses this plugin and is still open.
    * What is held of a part that is not read again, because its read failed or its chat switched
    * plugins, is out of date and is dropped.
    */
@@ -79,7 +79,7 @@ export function createSessions(deps: SessionDeps): Sessions {
       session.reading.set(part, 'again');
       return;
     }
-    const ours = deps.choices.claim(chatId, 'hyperthymesia');
+    const ours = () => deps.uses(chatId);
     session.reading.set(part, 'current');
     const landed = (result: { value: T } | null) => {
       const state = session.reading.get(part);

@@ -2,6 +2,7 @@
 // of releases, and rooms, each a chain of checkpoints that pin the releases the room uses. Nothing
 // stored is updated but the two kinds of head, a collection's and a room's, and a head moves only
 // when it is still the one the writer read. What no room reads any more is deleted (sweep.ts).
+import { getTableColumns } from 'drizzle-orm';
 import { and, eq } from 'drizzle-orm/sql';
 import {
   checkpoint,
@@ -37,6 +38,12 @@ export interface RuleDraft {
   title: string;
   body: string;
 }
+
+/** What a release does to one rule. `first` says the rule is new. */
+type RuleChange = { nodeId: string } & (
+  | { op: 'put'; title: string; body: string; first: boolean }
+  | { op: 'remove' }
+);
 
 /** A room's head as a writer read it. */
 export interface RoomHead {
@@ -106,6 +113,8 @@ export interface Graph {
   rules(release: number): Promise<Rule[]>;
   /** Adds a release with the rule in it. Resolves to the collection with its new head. */
   putRule(from: Collection, draft: RuleDraft): Promise<Collection>;
+  /** Adds one release with all the rules in it, each a new one, in their order. */
+  addRules(from: Collection, drafts: readonly Omit<RuleDraft, 'nodeId'>[]): Promise<Collection>;
   /** Adds a release without the rule. */
   removeRule(from: Collection, nodeId: string): Promise<Collection>;
   /** The room's head, or null for a room nothing was stored for. */
@@ -230,6 +239,17 @@ ORDER BY ${FIRST_WRITTEN}`;
 /** An ID that says nothing about what it names. */
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
 
+/** SQLite takes at most 999 parameters a statement on older Android. */
+const PARAMETERS = 900;
+
+/** The rows in runs that one insert of so many columns takes. */
+export function chunks<T>(rows: readonly T[], columns: number): T[][] {
+  const size = Math.max(1, Math.floor(PARAMETERS / columns));
+  const out: T[][] = [];
+  for (let at = 0; at < rows.length; at += size) out.push(rows.slice(at, at + size));
+  return out;
+}
+
 const text = (value: PalaceSqlValue | undefined): string =>
   typeof value === 'string' ? value : '';
 const number = (value: PalaceSqlValue | undefined): number =>
@@ -279,27 +299,29 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
     }));
   }
 
-  /** Adds a release that holds one change, and moves the collection's head to it. */
-  function release(
-    from: Collection,
-    nodeId: string,
-    change: { op: 'put'; title: string; body: string; first: boolean } | { op: 'remove' },
-  ): Promise<Collection> {
+  /** Adds a release that holds the changes, and moves the collection's head to it. */
+  function release(from: Collection, changes: readonly RuleChange[]): Promise<Collection> {
     return orm.transaction(async (tx) => {
       const head = await addCheckpoint(tx, from.head, from.id);
-      if (change.op === 'put' && change.first)
-        await tx.insert(node).values({ id: nodeId, kind: 'rule', predicate: 'rule' });
-      const content = change.op === 'put' ? { title: change.title, body: change.body } : {};
-      await tx.insert(revision).values({
+      const nodes = changes.flatMap((change) =>
+        change.op === 'put' && change.first
+          ? [{ id: change.nodeId, kind: 'rule' as const, predicate: 'rule' }]
+          : [],
+      );
+      for (const rows of chunks(nodes, Object.keys(getTableColumns(node)).length))
+        await tx.insert(node).values(rows);
+      const revisions = changes.map((change, seq) => ({
         checkpointId: head,
-        seq: 0,
+        seq,
         pos: 0,
-        nodeId,
+        nodeId: change.nodeId,
         op: change.op,
-        origin: 'authored',
-        audience: 'public',
-        ...content,
-      });
+        origin: 'authored' as const,
+        audience: 'public' as const,
+        ...(change.op === 'put' ? { title: change.title, body: change.body } : {}),
+      }));
+      for (const rows of chunks(revisions, Object.keys(getTableColumns(revision)).length))
+        await tx.insert(revision).values(rows);
       const moved = await tx
         .update(collection)
         .set({ head })
@@ -338,14 +360,23 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
     },
 
     putRule: (from, draft) =>
-      release(from, draft.nodeId ?? newId(), {
-        op: 'put',
-        title: draft.title,
-        body: draft.body,
-        first: !draft.nodeId,
-      }),
+      release(from, [
+        {
+          nodeId: draft.nodeId ?? newId(),
+          op: 'put',
+          title: draft.title,
+          body: draft.body,
+          first: !draft.nodeId,
+        },
+      ]),
 
-    removeRule: (from, nodeId) => release(from, nodeId, { op: 'remove' }),
+    addRules: (from, drafts) =>
+      release(
+        from,
+        drafts.map(({ title, body }) => ({ nodeId: newId(), op: 'put', title, body, first: true })),
+      ),
+
+    removeRule: (from, nodeId) => release(from, [{ nodeId, op: 'remove' }]),
 
     async room(chatId) {
       const rows = await orm.select().from(room).where(eq(room.chatId, chatId));

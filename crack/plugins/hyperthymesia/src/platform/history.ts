@@ -2,10 +2,7 @@
 // /v3/chats/<chatId>/messages, newest first, with the fields that tell turns and reroll variants
 // apart. Reading stops early at a message the caller already holds.
 import type { StoredMessage } from '../learn/history.ts';
-import {
-  type CrackRequest,
-  nativeCrackRequest,
-} from '../../../lore-injector/src/platform/crack.ts';
+import { type CrackRequest, nativeCrackRequest } from '../../../lib/crack-chat.ts';
 import { cursorTrail, isRecord, sleep } from '../../../lib/util.ts';
 
 export interface HistoryReader {

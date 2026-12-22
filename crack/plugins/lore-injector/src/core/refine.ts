@@ -2,6 +2,7 @@
 // checks a reply. Follows the userscript's refiner (its prompts and core modules). Pure functions.
 import type { CallTerm, ChatMessage, LoreEntry } from '../types.ts';
 import * as prompts from '../upstream/prompts.ts';
+import type { ChatMemories } from '../../../lib/crack-chat.ts';
 import { isRecord } from '../../../lib/util.ts';
 import { fill } from '../util.ts';
 
@@ -253,13 +254,6 @@ export function buildRefineContext(logs: ChatMessage[], reply: string, turns: nu
 }
 
 /** Crack's own memory of a chat, by kind, newest first. */
-export interface ChatMemories {
-  goal: string[];
-  shortTerm: string[];
-  longTerm: string[];
-  relationship: string[];
-}
-
 export function formatMemories(memories: ChatMemories): string {
   const sections: [string, string[]][] = [
     ['목표', memories.goal],

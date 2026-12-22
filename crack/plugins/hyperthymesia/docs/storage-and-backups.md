@@ -4,7 +4,7 @@ Hyperthymesia stores authored rules, learned facts, settings, and cached vectors
 
 ## Immutable graph model
 
-- **Collections and rules (`src/store/graph.ts`):** authored rules live in collections. Each save or delete adds a release (a checkpoint with one new revision). Nothing stored is updated except a collection's head and a room's head (and `rewound_from` when a rewind becomes unreachable).
+- **Collections and rules (`src/store/graph.ts`):** authored rules live in collections. Each save or delete adds a release (a checkpoint with one new revision), and importing a story's wiki adds one release with a revision for each rule. Nothing stored is updated except a collection's head and a room's head (and `rewound_from` when a rewind becomes unreachable).
 - **Room heads:** each chat has one head checkpoint. Turning a collection on, off, or to a newer release adds a checkpoint with a pin and moves the head only if it still equals the head that was read.
 - **Foreign keys:** `src/store/open.ts` enables `PRAGMA foreign_keys = ON`, reads the setting back, and refuses to store anything if it is off.
 

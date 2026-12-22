@@ -27,7 +27,7 @@ function formatTime(timestamp: number | undefined): string {
 }
 
 /** One cloud save as a line: when it was made and what is in it. */
-export function backupLabel(item: CloudBackupItem): string {
+function backupLabel(item: CloudBackupItem): string {
   const meta = item.meta;
   const label = meta
     ? (meta.packs || []).slice(0, 4).join(', ') || '로어팩 없음'

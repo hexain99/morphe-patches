@@ -15,7 +15,7 @@ import { timedOut, timeoutSignal } from '../../../lib/timeout.ts';
 import { errorMessage, isRecord } from '../../../lib/util.ts';
 
 export const CLOUD_SAVE_URL = 'https://crack-lore-backup-sync.localai0301.workers.dev';
-export const CLOUD_SAVE_LIMIT = 10;
+const CLOUD_SAVE_LIMIT = 10;
 
 /** What a cloud save says about its backup: the backup's summary and how the payload is packed. */
 export type CloudMeta = Partial<BackupSummary> & {

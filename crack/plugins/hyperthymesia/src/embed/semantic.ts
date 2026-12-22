@@ -10,7 +10,9 @@
 // While a room's entries are encoded, how far they are is in the state for the composer and the
 // pages to show, as is how many had vectors when encoding last left the room, and in an Android notification that keeps the app running until nothing is left
 // to encode. A pack that fails to encode waits for the room's next view, choice, or a retry,
-// and its error clears once it encodes again.
+// and its error clears once it encodes again. A cloud pack is sent several requests of a room's
+// entries at once; when its provider refuses one for its rate limit, the entries wait and are sent
+// again, one request at a time.
 //
 // A draft is encoded on the device too, after it has rested, and compared in memory. Nothing here
 // touches the network except the download the player asks for, and a cloud pack: a room that chose
@@ -21,7 +23,7 @@ import type { BatchItem } from 'drizzle-orm/batch';
 import { and, eq, inArray, like, sql } from 'drizzle-orm/sql';
 import { revision, setting, sharedVector, vectorRef } from '../schema.ts';
 import type { Entry } from '../store/view.ts';
-import type { CloudEncoder, Side } from './cloud.ts';
+import { type CloudEncoder, isRateLimited, type Side } from './cloud.ts';
 import { type Pack, PACKS, passage, spaceOf } from './packs.ts';
 import { digest, dot, pack as packVector, unit, unpack } from './vector.ts';
 import type { BackgroundHold } from '../../../lib/background.ts';
@@ -214,6 +216,16 @@ const PROGRESS_MS = 700;
 export const CLOUD_REST_MS = 800;
 /** The most entries one call to a provider encodes. */
 const CLOUD_BATCH = 32;
+/**
+ * The most requests of a room's entries a provider is sent at once. Crack's HTTP client runs five
+ * to a host at a time, and the fifth stays free for a draft.
+ */
+const CLOUD_PARALLEL = 4;
+/**
+ * How long encoding waits after each refusal in a row for the provider's rate limit. Together they
+ * outlast a limit counted by the minute; a refusal after the last is a failure.
+ */
+const RATE_WAITS_MS: readonly number[] = [5000, 10000, 20000, 40000];
 /** The most revisions one statement reads the vectors of. */
 const READ_BATCH = 500;
 /** The `setting` that holds the AI connection a cloud pack is sent on, after the pack's ID. */
@@ -248,6 +260,16 @@ export function createSemantic(deps: SemanticDeps): Semantic {
   /** The room the player is in, whose entries are encoded first. */
   let focus: string | null = null;
   let working = false;
+  /** Ends encoding's `pause`, to look again at what is to be encoded. */
+  let wake = () => {};
+  const pause = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      wake = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
   /** The packs that failed to encode: their rooms wait for the next view, choice, or retry. */
   const failed = new Set<string>();
   /** The newest text asked about while another is being encoded. */
@@ -418,11 +440,13 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     }).catch((error: unknown) => deps.warn(`Cannot unload the encoder: ${errorMessage(error)}`));
   }
 
-  /** Gives vectors to the entries of the open rooms that have none of their room's pack, one at a time. */
+  /** Gives vectors to the entries of the open rooms that have none of their room's pack, one room at a time. */
   async function work(): Promise<void> {
-    if (working) return;
+    if (working) return wake();
     working = true;
     failed.clear();
+    /** What the provider on a connection allows, which outlives the room it was learned in. */
+    let pace = { connection: '', parallel: 1, refusals: 0, until: 0 };
     try {
       for (;;) {
         const due = [...rooms].flatMap(([chatId, entries]) => {
@@ -443,6 +467,10 @@ export function createSemantic(deps: SemanticDeps): Semantic {
         }
         const { chatId, pack, entries, known, wanted, total } = next;
         const space = spaceOf(pack);
+        const credential = connections.get(pack.id);
+        const connection = `${pack.id} ${credential || ''}`;
+        if (pace.connection !== connection)
+          pace = { connection, parallel: pack.cloud ? CLOUD_PARALLEL : 1, refusals: 0, until: 0 };
         try {
           const revisions = wanted.map((entry) => entry.revision);
           const linked = await orm
@@ -463,13 +491,14 @@ export function createSemantic(deps: SemanticDeps): Semantic {
           const left = wanted.filter((entry) => !known.has(entry.revision));
           let done = total - left.length;
           /**
-           * Whether the room still finds by this pack and has not shown other entries since, closed or
-           * not, and the player did not open a room that waits for vectors: otherwise the rest is
-           * worked out for nothing, or after that room.
+           * Whether the room still finds by this pack on the same connection and has not shown other
+           * entries since, closed or not, and the player did not open a room that waits for vectors:
+           * otherwise the rest is worked out for nothing, or after that room.
            */
           const current = () =>
             (rooms.get(chatId) ?? entries) === entries &&
             packOf() === pack &&
+            connections.get(pack.id) === credential &&
             (focus === null ||
               focus === chatId ||
               !rooms.get(focus)?.some((entry) => !known.has(entry.revision)));
@@ -530,27 +559,58 @@ export function createSemantic(deps: SemanticDeps): Semantic {
           }
           const missed = [...texts];
           if (missed.length && current()) progress(chatId, { pack: pack.id, done, total });
-          let encodedAny = false;
-          for (let at = 0; at < missed.length && current(); at += pack.cloud ? CLOUD_BATCH : 1) {
-            const batch = missed.slice(at, at + (pack.cloud ? CLOUD_BATCH : 1));
-            const encoded = await encode(
-              pack,
-              batch.map(([, { text }]) => text),
-              'passage',
-            );
-            await share(
-              batch.map(([key, { revs }], i) => {
-                const data = packVector(encoded[i]);
-                const vector = unpack(data);
-                if (!vector)
-                  throw new Error(`The encoder gave no usable vector for revision ${revs[0]}`);
-                return [key, data, vector] as const;
-              }),
-            );
-            encodedAny = true;
-            progress(chatId, { pack: pack.id, done, total });
+          const size = pack.cloud ? CLOUD_BATCH : 1;
+          const batches: (typeof missed)[] = [];
+          for (let at = 0; at < missed.length; at += size)
+            batches.push(missed.slice(at, at + size));
+          const errors: unknown[] = [];
+          const running = new Set<Promise<void>>();
+          const send = async (batch: typeof missed) => {
+            const sent = Date.now();
+            try {
+              const encoded = await encode(
+                pack,
+                batch.map(([, { text }]) => text),
+                'passage',
+              );
+              if (sent >= pace.until) pace.refusals = 0;
+              await share(
+                batch.map(([key, { revs }], i) => {
+                  const data = packVector(encoded[i]);
+                  const vector = unpack(data);
+                  if (!vector)
+                    throw new Error(`The encoder gave no usable vector for revision ${revs[0]}`);
+                  return [key, data, vector] as const;
+                }),
+              );
+              progress(chatId, { pack: pack.id, done, total });
+            } catch (error) {
+              if (!isRateLimited(error)) return void errors.push(error);
+              // Requests sent together are refused together, which counts once.
+              if (sent >= pace.until) {
+                if (pace.refusals === RATE_WAITS_MS.length) return void errors.push(error);
+                pace.until = Date.now() + RATE_WAITS_MS[pace.refusals++];
+                pace.parallel = 1;
+              }
+              batches.unshift(batch);
+            }
+          };
+          while (current() && !errors.length && (batches.length || running.size)) {
+            const wait = pace.until - Date.now();
+            if (batches.length && wait <= 0 && running.size < pace.parallel) {
+              const request = send(batches.shift()!).then(() => void running.delete(request));
+              running.add(request);
+              continue;
+            }
+            await Promise.race(batches.length && wait > 0 ? [...running, pause(wait)] : running);
+            wake();
           }
-          if (encodedAny && state.packs.find((each) => each.pack.id === pack.id)?.error)
+          await Promise.all(running);
+          if (errors.length) throw errors[0];
+          if (
+            texts.size < missed.length &&
+            state.packs.find((each) => each.pack.id === pack.id)?.error
+          )
             patch(pack.id, { error: undefined });
           if (packOf() === pack) indexed.forEach((listener) => listener(chatId));
         } catch (error) {
