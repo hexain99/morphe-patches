@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Stop two Hyperthymesia learning runs started at once in one chat from failing, so the second joins the first and both report the same counts'
+time: 2026-12-22T17:59:19.480704005Z

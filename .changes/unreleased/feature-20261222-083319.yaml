@@ -1,0 +1,3 @@
+kind: feature
+body: '**Crack:** Add 붙일 내용과 순서 row to a chat''s 채팅방 설정 that opens 메시지에 붙이는 내용, where each plugin that adds to messages has a switch for the chat and a handle to set its order'
+time: 2026-12-22T08:33:19.053086467Z

@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Keep a cancelled automatic lore extraction waiting until resume instead of starting it again after the delay'
+time: 2026-12-22T17:59:21.488591165Z

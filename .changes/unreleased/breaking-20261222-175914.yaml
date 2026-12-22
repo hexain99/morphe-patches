@@ -1,0 +1,3 @@
+kind: breaking
+body: '**Crack:** Replace the patches for opening the Cracker shop on the web, the 내 작품 tab, and the default app icon with Quality of life, so a saved selection of patches must use the new name and the shop''s shopUrl option is gone'
+time: 2026-12-22T17:59:14.460536303Z

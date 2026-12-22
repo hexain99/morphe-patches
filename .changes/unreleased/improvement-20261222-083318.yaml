@@ -1,0 +1,3 @@
+kind: improvement
+body: '**Crack:** Index Hyperthymesia memories with a cloud model four requests at a time, and retry after a provider''s rate limit instead of stopping with an error'
+time: 2026-12-22T08:33:18.047262488Z
