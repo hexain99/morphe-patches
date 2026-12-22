@@ -183,6 +183,12 @@ upstream commit in `.github/crack.HEAD`, adds or rewrites Changie fragments with
 The workflow reads the upstream URL from `CRACK_SOURCE_URL` and the OpenRouter key from
 `OPENROUTER_API_KEY`.
 
+Each run that brings changes uploads its conversation with the model as the `crack-transcript`
+artifact, encrypted with [age](https://age-encryption.org) to the public key in the repository
+secret `TRANSCRIPT_AGE_RECIPIENT`. To read one, run
+`gh run download <run ID> -n crack-transcript` and
+`age -d -i <private key file> crack-transcript.json.age`.
+
 The filter brings `patches/src`, `extensions`, `palace-gradle-plugin`, `crack/hot-updates`
 (`lkg.json` and `*/lkg.json`), and `crack/plugins` (excluding tests, scripts, `probe/`, and
 `README.md` files). Do not edit those synced Crack files here; change them upstream or the next

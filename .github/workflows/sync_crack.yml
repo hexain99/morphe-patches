@@ -117,12 +117,42 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           RANGE: ${{ steps.merge.outputs.range }}
           PYDANTIC_AI_NO_BANNER: 1
+          CRACK_FRAGMENT_TRANSCRIPT: ${{ runner.temp }}/crack-transcript.json
         run: |
           .github/scripts/crack-change-fragments.py "$RANGE"
           git add .changes/unreleased
           if ! git diff --cached --quiet; then
             git commit -m "chore(Crack): Describe the merged changes for the release notes"
           fi
+
+      # Anyone can download a public repository's artifacts, so only the encrypted transcript is
+      # uploaded. A failed model run leaves one too. Without it, the sync still goes ahead.
+      - name: Encrypt the AI transcript
+        if: "!cancelled() && steps.merge.outputs.merged == 'true'"
+        continue-on-error: true
+        env:
+          # An age or SSH public key. Whoever holds its private key can read the transcripts.
+          RECIPIENT: ${{ secrets.TRANSCRIPT_AGE_RECIPIENT }}
+          TRANSCRIPT: ${{ runner.temp }}/crack-transcript.json
+        run: |
+          [ -f "$TRANSCRIPT" ] || exit 0
+          trap 'rm -f "$TRANSCRIPT"' EXIT
+          if [ -z "$RECIPIENT" ]; then
+            echo "::error::Set the repository secret TRANSCRIPT_AGE_RECIPIENT to an age public key."
+            exit 1
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age
+          age -r "$RECIPIENT" -o "$TRANSCRIPT.age" "$TRANSCRIPT"
+
+      - name: Upload the encrypted AI transcript
+        if: "!cancelled() && steps.merge.outputs.merged == 'true'"
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crack-transcript
+          path: ${{ runner.temp }}/crack-transcript.json.age
+          if-no-files-found: ignore
 
       - name: Setup Java
         if: steps.merge.outputs.merged == 'true'
