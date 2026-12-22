@@ -16,6 +16,9 @@
 // the player deleted its reply. It names no message either, so it is given reminders as a reroll
 // is, only when the chat's last message is the player's.
 //
+// A repair is a reroll the player starts from a continuity flag: it is given what a reroll is, with
+// the flagged entries ahead as automatic reminders, even in a chat whose rerolls otherwise get none.
+//
 // Sending reads only what is in memory and waits on nothing. Cleanup can fail: a reply that never
 // starts, a lost connection, or a refused edit leaves the reminder in the stored message, and the
 // player is told when the edit fails. The edit writes what the player typed when they sent, so it
@@ -53,6 +56,14 @@ export interface Delivery {
   autoPlayed(chatId: string, accepted: boolean): void;
   /** Whether a stored message of the chat can be given picks for the next reroll of its reply. */
   repicks(chatId: string): boolean;
+  /** Whether the chat's newest reply can be regenerated with entries it missed, which needs its permission for reminders. */
+  repairs(chatId: string): boolean;
+  /**
+   * The player asked to regenerate the newest reply with these entries, by node ID, too: the next
+   * reroll is given them ahead of what it recalls, even while rerolls get no reminders otherwise. A
+   * send before that reroll drops them.
+   */
+  repair(chatId: string, nodeIds: readonly string[]): void;
   /**
    * The player confirmed an edit of their message to `text`, with this preview and without the
    * entries of `excluded`. They become what the message holds, and what the next reroll of its reply
@@ -94,6 +105,7 @@ export interface DeliveryDeps {
       picked: readonly { nodeId: string; title: string }[],
       recent: readonly Turn[],
       excluded: readonly string[],
+      repaired?: readonly string[],
     ): Promise<Preview | null>;
   };
   log: {
@@ -160,6 +172,8 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     string,
     { messageId: string; text: string; reminders: Reminder[]; excluded: readonly string[] }
   >();
+  /** Per chat, the entries the player asked its next reroll to be given besides its own. */
+  const repairing = new Map<string, readonly string[]>();
   const listeners = new Set<() => void>();
   const inChips = (preview: Preview): Reminder[] =>
     preview.chips
@@ -230,9 +244,16 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
    * it holds that recalls nothing now. The chat can stop allowing the block while it is recalled, so
    * that is asked again before the edit; a block the message already holds is taken out all the
    * same. `unanswered` is for an autoPlay, which answers that message only when it is the chat's last.
+   * `repaired` are the node IDs of entries the player asked for from a continuity flag.
    */
-  async function attach(chatId: string, held: () => boolean, unanswered = false): Promise<void> {
-    const allowed = () => held() && deps.consented(chatId) && deps.rerolls(chatId);
+  async function attach(
+    chatId: string,
+    held: () => boolean,
+    unanswered = false,
+    repaired: readonly string[] = [],
+  ): Promise<void> {
+    const allowed = () =>
+      held() && deps.consented(chatId) && (repaired.length > 0 || deps.rerolls(chatId));
     const recent = await deps.recent(chatId);
     const index = recent.map((turn) => turn.role).lastIndexOf('user');
     if (index < 0 || (unanswered && index !== recent.length - 1)) return;
@@ -254,7 +275,14 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     const picked = (record?.reminders || []).flatMap(({ nodeId, title, origin }) =>
       origin === 'manual' && nodeId ? [{ nodeId, title }] : [],
     );
-    const preview = await deps.composer.remind(chatId, typed, picked, upTo, record?.excluded || []);
+    const preview = await deps.composer.remind(
+      chatId,
+      typed,
+      picked,
+      upTo,
+      record?.excluded || [],
+      repaired,
+    );
     if (!preview) return;
     const attaches = allowed();
     if (!attaches && typed === content) return;
@@ -324,6 +352,7 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
 
   return {
     outgoing(chatId, message) {
+      repairing.delete(chatId);
       if (!deps.ours(chatId)) return message;
       // A message still waiting for its reply is edited back before the next one goes out.
       cleanWhenDue(chatId, true);
@@ -388,9 +417,12 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
 
     reroll(chatId) {
       rerolls.delete(chatId);
+      const repaired = repairing.get(chatId) || [];
+      repairing.delete(chatId);
       const held = deps.claim(chatId);
-      if (!held() || !deps.consented(chatId) || !deps.rerolls(chatId)) return null;
-      return attach(chatId, held).catch((error: unknown) =>
+      if (!held() || !deps.consented(chatId) || !(repaired.length || deps.rerolls(chatId)))
+        return null;
+      return attach(chatId, held, false, repaired).catch((error: unknown) =>
         deps.warn(`Cannot give a reroll its reminders: ${errorMessage(error)}`),
       );
     },
@@ -418,6 +450,12 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     },
 
     repicks,
+
+    repairs: (chatId) => deps.ours(chatId) && deps.consented(chatId),
+
+    repair(chatId, entries) {
+      repairing.set(chatId, entries);
+    },
 
     confirmed(chatId, messageId, edit) {
       confirmed.delete(chatId);

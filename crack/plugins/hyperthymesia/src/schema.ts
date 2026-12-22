@@ -1,7 +1,7 @@
 // The plugin's tables, from which migrations.mjs writes its migrations.
 //
-// `opt_in` is the per-room choice of memory plugin, apart from everything else, and `inline_consent`
-// the room's separate permission to add reminders to its messages. `delivery` records the addition
+// `opt_in` is the per-room choice of memory plugin, `setting` what every room shares, and
+// `chat_override` a room's own value of the switches it may set for itself. `delivery` records the addition
 // the newest reply to a message was written with. The rest is the memory graph: checkpoints form chains, one per room and one per collection, and every change is
 // a revision that belongs to one checkpoint and is never updated. A room reads the changes along
 // its own chain plus those of the collection releases its chain pins (store/view.ts).
@@ -18,35 +18,22 @@ import {
   unique,
 } from 'drizzle-orm/sqlite-core';
 
-/** The rooms that use this plugin. A room without a row uses the lore injector. */
+/** The rooms whose player chose a memory plugin: this one when `on`, else the lore injector. A room without a row follows the `opt_in.default` setting. */
 export const optIn = sqliteTable('opt_in', {
   chatId: text('chat_id').primaryKey(),
+  on: integer('on', { mode: 'boolean' }).notNull().default(true),
 });
 
-/** The rooms whose player allowed reminders to be added to the messages they send. */
-export const inlineConsent = sqliteTable('inline_consent', {
-  chatId: text('chat_id').primaryKey(),
-});
-
-/** The rooms whose player turned off reminders for rerolls: their rerolls go out at once, with nothing added. */
-export const rerollOptOut = sqliteTable('reroll_opt_out', {
-  chatId: text('chat_id').primaryKey(),
-});
-
-/** The rooms whose player lets a decision model judge, once typing pauses, which reminders the graph links to the draft are about it. */
-export const recallCheck = sqliteTable('recall_check', {
-  chatId: text('chat_id').primaryKey(),
-});
-
-/** The rooms whose player lets automatic recall also search the story's last reply, below the draft's own words. */
-export const replyRecall = sqliteTable('reply_recall', {
-  chatId: text('chat_id').primaryKey(),
-});
-
-/** The rooms whose player lets a decision model check each finished reply against the memories it speaks of. */
-export const replyCheck = sqliteTable('reply_check', {
-  chatId: text('chat_id').primaryKey(),
-});
+/** A room's own value of a switch every other room takes from `setting`: `inline` or `learn`. */
+export const chatOverride = sqliteTable(
+  'chat_override',
+  {
+    chatId: text('chat_id').notNull(),
+    name: text('name').notNull(),
+    on: integer('on', { mode: 'boolean' }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.chatId, table.name] })],
+);
 
 export type DeliveryState = 'sent' | 'cleaned';
 
@@ -79,16 +66,18 @@ export const delivery = sqliteTable(
  * chat was rewritten, taking out what messages the player deleted supported, or the player's reset
  * of everything the room remembered.
  */
-export type CheckpointCause =
-  | 'learn'
-  | 'learn_now'
-  | 'edit'
-  | 'delete'
-  | 'restore'
-  | 'pin'
-  | 'rewind'
-  | 'forget'
-  | 'reset';
+export const CHECKPOINT_CAUSES = [
+  'learn',
+  'learn_now',
+  'edit',
+  'delete',
+  'restore',
+  'pin',
+  'rewind',
+  'forget',
+  'reset',
+] as const;
+export type CheckpointCause = (typeof CHECKPOINT_CAUSES)[number];
 
 /**
  * A checkpoint has one predecessor, except a root. A room's chain has no collection; a collection's
@@ -169,15 +158,7 @@ export const pin = sqliteTable(
   ],
 );
 
-export const NODE_KINDS = [
-  'entity',
-  'scene',
-  'rule',
-  'state',
-  'promise',
-  'report',
-  'knowledge',
-] as const;
+export const NODE_KINDS = ['entity', 'scene', 'rule', 'state', 'promise', 'report'] as const;
 export type NodeKind = (typeof NODE_KINDS)[number];
 
 /** A stable identity. It holds no text that changes or that a search reads. */
@@ -188,6 +169,8 @@ export const node = sqliteTable(
     kind: text('kind').$type<NodeKind>().notNull(),
     predicate: text('predicate').notNull(),
   },
+  // 'knowledge' is a kind the learner no longer writes. SQLite changes a check only by rebuilding
+  // the table, which foreign keys refuse inside a migration's transaction, so the check keeps it.
   (table) => [
     check(
       'node_kind',
@@ -196,7 +179,11 @@ export const node = sqliteTable(
   ],
 );
 
-export type Audience = 'public' | 'restricted';
+export const REVISION_OPS = ['put', 'remove'] as const;
+export type RevisionOp = (typeof REVISION_OPS)[number];
+
+export const ORIGINS = ['authored', 'player', 'scene', 'inferred'] as const;
+export type Origin = (typeof ORIGINS)[number];
 
 /** One change to a node: what it says from this checkpoint on, or that it is gone. Never updated. */
 export const revision = sqliteTable(
@@ -213,9 +200,10 @@ export const revision = sqliteTable(
     nodeId: text('node_id')
       .notNull()
       .references(() => node.id),
-    op: text('op').$type<'put' | 'remove'>().notNull(),
-    origin: text('origin').$type<'authored' | 'player' | 'scene' | 'inferred'>().notNull(),
-    audience: text('audience').$type<Audience>().notNull(),
+    op: text('op').$type<RevisionOp>().notNull(),
+    origin: text('origin').$type<Origin>().notNull(),
+    /** Always 'public'. SQLite drops a column only by rebuilding the table, which foreign keys refuse inside a migration's transaction. */
+    audience: text('audience').$type<'public'>().notNull(),
     title: text('title'),
     body: text('body'),
     value: text('value'),
@@ -237,7 +225,7 @@ export const revision = sqliteTable(
 
 /**
  * A named link from one revision to another node, such as a promise's actor. It belongs to the
- * revision it leaves. `exactRev` pins what the target said, as what somebody knows must.
+ * revision it leaves. `exactRev` pins what the target said, as what a report is about must.
  */
 export const role = sqliteTable(
   'role',
@@ -329,29 +317,13 @@ export const extractionWork = sqliteTable('extraction_work', {
 });
 
 /**
- * The rooms whose player allowed a model to read their completed turns, apart from the room's other
- * choices. `auto` says whether turns are learned as they settle, or only when the player asks, and
- * `holdBack` how many of the newest turns a run the player asks for leaves out, and `turns` how many
- * settled turns an automatic request waits for and reads. The AI connection
- * and model they learn with are one `setting` for every room.
+ * What the plugin keeps for every room, by name: the switches and learning choices every room
+ * shares unless `chat_override` holds its own, the encoder pack rooms find by semantic search with
+ * (`encoder`, '' for none), and the AI connections and models they ask.
  */
-export const learnConsent = sqliteTable('learn_consent', {
-  chatId: text('chat_id').primaryKey(),
-  auto: integer('auto', { mode: 'boolean' }).notNull().default(true),
-  holdBack: integer('hold_back').notNull().default(0),
-  turns: integer('turns').notNull().default(4),
-});
-
-/** What the plugin keeps for every room, by name: the AI connection and model rooms learn with. */
 export const setting = sqliteTable('setting', {
   name: text('name').primaryKey(),
   value: text('value').notNull(),
-});
-
-/** The encoder pack each room finds memories by semantic search with, by the pack's ID. A room without a row finds them by their words only. */
-export const encoderChoice = sqliteTable('encoder_choice', {
-  chatId: text('chat_id').primaryKey(),
-  pack: text('pack').notNull(),
 });
 
 /**

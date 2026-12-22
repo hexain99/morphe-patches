@@ -211,7 +211,7 @@ function SettingsPanel(props: {
       <ModelRows draft={draft} ai={props.ai} purpose="generate" edit={edit} />
       <ModelRows draft={draft} ai={props.ai} purpose="review" edit={edit} />
       {draft.provider === 'gemini' || draft.provider === 'firebase' ? (
-        <Help text="기본값: 작성/압축 3.7 Flash · 검토 3.1 Pro. 3.1 Pro는 결제 설정과 API 접근 권한이 필요할 수 있습니다." />
+        <Help text="기본값: 작성/압축 3.8 Flash · 검토 3.1 Pro. 3.1 Pro는 결제 설정과 API 접근 권한이 필요할 수 있습니다." />
       ) : null}
       <AreaRow
         label="추가 작성/압축 지침 (선택)"

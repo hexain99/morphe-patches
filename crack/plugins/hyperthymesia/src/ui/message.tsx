@@ -16,12 +16,15 @@
 // A reply the continuity check flagged (check/continuity.ts) gets one pill under its text, or under its bubble, while the
 // reply still reads as it was checked. It opens to the sentence and the memory it contradicts, and
 // can be dismissed there. The flag is in memory only, so it is gone after a restart.
+// In a chat that allowed reminders the dialog also repairs the reply: it rerolls it through Crack's
+// own reroll, handleReroll of useEpisodeChatSocketAction (Crack 2.2.12, modules 7986 and 8055),
+// and the reroll is given the flagged memory besides what it recalls (deliver/delivery.ts).
 import type { App } from '../app.ts';
 import type { Flag } from '../check/continuity.ts';
 import { statement } from '../compose/recall.ts';
 import type { Reminder } from '../store/delivery.ts';
 import { inspectSent } from './composer.tsx';
-import { useChatIdOfScreen } from '../../../lib/chat-screen.ts';
+import { crackExport, useChatIdOfScreen } from '../../../lib/chat-screen.ts';
 import { crack, findDesignSystem, showToast } from '../../../lib/crack.ts';
 import {
   type Component,
@@ -67,10 +70,42 @@ function flagged(app: App, chatId: string | null, messageGroup: unknown): Flag |
 const FLAG_LABEL = '연속성 확인 · 1';
 const FLAG_NOTE =
   '판단 모델이 이 문장이 기억과 어긋난다고 보았습니다. 이야기가 실제로 바뀐 것일 수도 있으니 직접 확인해 주세요.';
+const REPAIR_LABEL = '기억 붙여 다시 생성';
+const REPAIR_NOTE = `${REPAIR_LABEL}하면 이 기억을 메시지에 붙여 답변을 다시 생성합니다.`;
+/** Crack's limit of replies to one message, and what its reroll button says past it (Crack 2.2.12, modules 8069 and 8055). */
+const REPLIES_PER_MESSAGE = 5;
+const TOO_MANY_REPLIES = '리롤 횟수를 초과했습니다';
 
-/** Opens a flag: the sentence, the memory it contradicts, and a way to dismiss it. */
-function inspectFlag(app: App, chatId: string, flag: Flag): void {
+/** Crack's reroll, called as its reroll button calls it. */
+type Reroll = (options: Record<string, boolean>) => void;
+
+/** A hook: Crack's reroll of the story chat being drawn, or undefined when it cannot be found. */
+function useReroll(): Reroll | undefined {
+  const useSocketAction = crackExport<() => unknown>('useEpisodeChatSocketAction');
+  if (!useSocketAction) return undefined;
+  try {
+    const action = useSocketAction();
+    return isRecord(action) && typeof action.handleReroll === 'function'
+      ? (action.handleReroll as Reroll)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Opens a flag: the sentence, the memory it contradicts, and a way to dismiss it, and, in a chat
+ * that allowed reminders, to reroll the reply with the memory. `replies` counts the row's replies.
+ */
+function inspectFlag(
+  app: App,
+  chatId: string,
+  flag: Flag,
+  reroll: Reroll | undefined,
+  replies: number,
+): void {
   const { Typo, View, showDialog } = crack();
+  const repairs = reroll !== undefined && app.delivery.repairs(chatId);
   const part = (label: string, text: string) => (
     <View gap={4}>
       <Typo size="xs" fontColor="mutedForeground">
@@ -90,13 +125,23 @@ function inspectFlag(app: App, chatId: string, flag: Flag): void {
     title: '연속성 확인',
     size: 'medium',
     children,
-    description: FLAG_NOTE,
+    description: repairs ? `${FLAG_NOTE} ${REPAIR_NOTE}` : FLAG_NOTE,
     descriptionAlign: 'left',
-    primaryLabel: '닫기',
+    primaryLabel: repairs ? REPAIR_LABEL : '닫기',
     secondaryLabel: '무시',
   }).then(
     (answer) => {
       if (answer === 'secondary') app.continuity?.dismiss(chatId);
+      if (answer !== 'primary' || !repairs) return;
+      if (replies >= REPLIES_PER_MESSAGE) return showToast(TOO_MANY_REPLIES, 'error');
+      app.delivery.repair(chatId, [flag.entry.nodeId]);
+      reroll({
+        hasPressedSituationalPrompt: false,
+        isAutoPlay: false,
+        isContinue: false,
+        isRecommended: false,
+        isReroll: true,
+      });
     },
     (error: unknown) => showToast(errorMessage(error), 'error'),
   );
@@ -112,7 +157,8 @@ interface MessageWrapperProps {
 interface SentRow {
   chatId: string | null;
   reminders: readonly Reminder[];
-  flag?: Flag;
+  /** Opens the flag on the row's reply. */
+  inspect?: () => void;
 }
 
 const NONE: SentRow = { chatId: null, reminders: [] };
@@ -160,12 +206,26 @@ export function installMessageUi(app: App): () => void {
         (onChange) => (app.continuity ? app.continuity.onChange(onChange) : () => {}),
         () => flagged(app, chatId, props.messageGroup),
       );
+      const reroll = useReroll();
       useEffect(() => {
         if (chatId !== null && messageId !== null) app.deliveries.open(chatId);
       }, [chatId, messageId]);
+      const inspect =
+        flag && chatId !== null
+          ? () =>
+              inspectFlag(
+                app,
+                chatId,
+                flag,
+                reroll,
+                Array.isArray(props.messageGroup) ? props.messageGroup.length : 0,
+              )
+          : undefined;
       return (
         <Sent.Provider
-          value={reminders || flag ? { chatId, reminders: reminders || NO_REMINDERS, flag } : NONE}
+          value={
+            reminders || inspect ? { chatId, reminders: reminders || NO_REMINDERS, inspect } : NONE
+          }
         >
           <EpisodeChatMessage {...props} messageGroup={messageGroup} />
         </Sent.Provider>
@@ -176,12 +236,12 @@ export function installMessageUi(app: App): () => void {
     if (!isFunctionComponent<MessageWrapperProps>(Original)) return Original;
     const MessageWrapper: Component<MessageWrapperProps> = Original;
     return function HyperthymesiaMessageWrapper(props: MessageWrapperProps) {
-      const { chatId, reminders, flag } = useContext(Sent);
-      if (chatId !== null && flag && props.role !== 'user' && findDesignSystem()) {
+      const { chatId, reminders, inspect } = useContext(Sent);
+      if (inspect && props.role !== 'user' && findDesignSystem()) {
         return (
           <MessageWrapper {...props}>
             {props.children}
-            <FlagPill key="hyperthymesia-flag" onPress={() => inspectFlag(app, chatId, flag)} />
+            <FlagPill key="hyperthymesia-flag" onPress={inspect} />
           </MessageWrapper>
         );
       }
@@ -203,8 +263,8 @@ export function installMessageUi(app: App): () => void {
     if (!isFunctionComponent<ChatBubbleProps>(Original)) return Original;
     const ChatBubble: Component<ChatBubbleProps> = Original;
     return function HyperthymesiaChatBubble(props: ChatBubbleProps) {
-      const { chatId, reminders, flag } = useContext(Sent);
-      if (chatId === null || (!reminders.length && !flag) || !findDesignSystem())
+      const { chatId, reminders, inspect } = useContext(Sent);
+      if (chatId === null || (!reminders.length && !inspect) || !findDesignSystem())
         return <ChatBubble {...props} />;
       return (
         <Fragment>
@@ -216,7 +276,7 @@ export function installMessageUi(app: App): () => void {
             />
           ) : null}
           <ChatBubble {...props} />
-          {flag ? <FlagPill bubble onPress={() => inspectFlag(app, chatId, flag)} /> : null}
+          {inspect ? <FlagPill bubble onPress={inspect} /> : null}
         </Fragment>
       );
     };

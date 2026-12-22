@@ -11,6 +11,7 @@ import {
   type QuotaReading,
   refreshAntigravityTokens,
 } from './antigravity.ts';
+import { type AgentTranscript, createAgent } from './agent.ts';
 import type { Ai, AiHelpers, AiPicker } from './api.ts';
 import {
   type AiConnection,
@@ -33,13 +34,14 @@ import {
   providerLabel,
   readCredentials,
 } from './credentials.ts';
-import { createGenerate, RENEW_MARGIN_MS } from './generate.ts';
+import { createGenerate } from './generate.ts';
 import {
   type CustomModel,
   customModelOf,
   CUSTOM_MODELS_DOCUMENT,
   readCustomModels,
 } from './models.ts';
+import { createRenew, needsRenewal } from './renew.ts';
 import type { AiResult } from './result.ts';
 import { createUsageSummary, type UsageRow } from './usage.ts';
 import {
@@ -47,7 +49,7 @@ import {
   type OpenRouterAuthorization,
   openRouterAuthorize,
 } from './openrouter.ts';
-import { decrypt, encrypt, isAgeArmor } from '../../lib/age.ts';
+import { type AgeBinary, decrypt, encrypt, isAgeArmor } from '../../lib/age.ts';
 import { type Binary, fromBytes, toBytes } from '../../lib/binary.ts';
 import type { Documents } from '../../lib/documents.ts';
 import type { UserFiles } from '../../lib/user-files.ts';
@@ -67,7 +69,7 @@ export interface AiPlatform {
   /** Where an export is saved and opened from, and what encrypts it. Without them nothing can be exported or imported. */
   files?: {
     userFiles: UserFiles;
-    binary: Pick<Binary, 'utf8Encode' | 'utf8Decode' | 'randomBytes'>;
+    binary: Pick<Binary, 'utf8Encode' | 'utf8Decode'> & AgeBinary;
   };
 }
 
@@ -75,6 +77,9 @@ export interface AiPlatform {
 export const EXPORT_FORMAT = 'ai-connections';
 const EXPORT_VERSION = 1;
 const NOT_AN_EXPORT = 'AI 연결 내보내기 파일이 아님';
+
+/** How many tool runs' transcripts are kept. */
+const KEPT_RUNS = 20;
 
 /** What an export file holds. */
 export interface CredentialsExport {
@@ -243,6 +248,9 @@ export function createAi(platform: AiPlatform): AiStore {
     );
   }
 
+  /** One renewal for every call with a sign-in, whichever kind of call it is. */
+  const renewSignIn = createRenew(fetch, signedIn);
+
   /** An ID not used by any item in `existing`. */
   function uniqueId(existing: readonly { id: string }[]): string {
     for (;;) {
@@ -271,6 +279,7 @@ export function createAi(platform: AiPlatform): AiStore {
   const stored = (id: string) => credentials.find((credential) => credential.id === id);
   const features = createFeatures(warn);
   const usage = createUsageSummary();
+  const transcripts: AgentTranscript[] = [];
 
   /**
    * A call as plugins make it: the answers the provider billed are counted, under the connection as
@@ -333,7 +342,7 @@ export function createAi(platform: AiPlatform): AiStore {
       const now = new Date();
       const bytes = async (text: string) => toBytes(await files.binary.utf8Encode(text));
       const text = await encrypt(
-        async (count) => toBytes(await files.binary.randomBytes(count)),
+        files.binary,
         await bytes(password),
         await bytes(
           JSON.stringify({
@@ -360,7 +369,11 @@ export function createAi(platform: AiPlatform): AiStore {
       const picked = await files.userFiles.openText();
       if (!picked) return null;
       if (!isAgeArmor(picked.text)) throw new Error(NOT_AN_EXPORT);
-      const plain = await decrypt(toBytes(await files.binary.utf8Encode(password)), picked.text);
+      const plain = await decrypt(
+        files.binary,
+        toBytes(await files.binary.utf8Encode(password)),
+        picked.text,
+      );
       let raw: unknown;
       try {
         raw = JSON.parse(await files.binary.utf8Decode(fromBytes(plain)));
@@ -422,11 +435,7 @@ export function createAi(platform: AiPlatform): AiStore {
         signedIn(id, tokens);
         return { ...from, ...tokens };
       };
-      if (
-        !credential.accessToken ||
-        (credential.expiresAt && credential.expiresAt - Date.now() < RENEW_MARGIN_MS)
-      )
-        credential = await renew(credential);
+      if (needsRenewal(credential)) credential = await renew(credential);
       // An access token Antigravity no longer takes: renewed once, and asked again.
       const readings =
         (await fetchAntigravityQuota(fetch, credential, signal)) ||
@@ -452,7 +461,7 @@ export function createAi(platform: AiPlatform): AiStore {
     usage: usage.rows,
     generate: counted(
       createGenerate(fetch, stored, {
-        renewed: signedIn,
+        renew: renewSignIn,
         backoffMs: platform.backoffMs,
         customModels: () => customModels,
         warn,
@@ -460,5 +469,15 @@ export function createAi(platform: AiPlatform): AiStore {
     ),
     decide: counted(createDecide(fetch, stored, { warn })),
     embed: counted(createEmbed(fetch, stored, { backoffMs: platform.backoffMs, warn })),
+    agent: counted(
+      createAgent(fetch, stored, renewSignIn, {
+        warn,
+        record(transcript) {
+          transcripts.push(transcript);
+          if (transcripts.length > KEPT_RUNS) transcripts.shift();
+        },
+      }),
+    ),
+    transcripts: () => [...transcripts],
   };
 }

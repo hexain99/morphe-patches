@@ -76,7 +76,6 @@ namespace margelo::nitro::palace {
       virtual std::shared_ptr<Promise<void>> writeFile(const std::string& path, const std::string& text) = 0;
       virtual std::shared_ptr<Promise<bool>> deleteFile(const std::string& path) = 0;
       virtual std::shared_ptr<Promise<std::optional<std::vector<std::string>>>> listFiles(const std::string& path) = 0;
-      virtual std::string readAssetText(const std::string& name) = 0;
       virtual std::shared_ptr<Promise<std::string>> saveTextToDownloads(const std::string& name, const std::string& text, const std::optional<std::string>& mimeType) = 0;
       virtual std::shared_ptr<Promise<PluginStatus>> pluginStatus() = 0;
       virtual std::shared_ptr<Promise<double>> downloadPlugin(const std::string& url, const std::string& sha256, const std::string& id) = 0;
@@ -88,9 +87,14 @@ namespace margelo::nitro::palace {
       virtual std::shared_ptr<ArrayBuffer> base64Decode(const std::string& text) = 0;
       virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> randomBytes(double count) = 0;
       virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> sha256(const std::shared_ptr<ArrayBuffer>& bytes) = 0;
+      virtual std::shared_ptr<ArrayBuffer> sha256Sync(const std::shared_ptr<ArrayBuffer>& bytes) = 0;
+      virtual std::shared_ptr<ArrayBuffer> hmacSha256Sync(const std::shared_ptr<ArrayBuffer>& key, const std::shared_ptr<ArrayBuffer>& data) = 0;
       virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> pbkdf2Sha256(const std::shared_ptr<ArrayBuffer>& password, const std::shared_ptr<ArrayBuffer>& salt, double iterations, double keyBytes) = 0;
       virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> aesGcmEncrypt(const std::shared_ptr<ArrayBuffer>& key, const std::shared_ptr<ArrayBuffer>& iv, const std::shared_ptr<ArrayBuffer>& data) = 0;
       virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> aesGcmDecrypt(const std::shared_ptr<ArrayBuffer>& key, const std::shared_ptr<ArrayBuffer>& iv, const std::shared_ptr<ArrayBuffer>& data) = 0;
+      virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> scrypt(const std::shared_ptr<ArrayBuffer>& password, const std::shared_ptr<ArrayBuffer>& salt, double n, double r, double p, double keyBytes) = 0;
+      virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> chaCha20Poly1305Encrypt(const std::shared_ptr<ArrayBuffer>& key, const std::shared_ptr<ArrayBuffer>& nonce, const std::shared_ptr<ArrayBuffer>& data) = 0;
+      virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> chaCha20Poly1305Decrypt(const std::shared_ptr<ArrayBuffer>& key, const std::shared_ptr<ArrayBuffer>& nonce, const std::shared_ptr<ArrayBuffer>& data) = 0;
       virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> gzip(const std::shared_ptr<ArrayBuffer>& bytes) = 0;
       virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> gunzip(const std::shared_ptr<ArrayBuffer>& bytes) = 0;
       virtual std::shared_ptr<Promise<SqlRows>> dbQuery(const std::string& id, const std::string& sql, const std::vector<std::variant<nitro::NullType, bool, std::shared_ptr<ArrayBuffer>, std::string, double>>& args, double transaction) = 0;

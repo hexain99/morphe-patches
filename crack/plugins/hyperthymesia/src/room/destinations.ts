@@ -26,18 +26,18 @@ export interface Destination {
   model: string;
   /** For a check the learning connection answers: only the chats that learn ask it. */
   learnersOnly?: boolean;
-  /** For a cloud pack: its title, and how many chats chose it. */
-  pack?: { title: string; rooms: number };
+  /** For a cloud pack: its title. */
+  pack?: { title: string };
 }
 
 export interface Destinations {
-  /** Completed turns: the player's messages and the replies to them. */
+  /** Completed turns: the player's messages and the replies to them, to the learning model, and to a cloud encoder that ranks what the room knows against them. */
   turns: Destination[];
   /** What is being typed, before it is sent. */
   drafts: Destination[];
   /** What rooms remember. */
   memories: Destination[];
-  /** Sentences of finished replies, with the message they answer. */
+  /** Finished replies or their sentences: with the message they answer to a check, or to a cloud encoder for recall or the check. */
   replies: Destination[];
   /** True when rooms learn with a connection that is no longer among the AI connections, so nothing is learned. */
   learnerGone: boolean;
@@ -60,6 +60,8 @@ export interface Chosen {
   decider: string;
   decisionModel: string;
   semantic: SemanticState | undefined;
+  /** Whether chats recall by the story's last reply or check finished replies, which the cloud pack is then sent. */
+  sendsReplies?: boolean;
 }
 
 export function destinationsOf(chosen: Chosen): Destinations {
@@ -85,29 +87,30 @@ export function destinationsOf(chosen: Chosen): Destinations {
           },
         ]
       : [];
-  const rooms = [...(chosen.semantic?.chosen.values() || [])];
-  const cloud = (chosen.semantic?.packs || []).flatMap(
-    ({ pack, installed, credential: id }): Destination[] => {
+  const encoders = (replying: boolean) =>
+    (chosen.semantic?.packs || []).flatMap(({ pack, installed, credential: id }): Destination[] => {
       // What the encoder asks: the pack's chosen connection, and only while it can be asked.
       const credential = pack.cloud && packConnection(credentials, pack.cloud, id);
-      const users = rooms.filter((packId) => packId === pack.id).length;
-      return pack.cloud && installed && credential && usable(credential) && users
+      const used =
+        chosen.semantic?.chosen === pack.id && (!replying || chosen.sendsReplies === true);
+      return pack.cloud && installed && credential && usable(credential) && used
         ? [
             {
               feature: 'semantic',
               credential,
               model: pack.cloud.model,
-              pack: { title: pack.title, rooms: users },
+              pack: { title: pack.title },
             },
           ]
         : [];
-    },
-  );
+    });
+  const cloud = encoders(false);
   return {
-    turns: learning,
+    // A room that learns ranks its memories against the turns with the encoder it finds by.
+    turns: [...learning, ...(learning.length ? cloud : [])],
     drafts: [...check('links'), ...cloud],
     memories: [...learning, ...check('checks'), ...cloud],
-    replies: check('replies'),
+    replies: [...check('replies'), ...encoders(true)],
     learnerGone: !!learn && !learner,
     deciderGone: !!chosen.decider && !decider,
   };
@@ -156,7 +159,6 @@ export function featuresOf(
     chats: {},
     settings,
   });
-  const rooms = [...(chosen.semantic?.chosen.values() || [])];
   const packs = (chosen.semantic?.packs || []).flatMap(
     ({ pack, installed, credential }): AiFeature[] => {
       const { cloud } = pack;
@@ -171,7 +173,6 @@ export function featuresOf(
             : { kind: 'unselected' },
           model: cloud.model,
           sends: sends((each) => each.feature === 'semantic' && each.pack?.title === pack.title),
-          chats: { enabled: rooms.filter((id) => id === pack.id).length },
           settings,
         },
       ];

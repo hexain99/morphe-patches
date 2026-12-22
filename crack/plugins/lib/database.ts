@@ -1,6 +1,6 @@
 // Drizzle ORM on a plugin's own database (api.db). A plugin declares its tables with Drizzle in
 // src/schema.ts, and `npm run migrations` writes the SQL that creates and changes them to
-// <id>/drizzle/ and src/migrations.texts.ts, which `openDatabase` applies.
+// <id>/drizzle/ and src/migrations.ts, which `openDatabase` applies.
 //
 // `orm.transaction(async (tx) => ...)` is Palace's transaction (api.db.transaction): `tx` is Drizzle
 // on it, and the plugin's other calls wait until it ends. A call through tx that fails dooms it, so

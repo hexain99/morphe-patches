@@ -1,7 +1,7 @@
 // The response refiner's texts: its prompt, and how it shows lore and the chat to the model that
 // checks a reply. Follows the userscript's refiner (its prompts and core modules). Pure functions.
 import type { CallTerm, ChatMessage, LoreEntry } from '../types.ts';
-import * as prompts from '../upstream/prompts.texts.ts';
+import * as prompts from '../upstream/prompts.ts';
 import { isRecord } from '../../../lib/util.ts';
 import { fill } from '../util.ts';
 

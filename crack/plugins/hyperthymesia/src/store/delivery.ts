@@ -12,7 +12,8 @@ import { errorMessage, isRecord } from '../../../lib/util.ts';
 export type Reason =
   | { by: 'words' | 'reply'; words: readonly string[] }
   | { by: 'link'; from: { title: string } }
-  | { by: 'meaning' };
+  | { by: 'meaning' }
+  | { by: 'repair' };
 
 /**
  * A reminder a message went out with: its entry, and whether the player picked it. Records older
@@ -30,7 +31,7 @@ export interface Reminder {
 
 function parseReason(value: unknown): Reason | undefined {
   if (!isRecord(value)) return undefined;
-  if (value.by === 'meaning') return { by: 'meaning' };
+  if (value.by === 'meaning' || value.by === 'repair') return { by: value.by };
   if ((value.by === 'words' || value.by === 'reply') && Array.isArray(value.words))
     return {
       by: value.by,

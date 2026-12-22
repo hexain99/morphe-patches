@@ -8,7 +8,6 @@ import com.facebook.react.turbomodule.core.CallInvokerHolderImpl
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
-import java.util.zip.GZIPInputStream
 import javax.crypto.Cipher
 import kotlin.math.abs
 
@@ -108,13 +107,6 @@ internal object Bridge {
     @JvmStatic
     fun listFiles(path: String): Array<String>? = file(path).list()?.apply { sort() }
 
-    /** The texts the plugin build moves out of a plugin's bytecode, such as crack-inject/texts/<id>.json.gz. */
-    @JvmStatic
-    fun readAssetText(name: String): String {
-        val asset = ScriptLoader.context.assets.open(name)
-        return (if (name.endsWith(".gz")) GZIPInputStream(asset) else asset).use { it.readBytes().decodeToString() }
-    }
-
     @JvmStatic
     fun saveTextToDownloads(name: String, text: String, mimeType: String): String = DownloadMethods.saveText(name, text, mimeType)
 
@@ -149,6 +141,12 @@ internal object Bridge {
     fun sha256(bytes: ByteArray): ByteArray = BinaryMethods.sha256(bytes)
 
     @JvmStatic
+    fun sha256Sync(bytes: ByteArray): ByteArray = BinaryMethods.sha256(bytes)
+
+    @JvmStatic
+    fun hmacSha256Sync(key: ByteArray, data: ByteArray): ByteArray = BinaryMethods.hmacSha256(key, data)
+
+    @JvmStatic
     fun pbkdf2Sha256(password: ByteArray, salt: ByteArray, iterations: Double, keyBytes: Double): ByteArray =
         BinaryMethods.pbkdf2Sha256(password, salt, integer(iterations), integer(keyBytes))
 
@@ -157,6 +155,16 @@ internal object Bridge {
 
     @JvmStatic
     fun aesGcmDecrypt(key: ByteArray, iv: ByteArray, data: ByteArray): ByteArray = BinaryMethods.aesGcm(Cipher.DECRYPT_MODE, key, iv, data)
+
+    @JvmStatic
+    fun scrypt(password: ByteArray, salt: ByteArray, n: Double, r: Double, p: Double, keyBytes: Double): ByteArray =
+        BinaryMethods.scrypt(password, salt, integer(n), integer(r), integer(p), integer(keyBytes))
+
+    @JvmStatic
+    fun chaCha20Poly1305Encrypt(key: ByteArray, nonce: ByteArray, data: ByteArray): ByteArray = BinaryMethods.chaCha20Poly1305(true, key, nonce, data)
+
+    @JvmStatic
+    fun chaCha20Poly1305Decrypt(key: ByteArray, nonce: ByteArray, data: ByteArray): ByteArray = BinaryMethods.chaCha20Poly1305(false, key, nonce, data)
 
     @JvmStatic
     fun gzip(bytes: ByteArray): ByteArray = BinaryMethods.gzip(bytes)

@@ -4,7 +4,8 @@
 // An entry qualifies when two of the draft's words are words of the entry, so a name alone, or one
 // shared everyday word, recalls nothing; such an entry is still found with `@`. Of the entries that
 // answer to the same words, only the best one is recalled, and none when two are equally good: the
-// player picks between them with `@`. An entry whose statement the chat already holds is left out.
+// player picks between them with `@`. An entry whose statement the chat already holds is left out,
+// and so is one learned only from messages recent enough that the story's model still reads them.
 //
 // What the draft's words recall brings what the room's graph links to it: the states, promises,
 // scenes, and reports one role away, so a draft about the key also gets who holds it and what was
@@ -37,6 +38,8 @@ export interface ChatContext {
   memory: NativeMemory | null;
   /** The texts of the chat's messages that nothing was learned from yet. */
   tail?: readonly string[];
+  /** The hashes of the chat's messages as the learner last read them, oldest first. */
+  hashes?: readonly string[];
 }
 
 /** How many of the draft's words an entry must hold to be recalled without being picked. */
@@ -45,6 +48,8 @@ const WORDS_NEEDED = 2;
 const LINKED = 3;
 /** The most reminders one draft gets by the words of the reply it answers. */
 const REPLIED = 2;
+/** How many of the chat's newest messages the story's model surely still reads with the next reply. */
+const IN_CONTEXT = 6;
 
 /** The sentence an entry adds to a message: its text on one line. */
 export const statement = (entry: Pick<Entry, 'body'>): string =>
@@ -63,16 +68,19 @@ export const sameClaim = (a: Pick<Entry, 'body'>, b: Pick<Entry, 'body'>): boole
  * player wrote it in the draft, the last exchange or the reply recall searched holds it, or one of
  * Crack's memories that go with every reply does. Only the statement itself counts, never a shared
  * name or similar wording. A long-term memory may not reach the reply, so it covers nothing, and neither does anything that
- * was not read.
+ * was not read. A learned entry is covered also when every message it cites is one of the newest
+ * `IN_CONTEXT`, which the story's model reads with the reply however the entry words it.
  */
 export function isCovered(
-  entry: Pick<Entry, 'body'>,
+  entry: Pick<Entry, 'body' | 'cites'>,
   draft: string,
   context: ChatContext,
   reply = '',
 ): boolean {
   const said = claim(entry);
   if (!said) return true;
+  const seen = context.hashes?.slice(-IN_CONTEXT) || [];
+  if (entry.cites?.length && entry.cites.every((hash) => seen.includes(hash))) return true;
   const lastUser = context.recent
     ? context.recent.map((turn) => turn.role).lastIndexOf('user')
     : -1;
@@ -99,13 +107,15 @@ export interface Near {
 /**
  * Why an entry was recalled without being picked: the words of the draft it shares, as the player
  * wrote them, the words of the story's last reply it shares, the entry the draft's words recalled
- * that the graph links it to, or how semantically close it is.
+ * that the graph links it to, how semantically close it is, or that the player repaired a reply the
+ * continuity check found contradicting it.
  */
 export type Why =
   | { by: 'words'; words: readonly string[] }
   | { by: 'reply'; words: readonly string[] }
   | { by: 'link'; from: Entry }
-  | { by: 'meaning' };
+  | { by: 'meaning' }
+  | { by: 'repair' };
 
 /** An entry recalled without being picked, with why. */
 export interface Recalled {
@@ -181,30 +191,25 @@ function spokenOf(
  * the draft speaks of it all the same; an entry that waits for unlearned turns does not, since its
  * links may have changed with it.
  *
- * `near` are the entries semantically close to the draft, nearest first, each close enough to be
- * recalled without sharing a word with it. Only the nearest is taken, as only the best of the
- * entries that answer to the same words is, and it passes the same checks. Both searches count by
- * rank alone, never by comparing their scores: an entry found both ways is first, and otherwise the
- * nearest entry stands next to the best match by words, before what is linked.
- *
  * `reply` is the story's last reply, in a room that also recalls by it, so a draft that only answers
  * it ("of course") gets what the reply asked about. Its words recall as the draft's do, except for
  * words the draft's own reminders answer to, and at most `REPLIED` such entries go after everything
  * the draft recalls. They bring nothing linked, which only the draft's own words do.
  *
- * `semantic` is given in a room that finds by semantic search alone: no entry is recalled by the
- * words of the draft or the reply. The nearest entry stands first and brings what the graph links to
- * it, as the entries the draft's words speak of do otherwise, and the reply recalls the first entry of
- * `semantic.reply`, the entries close to it, that passes and is not recalled already.
+ * `semantic` is given in a room that finds by semantic search: no entry is recalled by the words of
+ * the draft or the reply. `semantic.near` are the entries semantically close to the draft, nearest
+ * first, and `semantic.reply` those close to the reply, both empty when the text could not be
+ * encoded. Only the nearest entry is taken, as only the best of the entries that answer to the same
+ * words is, and it passes the same checks and brings what the graph links to it. The reply recalls
+ * the first of its close entries that passes and is not recalled already.
  */
 export function recall(
   view: RoomView,
   draft: string,
   context: ChatContext,
   skip: (entry: Entry) => boolean,
-  near: readonly Near[] = [],
   reply = '',
-  semantic?: { reply: readonly Near[] },
+  semantic?: { near: readonly Near[]; reply: readonly Near[] },
 ): Recalled[] {
   const matches = semantic ? [] : view.matches(draft);
   const qualified = matches.filter((match) => match.terms.length >= WORDS_NEEDED);
@@ -221,7 +226,14 @@ export function recall(
   const passes = (entry: Entry) =>
     !unsure.has(entry.revision) && !skip(entry) && !isCovered(entry, draft, context, reply);
   const answered = new Set<string>();
-  const spoken = spokenOf(qualified, answered, unsure);
+  const nearest = semantic?.near.length
+    ? view.entries.find((entry) => entry.revision === semantic.near[0].revision)
+    : undefined;
+  const spoken = semantic
+    ? nearest && !unsure.has(nearest.revision)
+      ? [nearest]
+      : []
+    : spokenOf(qualified, answered, unsure);
   // An entity and what is linked to it do not compete: the draft speaks of the entity also when one of those answered its words.
   const behind = qualified.flatMap((match) =>
     match.entry.kind === 'entity' &&
@@ -230,37 +242,19 @@ export function recall(
       ? [match.entry]
       : [],
   );
-  const byWords = qualified.flatMap((match): Recalled[] =>
-    spoken.includes(match.entry) && passes(match.entry)
-      ? [{ entry: match.entry, why: { by: 'words', words: wordsGiving(draft, match.terms) } }]
-      : [],
+  const found: Recalled[] = semantic
+    ? spoken.filter(passes).map((entry) => ({ entry, why: { by: 'meaning' } }))
+    : qualified.flatMap((match): Recalled[] =>
+        spoken.includes(match.entry) && passes(match.entry)
+          ? [{ entry: match.entry, why: { by: 'words', words: wordsGiving(draft, match.terms) } }]
+          : [],
+      );
+  const linked = linkedTo(view, spoken.concat(behind), matches).filter(
+    (each) =>
+      passes(each.entry) &&
+      !(semantic && found.some((other) => sameClaim(other.entry, each.entry))),
   );
-  const nearest = near.length
-    ? view.entries.find((entry) => entry.revision === near[0].revision)
-    : undefined;
-  const fromNearest = semantic && nearest && !unsure.has(nearest.revision) ? [nearest] : [];
-  const linked = linkedTo(view, spoken.concat(behind, fromNearest), matches).filter((found) =>
-    passes(found.entry),
-  );
-  const own = ((): Recalled[] => {
-    if (!nearest || !passes(nearest)) return byWords.concat(linked.slice(0, LINKED));
-    const both = byWords.find((found) => found.entry === nearest);
-    const others = byWords.filter(
-      (found) => found.entry !== nearest && !sameClaim(found.entry, nearest),
-    );
-    const semantic: Recalled = both || { entry: nearest, why: { by: 'meaning' } };
-    const result = both
-      ? [semantic, ...others]
-      : [...others.slice(0, 1), semantic, ...others.slice(1)];
-    return result.concat(
-      linked
-        .filter(
-          (found) =>
-            !result.some((each) => each.entry === found.entry) && !sameClaim(found.entry, nearest),
-        )
-        .slice(0, LINKED),
-    );
-  })();
+  const own = found.concat(linked.slice(0, LINKED));
   if (!reply.trim()) return own;
   if (semantic) {
     const close = semantic.reply.flatMap(

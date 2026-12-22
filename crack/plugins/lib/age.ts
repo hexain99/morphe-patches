@@ -1,20 +1,26 @@
 // age's passphrase encryption (age-encryption.org/v1) in its ASCII armor, so a file stays text and
-// also opens with `age -d`. scrypt runs in JavaScript, which Hermes does slowly, so files are
-// written at a lower work factor than age's default, and in steps that let the screen go on.
-import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
-import { hkdf } from '@noble/hashes/hkdf.js';
-import { hmac } from '@noble/hashes/hmac.js';
-import { scryptAsync } from '@noble/hashes/scrypt.js';
-import { sha256 } from '@noble/hashes/sha2.js';
-import { fromBytes, toBytes } from './binary.ts';
+// also opens with `age -d`. All of its cryptography runs in Java (Binary): scrypt and
+// ChaCha20-Poly1305 off the JavaScript thread, and the HMACs of its keys and header on it. scrypt fills 128 * N * 8 bytes of the app's Java heap, so files are written at a lower
+// work factor than age's default.
+import { type Binary, fromBytes, toBytes } from './binary.ts';
+
+/** What encrypting and decrypting take of the device's binary methods. */
+export type AgeBinary = Pick<
+  Binary,
+  | 'randomBytes'
+  | 'scrypt'
+  | 'chaCha20Poly1305Encrypt'
+  | 'chaCha20Poly1305Decrypt'
+  | 'hmacSha256Sync'
+>;
 
 const VERSION = 'age-encryption.org/v1';
 const BEGIN = '-----BEGIN AGE ENCRYPTED FILE-----';
 const END = '-----END AGE ENCRYPTED FILE-----';
 const SCRYPT_LABEL = 'age-encryption.org/v1/scrypt';
-/** 2^15 took 5.2 s on Hermes 0.12 on an x86 orb, and 2^18, age's default, four times as long again per step. */
+/** 2^15 takes 32 MiB. 2^18, age's default, takes 256 MiB, more than the app's Java heap may hold. */
 const LOG_N = 15;
-/** The most a file read may ask: 2^16 takes 64 MiB. */
+/** The most a file read may ask: 2^16 takes 64 MiB, the most the bridge's scrypt fills. */
 const MAX_LOG_N = 16;
 const CHUNK = 64 * 1024;
 const TAG = 16;
@@ -57,30 +63,57 @@ function chunkNonce(counter: number, last: boolean): Uint8Array {
   return nonce;
 }
 
-const wrapKey = (password: Uint8Array, salt: Uint8Array, logN: number) =>
-  scryptAsync(password, concat(ascii(SCRYPT_LABEL), salt), { N: 2 ** logN, r: 8, p: 1, dkLen: 32 });
-const headerMac = (fileKey: Uint8Array, header: string) =>
-  hmac(sha256, hkdf(sha256, fileKey, undefined, ascii('header'), 32), ascii(header));
+const wrapKey = async (binary: AgeBinary, password: Uint8Array, salt: Uint8Array, logN: number) =>
+  toBytes(
+    await binary.scrypt(
+      fromBytes(password),
+      fromBytes(concat(ascii(SCRYPT_LABEL), salt)),
+      2 ** logN,
+      8,
+      1,
+      32,
+    ),
+  );
+const seal = async (binary: AgeBinary, key: Uint8Array, nonce: Uint8Array, data: Uint8Array) =>
+  toBytes(await binary.chaCha20Poly1305Encrypt(fromBytes(key), fromBytes(nonce), fromBytes(data)));
+/** Rejects when the key is another or the data changed. */
+const open = async (binary: AgeBinary, key: Uint8Array, nonce: Uint8Array, data: Uint8Array) =>
+  toBytes(await binary.chaCha20Poly1305Decrypt(fromBytes(key), fromBytes(nonce), fromBytes(data)));
+/** HKDF-SHA256 (RFC 5869) for a 32-byte key, which is its first block. Without a salt, the salt is 32 zero bytes. */
+const hkdf32 = (binary: AgeBinary, key: Uint8Array, salt: Uint8Array | undefined, info: string) =>
+  binary.hmacSha256Sync(
+    binary.hmacSha256Sync(salt || new Uint8Array(32), key),
+    concat(ascii(info), new Uint8Array([1])),
+  );
+const headerMac = (binary: AgeBinary, fileKey: Uint8Array, header: string) =>
+  binary.hmacSha256Sync(hkdf32(binary, fileKey, undefined, 'header'), ascii(header));
 
 export const isAgeArmor = (text: string) => text.trimStart().startsWith(BEGIN);
 
-/** `plaintext` encrypted to the password, armored. `random` gives bytes from a secure source. */
+/** `plaintext` encrypted to the password, armored. */
 export async function encrypt(
-  random: (count: number) => Promise<Uint8Array>,
+  binary: AgeBinary,
   password: Uint8Array,
   plaintext: Uint8Array,
 ): Promise<string> {
-  const [fileKey, salt, nonce] = [await random(16), await random(16), await random(16)];
-  const body = chacha20poly1305(await wrapKey(password, salt, LOG_N), new Uint8Array(12)).encrypt(
+  const random = async () => toBytes(await binary.randomBytes(16));
+  const [fileKey, salt, nonce] = [await random(), await random(), await random()];
+  const body = await seal(
+    binary,
+    await wrapKey(binary, password, salt, LOG_N),
+    new Uint8Array(12),
     fileKey,
   );
   const header = `${VERSION}\n-> scrypt ${raw64(salt)} ${LOG_N}\n${raw64(body)}\n---`;
-  const parts = [ascii(`${header} ${raw64(headerMac(fileKey, header))}\n`), nonce];
-  const payloadKey = hkdf(sha256, fileKey, nonce, ascii('payload'), 32);
+  const parts = [ascii(`${header} ${raw64(headerMac(binary, fileKey, header))}\n`), nonce];
+  const payloadKey = hkdf32(binary, fileKey, nonce, 'payload');
   const count = Math.max(1, Math.ceil(plaintext.length / CHUNK));
   for (let index = 0; index < count; index++) {
     parts.push(
-      chacha20poly1305(payloadKey, chunkNonce(index, index === count - 1)).encrypt(
+      await seal(
+        binary,
+        payloadKey,
+        chunkNonce(index, index === count - 1),
         plaintext.subarray(index * CHUNK, (index + 1) * CHUNK),
       ),
     );
@@ -90,7 +123,11 @@ export async function encrypt(
 }
 
 /** The plaintext of an armored age file encrypted to a password. Throws WRONG_PASSWORD for another password. */
-export async function decrypt(password: Uint8Array, armored: string): Promise<Uint8Array> {
+export async function decrypt(
+  binary: AgeBinary,
+  password: Uint8Array,
+  armored: string,
+): Promise<Uint8Array> {
   const text = armored.trim();
   if (!text.startsWith(BEGIN) || !text.endsWith(END)) throw new Error(DAMAGED);
   const inner = text.slice(BEGIN.length, -END.length).replace(/\s+/g, '');
@@ -120,21 +157,20 @@ export async function decrypt(password: Uint8Array, armored: string): Promise<Ui
   if (logN > MAX_LOG_N)
     throw new Error(`암호화 강도가 너무 높아 이 기기에서 풀 수 없음 (2^${logN})`);
 
+  const wrapped = fromRaw64(body);
+  const key = await wrapKey(binary, password, fromRaw64(scrypt[1]), logN);
   let fileKey: Uint8Array;
   try {
-    fileKey = chacha20poly1305(
-      await wrapKey(password, fromRaw64(scrypt[1]), logN),
-      new Uint8Array(12),
-    ).decrypt(fromRaw64(body));
+    fileKey = await open(binary, key, new Uint8Array(12), wrapped);
   } catch {
     throw new Error(WRONG_PASSWORD);
   }
   const header = `${version}\n${stanza}\n${body}\n---`;
-  if (raw64(headerMac(fileKey, header)) !== macLine.slice(4)) throw new Error(DAMAGED);
+  if (raw64(headerMac(binary, fileKey, header)) !== macLine.slice(4)) throw new Error(DAMAGED);
 
   const nonce = data.subarray(at, at + 16);
   if (nonce.length !== 16) throw new Error(DAMAGED);
-  const payloadKey = hkdf(sha256, fileKey, nonce, ascii('payload'), 32);
+  const payloadKey = hkdf32(binary, fileKey, nonce, 'payload');
   const chunks: Uint8Array[] = [];
   for (let from = at + 16, index = 0; ; index++) {
     const sealed = data.subarray(from, from + CHUNK + TAG);
@@ -147,7 +183,7 @@ export async function decrypt(password: Uint8Array, armored: string): Promise<Ui
     )
       throw new Error(DAMAGED);
     try {
-      chunks.push(chacha20poly1305(payloadKey, chunkNonce(index, last)).decrypt(sealed));
+      chunks.push(await open(binary, payloadKey, chunkNonce(index, last), sealed));
     } catch {
       throw new Error(DAMAGED);
     }

@@ -5,7 +5,7 @@
 import { migrate, palaceOrm } from '../../../lib/database.ts';
 import { errorMessage } from '../../../lib/util.ts';
 import { sql } from 'drizzle-orm/sql';
-import { migrations } from '../migrations.texts.ts';
+import { migrations } from '../migrations.ts';
 import { createDatabase, type Database, nextIdKey, TABLE_NAMES } from './db.ts';
 import { commit, type SqlTableName, sqlTable, writer } from './sql.ts';
 import { createSettings, createValues, type Settings, SETTINGS_KEY, type Values } from './state.ts';

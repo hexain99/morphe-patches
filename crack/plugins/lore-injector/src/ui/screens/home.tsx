@@ -5,7 +5,7 @@ import { applyPreset, PRESETS, resetSettings } from '../../lore/presets.ts';
 import { apiMissingReason } from '../../providers/generate.ts';
 import { embeddingModels } from '../../providers/models.ts';
 import { chatKeyOf, type ChatRef } from '../../types.ts';
-import { OOC_FORMATS } from '../../upstream/prompts.texts.ts';
+import { OOC_FORMATS } from '../../upstream/prompts.ts';
 import { type FieldSection, Fields, number, select, toggle } from '../fields.tsx';
 import { crack } from '../../../../lib/crack.ts';
 import { Note, Section, Stat } from '../../../../lib/kit.tsx';

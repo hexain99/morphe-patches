@@ -125,6 +125,8 @@ function reasonOf(reminder: Pick<Reminder, 'origin' | 'why'>, writing: string): 
       return `떠올린 기억 ‘${why.from.title}’에 이어져 있어 함께 떠올렸습니다.`;
     case 'meaning':
       return `${writing}과 뜻이 가까워 자동으로 떠올렸습니다.`;
+    case 'repair':
+      return '이전 AI 답변이 이 기억과 어긋나, 연속성 확인에서 다시 생성하며 붙였습니다.';
   }
 }
 
@@ -377,9 +379,51 @@ function installEditConfirm(app: App): () => void {
   });
 }
 
-/** Wraps Crack's ChatInput, its send button, and its edit's confirm button. Returns the undo. */
+/** The props of a suggested reply the hold reads (MessageRecommendationItemView, Crack 2.2.12, module 8035). */
+interface SuggestionProps {
+  recommendation?: unknown;
+  onPressText?: () => void;
+}
+
+/**
+ * Wraps a suggested reply of a story chat. Choosing one sends its text without passing the draft
+ * (Crack 2.2.12, module 8015), so the choice waits here for the recall of that text, as Send waits
+ * for a draft's, before Crack sends it.
+ */
+function installSuggestionHold(app: App): () => void {
+  return palace.react.wrapComponent<unknown>('MessageRecommendationItemView', (Original) => {
+    if (!isFunctionComponent<SuggestionProps>(Original)) return Original;
+    const Suggestion = Original;
+    return function HyperthymesiaSuggestion(props: SuggestionProps) {
+      const chat = useChatOfSettingsScreen();
+      const chatId = chat?.kind === 'episode' ? chat.chatId : null;
+      const waiting = useRef(false);
+      const { recommendation: text, onPressText } = props;
+      if (chatId === null || !onPressText || typeof text !== 'string')
+        return <Suggestion {...props} />;
+      const press = () => {
+        if (waiting.current) return;
+        const choosing = app.choosing(chatId, text);
+        if (!choosing) return onPressText();
+        waiting.current = true;
+        void choosing.then(() => {
+          waiting.current = false;
+          onPressText();
+        });
+      };
+      return <Suggestion {...props} onPressText={press} />;
+    };
+  });
+}
+
+/** Wraps Crack's ChatInput, its send button, its edit's confirm button, and its suggested replies. Returns the undo. */
 export function installComposerUi(app: App): () => void {
-  const undo = [installSendHold(app), installEditConfirm(app), wrapChatInput(app)];
+  const undo = [
+    installSendHold(app),
+    installEditConfirm(app),
+    installSuggestionHold(app),
+    wrapChatInput(app),
+  ];
   return () => undo.forEach((each) => each());
 }
 
@@ -479,6 +523,16 @@ function wrapChatInput(app: App): () => void {
         app.sessions.open(chatId);
         app.composer.edit(chatId, draft, cursor);
       }, [ours, chatId, draft, cursor, editing]);
+
+      const search = editing ? null : state?.search;
+      const unmatched = search && !search.results.length ? search.query : null;
+      useEffect(() => {
+        if (unmatched === null) return;
+        showToast(
+          unmatched ? `@${unmatched}에 맞는 기억이 없습니다.` : '이 채팅에 켜 둔 규칙이 없습니다.',
+          'info',
+        );
+      }, [unmatched === null]);
 
       const clearPending = () => {
         pendingRef.current?.cancel();
@@ -617,14 +671,13 @@ function ComposerBar(props: {
 }) {
   const { app, chatId, state, busy } = props;
   const { View } = crack();
-  const { search, preview } = state;
+  const { preview } = state;
+  const search = state.search?.results.length ? state.search : null;
   const chips = preview?.chips.length ? preview.chips : [];
   if (!search && !chips.length && !busy.length) return null;
   return (
     <View ph={12} pt={8} pb={4} gap={6}>
-      {search ? (
-        <SearchResults query={search.query} results={search.results} onPick={props.onPick} />
-      ) : null}
+      {search ? <SearchResults results={search.results} onPick={props.onPick} /> : null}
       {chips.length || busy.length ? (
         <Chips
           app={app}
@@ -638,22 +691,9 @@ function ComposerBar(props: {
   );
 }
 
-function SearchResults(props: {
-  query: string;
-  results: readonly Entry[];
-  onPick(entry: Entry): void;
-}) {
+function SearchResults(props: { results: readonly Entry[]; onPick(entry: Entry): void }) {
   const { Pressable, Typo, View } = crack();
   const { ScrollView } = native();
-  if (!props.results.length) {
-    return (
-      <Typo size="xs" fontColor="mutedForeground">
-        {props.query
-          ? `@${props.query}에 맞는 기억이 없습니다.`
-          : '이 채팅에 켜 둔 규칙이 없습니다.'}
-      </Typo>
-    );
-  }
   return (
     <View border rounded={12} bg="card" pt={8} style={{ overflow: 'hidden' }}>
       <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: RESULTS_HEIGHT }}>
@@ -700,7 +740,7 @@ async function inspectReminder(
       ? each.revision === reminder.revision
       : each.nodeId === reminder.nodeId,
   );
-  const cited = entry && (await app.cited([entry.revision])).get(entry.revision);
+  const cited = entry && (await app.cited(chatId, [entry.revision])).get(entry.revision);
   const body = reminder.statement || (entry ? statement(entry) : '');
   const children = body ? (
     <ScrollView style={{ maxHeight: DIALOG_CONTENT_HEIGHT }}>

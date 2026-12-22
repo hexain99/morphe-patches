@@ -12,10 +12,13 @@ fbjni = "0.7.0"
 # file to unpack them, so both take this version.
 xz = "1.13"
 commons-compress = "1.28.0"
+# scrypt and ChaCha20-Poly1305 for the extension's binary methods (BinaryMethods.kt).
+bouncycastle = "1.87"
 
 [libraries]
 xz = { module = "org.tukaani:xz", version.ref = "xz" }
 commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commons-compress" }
 androidx-sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled-android", version.ref = "androidx-sqlite" }
 react-android = { module = "com.facebook.react:react-android", version.ref = "react-native" }
+bouncycastle-provider = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 fbjni = { module = "com.facebook.fbjni:fbjni", version.ref = "fbjni" }

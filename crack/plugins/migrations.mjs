@@ -1,11 +1,11 @@
 // Writes the migrations of each plugin that has a database schema, <id>/src/schema.ts: drizzle-kit
 // compares the schema with the plugin's migrations in <id>/drizzle/ and adds one for what changed,
-// then this writes all of them to <id>/src/migrations.texts.ts, the text module the plugin passes
+// then this writes all of them to <id>/src/migrations.ts, the module the plugin passes
 // to openDatabase (lib/database.ts). Commit both.
 //
 //   node migrations.mjs           after changing a schema
 //   node migrations.mjs --check   fails when a schema has changes without a migration, or a
-//                                 migrations.texts.ts is not what <id>/drizzle/ holds
+//                                 migrations.ts is not what <id>/drizzle/ holds
 //
 // The plugins' databases run on the SQLite the patches bundle (AndroidX Bundled SQLite, 3.50), not
 // the device's. Read each migration drizzle-kit writes before committing it.
@@ -27,8 +27,8 @@ const root = dirname(fileURLToPath(import.meta.url));
 const check = process.argv.includes('--check');
 const DRIZZLE_KIT = join(root, 'node_modules/.bin/drizzle-kit');
 
-/** The text module that holds the migrations in `folder`. */
-function textModule(folder) {
+/** The module that holds the migrations in `folder`. */
+function migrationsModule(folder) {
   const migrations = readMigrationFiles({ migrationsFolder: folder }).map(
     ({ sql, folderMillis, hash }) => ({ sql, folderMillis, hash }),
   );
@@ -52,7 +52,7 @@ const problems = [];
 for (const id of plugins) {
   const schema = join(id, 'src/schema.ts');
   const folder = join(root, id, 'drizzle');
-  const texts = join(root, id, 'src/migrations.texts.ts');
+  const module = join(root, id, 'src/migrations.ts');
   if (check) {
     const scratch = mkdtempSync(join(root, `.migrations-${id}-`));
     const copy = join(scratch, 'drizzle');
@@ -66,11 +66,11 @@ for (const id of plugins) {
       rmSync(scratch, { recursive: true, force: true });
     }
     if (unmigrated) problems.push(`${id}: src/schema.ts has changes without a migration`);
-    else if (!existsSync(texts) || readFileSync(texts, 'utf8') !== textModule(folder))
-      problems.push(`${id}: src/migrations.texts.ts is not what drizzle/ holds`);
+    else if (!existsSync(module) || readFileSync(module, 'utf8') !== migrationsModule(folder))
+      problems.push(`${id}: src/migrations.ts is not what drizzle/ holds`);
   } else {
     generate(schema, folder);
-    writeFileSync(texts, textModule(folder));
+    writeFileSync(module, migrationsModule(folder));
   }
 }
 if (problems.length) {

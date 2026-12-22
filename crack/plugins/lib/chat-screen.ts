@@ -11,6 +11,8 @@ export type ChatKind = 'episode' | 'character';
 export interface ScreenChat {
   chatId: string;
   kind: ChatKind;
+  /** The story of an episode chat, when its screen's route names it. */
+  storyId?: string;
 }
 
 /** The title of the first section in every chat settings screen (Crack 2.2.12). Plugins put their rows above it. */
@@ -84,9 +86,13 @@ export function useChatOfSettingsScreen(): ScreenChat | null {
   const params = isRecord(route) ? route.params : null;
   if (!isRecord(params) || typeof params.chatId !== 'string' || !params.chatId) return null;
   // An episode chat's screen gets the story's character with the chat; a character chat's only an ID.
+  // The character's ID is the story's: Crack's settings screen asks for the story with it.
+  const { characterInfo } = params;
+  const storyId = isRecord(characterInfo) ? characterInfo.characterId : undefined;
   return {
     chatId: params.chatId,
-    kind: params.characterInfo || params.baseSetId ? 'episode' : 'character',
+    kind: characterInfo || params.baseSetId ? 'episode' : 'character',
+    ...(typeof storyId === 'string' && storyId ? { storyId } : {}),
   };
 }
 

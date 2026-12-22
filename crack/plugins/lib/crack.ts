@@ -83,7 +83,7 @@ interface ViewProps extends Spacing, Accessibility {
   /** Passed to React Native's View: "none" lets touches through to what is behind. */
   pointerEvents?: 'none' | 'box-none';
   /** Passed to React Native's View: called with the view's size after each layout that changes it. */
-  onLayout?: (event: { nativeEvent: { layout: { height: number } } }) => void;
+  onLayout?: (event: { nativeEvent: { layout: { width: number; height: number } } }) => void;
   style?: Style;
   children?: Node;
 }
@@ -377,6 +377,8 @@ interface DesignSystem {
     title: Node;
     onBackPress(): void;
     divider?: boolean;
+    /** Drawn at the header's right end, such as an IconButton. */
+    rightSlot?: Node;
   }>;
   /** Shows what showDialog is asked to show. The host mounted last gets the dialogs. */
   DialogHost: Component<object>;
@@ -387,6 +389,8 @@ interface DesignSystem {
   RadioGroup?: Component<RadioGroupProps>;
   RadioItem?: Component<RadioItemProps>;
   IconButton?: Component<IconButtonProps>;
+  /** An icon in a color of the theme. `size` is 24 unless given. */
+  ThemedIcon?: Component<{ icon: Component<IconProps>; color?: Color; size?: number }>;
   InputBar?: Component<InputBarProps>;
   /** A 6 high track in `secondary` whose bar, in `brand`, animates to `value`, from 0 to 100. */
   Progress?: Component<{ value: number }>;

@@ -1,7 +1,6 @@
-// The prepared view of one room: what its chain and pinned releases select, less everything the
-// people in the scene may not all know, and an index over what is left. Readers get the view and
-// never the rows it was made from, so nothing that was filtered out can show up in a search, a
-// count, or a label.
+// The prepared view of one room: what its chain and pinned releases select, less what links to
+// something no longer there, and an index over what is left. Readers get the view and never the rows
+// it was made from, so nothing that was filtered out can show up in a search, a count, or a label.
 import type { Attached, StoredRole } from './facts.ts';
 import type { Candidate } from './graph.ts';
 import { indexEntries, type SearchIndex } from './search.ts';
@@ -16,6 +15,8 @@ export interface Entry {
   source: string;
   /** Words the entry is also found by. Never shown or sent. */
   cues?: readonly string[];
+  /** The hashes of the messages a learned entry cites. */
+  cites?: readonly string[];
   /** Whether later turns can change what the entry says: a state, or a promise still open. */
   mutable?: boolean;
   /** The collection a rule is from. */
@@ -47,21 +48,19 @@ export const CLOSED_PHASES: readonly string[] = ['fulfilled', 'abandoned'];
 const NOTHING: Attached = { roles: new Map(), cues: new Map() };
 
 /**
- * The view of the room. Who is in a scene is not known yet, so only public rows pass: a restricted
- * row needs every character present to know it, and so does a row that links to one. A promise that
- * was kept or dropped is no entry, so its terms never read as still owed, and neither is a row that
- * only says something about another: a promise's phase, who is who, or who knows what. The index and
- * the links between entries are built from what passed.
+ * The view of the room. A row that links to a node the room no longer holds does not pass. A promise
+ * that was kept or dropped is no entry, so its terms never read as still owed, and neither is a row
+ * that only says something about another: a promise's phase, or who is who. The index and the links
+ * between entries are built from what passed.
  */
 export function prepareView(
   chatId: string,
   candidates: readonly Candidate[],
   attached: Attached = NOTHING,
 ): RoomView {
-  const open = candidates.filter((candidate) => candidate.audience === 'public');
-  const shown = new Set(open.map((candidate) => candidate.nodeId));
+  const shown = new Set(candidates.map((candidate) => candidate.nodeId));
   const rolesOf = (candidate: Candidate) => attached.roles.get(candidate.revision) || [];
-  const visible = open.filter((candidate) =>
+  const visible = candidates.filter((candidate) =>
     rolesOf(candidate).every((role) => shown.has(role.target)),
   );
   const closed = new Set(
@@ -76,7 +75,6 @@ export function prepareView(
   const entries = visible
     .filter(
       (candidate) =>
-        candidate.kind !== 'knowledge' &&
         candidate.predicate !== 'phase' &&
         candidate.predicate !== 'identity' &&
         !closed.has(candidate.nodeId),
@@ -93,6 +91,8 @@ export function prepareView(
       };
       const cues = attached.cues.get(candidate.revision);
       if (cues?.length) entry.cues = cues;
+      const cites = attached.cites?.get(candidate.revision);
+      if (cites?.length) entry.cites = cites;
       if (candidate.collectionId) entry.collectionId = candidate.collectionId;
       if (!authored && (candidate.kind === 'state' || candidate.kind === 'promise'))
         entry.mutable = true;

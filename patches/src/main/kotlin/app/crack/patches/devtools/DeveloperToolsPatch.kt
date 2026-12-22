@@ -19,6 +19,7 @@ val developerToolsPatch = patch(
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)
+    category("Developer")
 
     dependsOn(palacePatch)
 

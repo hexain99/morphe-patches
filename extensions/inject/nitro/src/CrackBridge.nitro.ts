@@ -53,8 +53,6 @@ export interface CrackBridge extends HybridObject<{ android: 'c++' }> {
   deleteFile(path: string): Promise<boolean>;
   /** The names in a directory, sorted, or undefined when it is not a directory. */
   listFiles(path: string): Promise<string[] | undefined>;
-  /** An asset of the APK as text, gunzipped when its name ends in .gz. */
-  readAssetText(name: string): string;
   /**
    * Saves UTF-8 text in the device's Download folder and answers where it is, for showing to the
    * user. The MIME type, text/plain when left out, must match the name's extension.
@@ -78,10 +76,19 @@ export interface CrackBridge extends HybridObject<{ android: 'c++' }> {
   base64Decode(text: string): ArrayBuffer;
   randomBytes(count: number): Promise<ArrayBuffer>;
   sha256(bytes: ArrayBuffer): Promise<ArrayBuffer>;
+  /** The hash, at once on the JavaScript thread: for small inputs. */
+  sha256Sync(bytes: ArrayBuffer): ArrayBuffer;
+  /** HMAC-SHA256, at once on the JavaScript thread: for small inputs. */
+  hmacSha256Sync(key: ArrayBuffer, data: ArrayBuffer): ArrayBuffer;
   pbkdf2Sha256(password: ArrayBuffer, salt: ArrayBuffer, iterations: number, keyBytes: number): Promise<ArrayBuffer>;
   /** The ciphertext followed by the 16-byte tag, as WebCrypto returns it. */
   aesGcmEncrypt(key: ArrayBuffer, iv: ArrayBuffer, data: ArrayBuffer): Promise<ArrayBuffer>;
   aesGcmDecrypt(key: ArrayBuffer, iv: ArrayBuffer, data: ArrayBuffer): Promise<ArrayBuffer>;
+  /** scrypt with cost `n`, a power of two. Refused when 128 * n * r is over 64 MiB, the memory it takes. */
+  scrypt(password: ArrayBuffer, salt: ArrayBuffer, n: number, r: number, p: number, keyBytes: number): Promise<ArrayBuffer>;
+  /** ChaCha20-Poly1305 (RFC 8439) with a 12-byte nonce and no associated data. The 16-byte tag follows the ciphertext. */
+  chaCha20Poly1305Encrypt(key: ArrayBuffer, nonce: ArrayBuffer, data: ArrayBuffer): Promise<ArrayBuffer>;
+  chaCha20Poly1305Decrypt(key: ArrayBuffer, nonce: ArrayBuffer, data: ArrayBuffer): Promise<ArrayBuffer>;
   gzip(bytes: ArrayBuffer): Promise<ArrayBuffer>;
   gunzip(bytes: ArrayBuffer): Promise<ArrayBuffer>;
 

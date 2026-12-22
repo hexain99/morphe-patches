@@ -54,6 +54,8 @@ const DEAD_REVISIONS = `SELECT id FROM revision WHERE checkpoint_id IN (${DEAD})
  */
 const DELETE_UNREACHED = [
   `DELETE FROM evidence WHERE rev IN (${DEAD_REVISIONS})`,
+  // What a checkpoint that goes confirmed of a revision that stays.
+  `DELETE FROM evidence WHERE span_id IN (SELECT id FROM span WHERE checkpoint_id IN (${DEAD}))`,
   `DELETE FROM cue WHERE rev IN (${DEAD_REVISIONS})`,
   `DELETE FROM role WHERE rev IN (${DEAD_REVISIONS})`,
   `DELETE FROM span WHERE checkpoint_id IN (${DEAD})`,

@@ -1,5 +1,5 @@
 // Opens the plugin's database: foreign keys on, then the migrations.
-import { migrations } from '../migrations.texts.ts';
+import { migrations } from '../migrations.ts';
 import { type Orm, openDatabase } from '../../../lib/database.ts';
 
 /**

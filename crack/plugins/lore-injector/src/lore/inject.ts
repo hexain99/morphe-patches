@@ -44,7 +44,7 @@ import {
   type RawChatMessage,
   type TemporalDecision,
 } from '../types.ts';
-import * as prompts from '../upstream/prompts.texts.ts';
+import * as prompts from '../upstream/prompts.ts';
 import { charLen, cloneJson, fill } from '../util.ts';
 import { errorMessage, isRecord } from '../../../lib/util.ts';
 import type { ChatState } from './chat-state.ts';

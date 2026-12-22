@@ -1,6 +1,5 @@
 // How a vector is stored: scaled to signed bytes, in base64, since the database's binding takes
 // text. Read back, it is at unit length, so the dot product of two is their cosine.
-import { sha256 } from '@noble/hashes/sha2.js';
 import { fromBytes } from '../../../lib/binary.ts';
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -60,7 +59,7 @@ export function dot(a: Float32Array, b: Float32Array): number {
 }
 
 /** The SHA-256 of a text's UTF-16 code units, in base64: what its vector is kept by. */
-export function digest(text: string): string {
+export function digest(sha256: (bytes: Uint8Array) => Uint8Array, text: string): string {
   const bytes = new Uint8Array(text.length * 2);
   for (let at = 0; at < text.length; at++) {
     const unit = text.charCodeAt(at);

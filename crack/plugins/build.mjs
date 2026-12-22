@@ -8,8 +8,8 @@
 //   node build.mjs <id>...            only these plugins, each alone as one file that requires no
 //                                     chunks: for a plugin installed from a URL or given to a test
 //                                     build as its bundle file
-//   node build.mjs --out-dir <dir>    writes only the bytecode, texts, and chunk lists, there (the
-//                                     Gradle build uses this)
+//   node build.mjs --out-dir <dir>    writes only the bytecode and chunk lists, there (the Gradle
+//                                     build uses this)
 //   node build.mjs --probe            also builds probe/hermes-probe.js, for checking a new Crack
 //                                     or Hermes version
 //   node build.mjs --palace <dir>     compiles the scripts of the Palace runtime in <dir>, in name
@@ -19,8 +19,6 @@
 // PALACE_LIBRARY_NOTICES names the licenses of the extensions' Java libraries, which the Gradle
 // build writes, for the about plugin. PALACE_LICENSE names Palace's own license file, when it is
 // not ../morphe-patches/LICENSE.
-//
-// A plugin with text modules also builds to <id>.texts.json.gz, its big texts (see textsModules).
 //
 // Two steps, each needed by what Crack's Hermes does (see README.md, "Hermes"):
 //
@@ -46,10 +44,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
-import { gzipSync } from 'node:zlib';
 import { parseSync, transformSync } from '@swc/core';
 import { build } from 'rolldown';
 import { rolldown as tempura } from 'tempura/plugins';
@@ -101,10 +97,11 @@ function licenseText(dir, what) {
 
 /**
  * The license text of an extension library whose notice has no `text`: licenses/<name> first, for a
- * crate that publishes no license file, then licenses/<SPDX ID>.
+ * crate that publishes no license file or a Maven module, <group>:<artifact>, by its artifact, then
+ * licenses/<SPDX ID>.
  */
 function extensionLicenseText(library) {
-  for (const key of [library.name, library.license]) {
+  for (const key of [library.name, library.name?.split(':')[1], library.license]) {
     if (!key || key.includes('/') || key.includes('\\') || key.includes(':')) continue;
     const file = join(root, 'licenses', key);
     if (existsSync(file)) return readFileSync(file, 'utf8').trim();
@@ -116,7 +113,7 @@ function extensionLicenseText(library) {
 
 /**
  * The directory of the npm package the bundled module `id` comes from, or undefined for the plugins'
- * own code and the text modules. Rolldown adds virtual modules of its own: its runtime, for
+ * own code and `palace:notices`. Rolldown adds virtual modules of its own: its runtime, for
  * CommonJS interop, and its copy of @oxc-project/runtime's helpers for what it lowers, which
  * checkHelpers pins to the one in node_modules. Any other virtual module fails the build, since its
  * license is unknown.
@@ -125,7 +122,7 @@ function packageDir(id) {
   if (id.startsWith(`\0${HELPERS.replace('/', '+')}@`)) return join(root, 'node_modules', HELPERS);
   if (id === '\0rolldown/runtime.js') return join(root, 'node_modules', 'rolldown');
   if (id.startsWith('\0')) {
-    if (id.startsWith('\0palace:') || id.startsWith(TEXTS_PREFIX)) return undefined;
+    if (id === NOTICES_MODULE) return undefined;
     throw new Error(
       `Rolldown bundles the virtual module ${id.slice(1)}, whose license the about page cannot name`,
     );
@@ -223,22 +220,9 @@ export function notices(output) {
   return [palace, ...packages, ...extension];
 }
 
-/** An export of a text module shorter than this, as JSON, stays in the bytecode. */
-const INLINE_TEXT_BYTES = 256;
-
-/** The asset, in the APK, that holds the texts of the plugin `id`. Palace.kt writes it there. */
-const textsAsset = (id) => `crack-inject/texts/${id}.json.gz`;
-
-/** Where the build writes the texts of the bytecode `outFile`, next to it. */
-export const textsFile = (outFile) =>
-  join(dirname(outFile), `${basename(outFile, extname(outFile))}.texts.json.gz`);
-
 /** Where the build writes the chunks the bytecode `outFile` requires, one file name a line. */
 export const chunksFile = (outFile) =>
   join(dirname(outFile), `${basename(outFile, extname(outFile))}.chunks`);
-
-/** The plugin whose asset holds the open-source notices. */
-const NOTICES_PLUGIN = 'about';
 
 /** Writes every BigInt literal under `node`, a node of SWC's syntax tree, as a BigInt("...") call. */
 function bigIntCalls(node) {
@@ -260,6 +244,70 @@ function bigIntCalls(node) {
   }
 }
 
+/** The packages whose modules get the web globals of lib/web/globals.ts that they name. */
+const WEB_PACKAGES = /\/node_modules\/(?:ai|@ai-sdk\/[^/]+)\//;
+const WEB_GLOBALS = [
+  'ReadableStream',
+  'TextDecoder',
+  'TextEncoder',
+  'TransformStream',
+  'WritableStream',
+];
+
+/**
+ * The AI SDK's provider packages, each with the members of its provider that plugins call. A
+ * provider is a function that makes a language model, which is all of it that stays, with these.
+ */
+const SDK_PROVIDERS = {
+  '@ai-sdk/anthropic': [],
+  '@ai-sdk/deepseek': [],
+  '@ai-sdk/google': [],
+  '@ai-sdk/openai': ['responses'],
+  '@ai-sdk/openai-compatible': [],
+};
+
+/** The package of SDK_PROVIDERS that the module `id` belongs to, or undefined. */
+const sdkProvider = (id) =>
+  Object.keys(SDK_PROVIDERS).find((name) => id.includes(`/node_modules/${name}/`));
+
+/** The member that a statement of SWC's syntax tree assigns to `provider`, as in `provider.image = ...`. */
+function providerMember(statement) {
+  const { left, operator } = statement.type === 'ExpressionStatement' ? statement.expression : {};
+  return operator === '=' &&
+    left?.type === 'MemberExpression' &&
+    left.object.type === 'Identifier' &&
+    left.object.value === 'provider' &&
+    left.property.type === 'Identifier'
+    ? left.property.value
+    : undefined;
+}
+
+/**
+ * Takes out of `node`, a node of SWC's syntax tree, the members a provider is given other than
+ * `keep`, and every model's `doStream` method. `found` counts what was `removed` and `kept`, and
+ * the `streams`.
+ */
+function trimProvider(node, keep, found) {
+  for (const [key, child] of Object.entries(node)) {
+    if (!child || typeof child !== 'object') continue;
+    if (Array.isArray(child)) {
+      node[key] = child.filter((each) => {
+        if (!each || typeof each !== 'object') return true;
+        if (each.type === 'ClassMethod' && each.key.value === 'doStream') {
+          found.streams++;
+          return false;
+        }
+        const member = providerMember(each);
+        if (member === undefined) return true;
+        if (keep.includes(member)) found.kept.add(member);
+        else found.removed++;
+        return keep.includes(member);
+      });
+    }
+    trimProvider(node[key], keep, found);
+  }
+}
+
 /**
  * Makes the code of every npm package what Hermes takes, whichever package it is, so a plugin
  * imports a package as it would anywhere:
@@ -270,38 +318,72 @@ function bigIntCalls(node) {
  * 2. BigInt literals become BigInt("...") calls: Hermes has BigInt, but ES2016, which the bundle is
  *    lowered to, has no literals for it. SWC has no transform for this, so it is done on its syntax
  *    tree.
+ * 3. A module of WEB_PACKAGES imports the web globals it names from lib/web/globals.ts, since
+ *    Crack's runtime lacks them. Other modules, and the app's globals, stay as
+ *    they are.
+ * 4. A provider package of the AI SDK (SDK_PROVIDERS) loses what no plugin calls: the provider's
+ *    members for images, speech, embeddings, files, and the like, which hold on to the code of
+ *    each, and its models' `doStream`, since plugins ask for a whole answer. The build fails when
+ *    a package's code no longer has them to take out.
  *
  * Rolldown drops unused code afterwards: SWC marks a lowered class as free of side effects.
  * `resolve.alias` and `transform.define` in BUNDLER do the rest of what a package written for
  * Node.js needs.
  */
 function hermesPackages() {
+  const trimmed = new Map();
   return {
     name: 'palace-hermes-packages',
     transform(code, id) {
-      if (!id.includes('/node_modules/') || !/\.[cm]?js$/.test(id) || !/\bclass\b|\dn\b/.test(code))
-        return null;
+      if (!id.includes('/node_modules/') || !/\.[cm]?js$/.test(id)) return null;
+      const provider = sdkProvider(id);
+      const globals = WEB_PACKAGES.test(id)
+        ? WEB_GLOBALS.filter((name) => new RegExp(`\\b${name}\\b`).test(code))
+        : [];
+      const imports = globals.length
+        ? `import { ${globals.join(', ')} } from ${JSON.stringify(join(root, 'lib/web/globals.ts'))};\n`
+        : '';
+      if (!provider && !/\bclass\b|\dn\b/.test(code)) return imports ? imports + code : null;
       const program = parseSync(code, { syntax: 'ecmascript', isModule: 'unknown' });
       bigIntCalls(program);
-      return transformSync(program, {
-        filename: id,
-        isModule: 'unknown',
-        // Node 24 runs all of a package's other syntax, so only the class transforms run. Without the
-        // ones for class members, lowering a class drops its fields. A lowered class is a function
-        // in strict mode, which may not have default parameters, so those are lowered too.
-        env: {
-          targets: 'node 24',
-          include: [
-            'transform-parameters',
-            'transform-class-properties',
-            'transform-private-methods',
-            'transform-private-property-in-object',
-            'transform-class-static-block',
-            'transform-classes',
-          ],
-        },
-        jsc: { parser: { syntax: 'ecmascript' }, externalHelpers: true },
-      }).code;
+      if (provider) {
+        if (!trimmed.has(provider))
+          trimmed.set(provider, { removed: 0, streams: 0, kept: new Set() });
+        trimProvider(program, SDK_PROVIDERS[provider], trimmed.get(provider));
+      }
+      return (
+        imports +
+        transformSync(program, {
+          filename: id,
+          isModule: 'unknown',
+          // Node 24 runs all of a package's other syntax, so only the class transforms run. Without the
+          // ones for class members, lowering a class drops its fields. A lowered class is a function
+          // in strict mode, which may not have default parameters, so those are lowered too.
+          env: {
+            targets: 'node 24',
+            include: [
+              'transform-parameters',
+              'transform-class-properties',
+              'transform-private-methods',
+              'transform-private-property-in-object',
+              'transform-class-static-block',
+              'transform-classes',
+            ],
+          },
+          jsc: { parser: { syntax: 'ecmascript' }, externalHelpers: true },
+        }).code
+      );
+    },
+    buildEnd(error) {
+      if (error) return;
+      for (const [name, { removed, streams, kept }] of trimmed) {
+        const missing = SDK_PROVIDERS[name].filter((member) => !kept.has(member));
+        if (!removed || !streams || missing.length)
+          throw new Error(
+            `${name} is not built as SDK_PROVIDERS expects: ${removed} provider members and ${streams} doStream methods were taken out` +
+              (missing.length ? `, and the provider has no ${missing.join(', ')}` : ''),
+          );
+      }
     },
   };
 }
@@ -310,7 +392,8 @@ function hermesPackages() {
  * What Rolldown does for every bundle here. JSX follows tsconfig.json, as the type check does.
  *
  * `node:crypto` and `node:buffer` are replaced with lib/node/, which holds only what the packages'
- * bundled modules use; any other `node:` import fails the build. `process.platform` and
+ * bundled modules use; any other `node:` import fails the build. `@ai-sdk/gateway`, which the AI
+ * SDK loads for models that plugins never name, is replaced with lib/web/gateway.ts. `process.platform` and
  * `process.arch`, which Hermes lacks, are a Mac's, and `process.env` is empty: a package that reads
  * them at all is one written for a desktop.
  */
@@ -321,6 +404,7 @@ const BUNDLER = {
     alias: {
       'node:crypto': join(root, 'lib/node/crypto.ts'),
       'node:buffer': join(root, 'lib/node/buffer.ts'),
+      '@ai-sdk/gateway': join(root, 'lib/web/gateway.ts'),
     },
   },
   transform: {
@@ -328,88 +412,25 @@ const BUNDLER = {
   },
 };
 
-/** The exports of the module `file`, run in Node.js. */
-async function evaluate(file) {
-  const bundled = await build({
-    ...BUNDLER,
-    input: file,
-    write: false,
-    output: { format: 'esm', codeSplitting: false },
-  });
-  return import(
-    `data:text/javascript;base64,${Buffer.from(bundled.output[0].code).toString('base64')}`
-  );
-}
-
-/** The ID a text module has in the bundle, and the path it came from. */
-const TEXTS_PREFIX = '\0palace-texts:';
-
-/** The plugin whose asset holds the texts of the text module `key`: the one whose directory it is in. */
-const textsOwner = (key) => (key === 'palace:notices' ? NOTICES_PLUGIN : key.split('/')[0]);
+/** The ID the module `palace:notices` has in the bundle, and the global that stands for its notices there. */
+const NOTICES_MODULE = '\0palace:notices';
+const NOTICES_GLOBAL = '__PALACE_NOTICES__';
 
 /**
- * Moves the big texts of the plugins, such as prompts and licenses, out of their bytecode into a
- * gzipped JSON file for each plugin, which ships next to it, and reads them only when the plugin
- * first uses one. A text module is a file whose name ends in `.texts.ts`, and `palace:notices`: its
- * exports must be JSON data. The build runs it and gives the bundle a CommonJS module in its place,
- * whose small exports are values and whose big ones are getters that read the file through
- * `palace.native.readAssetText`, which gunzips it in Java. Bundled code reads an import from CommonJS as
- * a property where it uses it, so no text loads until then. `texts` collects the big exports, by
- * plugin and then by module.
+ * Gives plugins the module `palace:notices`. The packages it lists are known only once Rolldown has
+ * rendered the bundle, so its code names a global until then, which the notices replace.
  */
-function textsModules(texts) {
-  function stub(key, exports) {
-    const owner = textsOwner(key);
-    const inline = {};
-    const lazy = [];
-    for (const [name, value] of Object.entries(exports)) {
-      const json = JSON.stringify(value);
-      if (json === undefined || !isDeepStrictEqual(JSON.parse(json), value))
-        throw new Error(`${key}: export ${name} is not JSON data`);
-      if (json.length < INLINE_TEXT_BYTES) {
-        inline[name] = value;
-      } else {
-        ((texts[owner] ??= {})[key] ??= {})[name] = value;
-        lazy.push(name);
-      }
-    }
-    const getters = `${JSON.stringify(lazy)}.forEach(function (name) { Object.defineProperty(module.exports, name, { enumerable: true, get: function () { return load(${JSON.stringify(textsAsset(owner))}, ${JSON.stringify(key)})[name]; } }); });`;
-    return `var load = require('palace:texts');\nmodule.exports = ${JSON.stringify(inline)};\n${getters}\n`;
-  }
-
-  // The texts of every module of an asset, read once.
-  const loader = `var assets = {};
-module.exports = function (asset, key) {
-  if (!assets[asset]) assets[asset] = JSON.parse(palace.native.readAssetText(asset));
-  return assets[asset][key];
-};
-`;
-
+function noticesModule() {
   return {
-    name: 'palace-texts',
-    resolveId(source, importer) {
-      if (source === 'palace:notices' || source === 'palace:texts') return `\0${source}`;
-      // The path is relative to this directory: it names the module in the texts file.
-      if (source.endsWith('.texts.ts') && importer)
-        return (
-          TEXTS_PREFIX +
-          relative(root, resolve(dirname(importer), source))
-            .split(sep)
-            .join('/')
-        );
-      return null;
-    },
-    async load(id) {
-      if (id === '\0palace:texts') return loader;
-      // The packages are known only once Rolldown has rendered the bundle, so bundle() fills them in
-      // then. Palace's license alone is far over INLINE_TEXT_BYTES, so NOTICES is a lazy text.
-      if (id === '\0palace:notices') return stub('palace:notices', { NOTICES: notices([]) });
-      if (id.startsWith(TEXTS_PREFIX))
-        return stub(
-          id.slice(TEXTS_PREFIX.length),
-          await evaluate(join(root, id.slice(TEXTS_PREFIX.length))),
-        );
-      return null;
+    name: 'palace-notices',
+    resolveId: (source) => (source === 'palace:notices' ? NOTICES_MODULE : null),
+    load: (id) => (id === NOTICES_MODULE ? `export const NOTICES = ${NOTICES_GLOBAL};` : null),
+    generateBundle(_options, output) {
+      const chunks = Object.values(output).filter((file) => file.type === 'chunk');
+      for (const chunk of chunks) {
+        if (chunk.code.includes(NOTICES_GLOBAL))
+          chunk.code = chunk.code.replaceAll(NOTICES_GLOBAL, () => JSON.stringify(notices(chunks)));
+      }
     },
   };
 }
@@ -419,12 +440,12 @@ module.exports = function (asset, key) {
  * into generators, and ?. and ?? into plain checks). Returns Rolldown's output: one chunk for each
  * entry and, when `split`, one for each set of modules that several entries share.
  */
-async function bundle(input, texts, split) {
+async function bundle(input, split) {
   const { output } = await build({
     ...BUNDLER,
     input,
     write: false,
-    plugins: [textsModules(texts), hermesPackages(), tempura.transform()],
+    plugins: [noticesModule(), hermesPackages(), tempura.transform()],
     transform: { ...BUNDLER.transform, target: 'es2016' },
     output: {
       format: split ? 'cjs' : 'iife',
@@ -450,10 +471,7 @@ async function bundle(input, texts, split) {
       }),
     },
   });
-  const chunks = output.filter((file) => file.type === 'chunk');
-  const lazy = texts[NOTICES_PLUGIN]?.['palace:notices'];
-  if (lazy) lazy.NOTICES = notices(chunks);
-  return chunks;
+  return output.filter((file) => file.type === 'chunk');
 }
 
 /** The file names of the chunks that `chunk` requires, and those they require, sorted. */
@@ -496,21 +514,15 @@ function checkHelpers(output) {
  *
  *   plugins   by ID: `source`, the plugin's script, and `chunks`, the file names of the chunks it requires
  *   chunks    by file name, such as database-1x2y3z.js: the chunk's script
- *   texts     by ID: the plugin's big texts
  *   modules   by script, a plugin's ID or a chunk's file name: the IDs of the modules built into it
  *
  * Which code is shared depends on which plugins are built, so the build that ships builds them all.
  *
  * @param {string[]} [ids]
- * @returns {Promise<{ plugins: Record<string, { source: string, chunks: string[] }>, chunks: Record<string, string>, texts: Record<string, unknown>, modules: Record<string, string[]> }>}
+ * @returns {Promise<{ plugins: Record<string, { source: string, chunks: string[] }>, chunks: Record<string, string>, modules: Record<string, string[]> }>}
  */
 export async function buildPlugins(ids = pluginIds()) {
-  const texts = {};
-  const output = await bundle(
-    Object.fromEntries(ids.map((id) => [id, pluginEntry(id)])),
-    texts,
-    true,
-  );
+  const output = await bundle(Object.fromEntries(ids.map((id) => [id, pluginEntry(id)])), true);
   checkHelpers(output);
   const byName = new Map(output.map((chunk) => [chunk.fileName, chunk]));
   const plugins = {};
@@ -523,23 +535,9 @@ export async function buildPlugins(ids = pluginIds()) {
       continue;
     }
     const required = requiredChunks(chunk, byName);
-    // A plugin's texts are an asset the patch that embeds it adds, so only it can read them.
-    for (const file of [chunk.fileName, ...required]) {
-      const foreign = byName
-        .get(file)
-        .moduleIds.find(
-          (module) =>
-            module.startsWith(TEXTS_PREFIX) &&
-            textsOwner(module.slice(TEXTS_PREFIX.length)) !== chunk.name,
-        );
-      if (foreign)
-        throw new Error(
-          `Plugin ${chunk.name} imports the text module ${foreign.slice(TEXTS_PREFIX.length)} of another plugin`,
-        );
-    }
     plugins[chunk.name] = { source: chunk.code, chunks: required };
   }
-  return { plugins, chunks, texts, modules };
+  return { plugins, chunks, modules };
 }
 
 /** Compiles `source` into bytecode at `outFile`, through a file in a directory of its own. */
@@ -567,37 +565,27 @@ function compile(source, outFile) {
   }
 }
 
-/** Writes the texts of a script next to its bytecode `outFile`, or removes the file when it has none. */
-function writeTexts(outFile, texts) {
-  if (texts && Object.keys(texts).length)
-    writeFileSync(textsFile(outFile), gzipSync(JSON.stringify(texts), { level: 9 }));
-  else rmSync(textsFile(outFile), { force: true });
-}
-
 /**
  * Builds the given entry points, in order, into one script that requires no chunks, as bytecode at
- * `outFile`, and their text modules into `textsFile(outFile)`. Returns the JavaScript the bytecode
- * was compiled from, which Node.js can run.
+ * `outFile`. Returns the JavaScript the bytecode was compiled from, which Node.js can run.
  */
 export async function buildScript(entries, outFile) {
   const id = basename(outFile, extname(outFile));
-  const texts = {};
   const parts = [];
-  for (const entry of entries) parts.push((await bundle({ [id]: entry }, texts, false))[0].code);
+  for (const entry of entries) parts.push((await bundle({ [id]: entry }, false))[0].code);
   const source = parts.join('\n');
   mkdirSync(dirname(outFile), { recursive: true });
   compile(source, outFile);
-  writeTexts(outFile, texts[id]);
   rmSync(chunksFile(outFile), { force: true });
   return source;
 }
 
 /**
- * Writes what `buildPlugins` returned to `outDir`: <id>.hbc for each plugin, with <id>.texts.json.gz
- * and <id>.chunks next to it when it has texts or requires chunks, and chunks/<name>.hbc for each
- * chunk. With `sources`, also the JavaScript each was compiled from.
+ * Writes what `buildPlugins` returned to `outDir`: <id>.hbc for each plugin, with <id>.chunks next
+ * to it when it requires chunks, and chunks/<name>.hbc for each chunk. With `sources`, also the
+ * JavaScript each was compiled from.
  */
-export function writePlugins({ plugins, chunks, texts }, outDir, sources) {
+export function writePlugins({ plugins, chunks }, outDir, sources) {
   const chunksDir = join(outDir, 'chunks');
   // Chunks are named by their content, so the ones of an earlier build would pile up.
   rmSync(chunksDir, { recursive: true, force: true });
@@ -611,7 +599,6 @@ export function writePlugins({ plugins, chunks, texts }, outDir, sources) {
     const out = join(outDir, `${id}.hbc`);
     compile(plugin.source, out);
     if (sources) writeFileSync(join(outDir, `${id}.js`), plugin.source);
-    writeTexts(out, texts[id]);
     if (plugin.chunks.length)
       writeFileSync(chunksFile(out), plugin.chunks.map((name) => `${bytecode(name)}\n`).join(''));
     else rmSync(chunksFile(out), { force: true });

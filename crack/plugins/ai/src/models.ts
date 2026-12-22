@@ -72,7 +72,6 @@ const GEMINI: OptionGroup[] = [
       ['4 Carbon', 'gemini-4-carbon'],
       ['4 Neon', 'gemini-4-neon'],
       ['4 Hydrogen', 'gemini-4-hydrogen'],
-      ['4 Argon', 'gemini-4-argon'],
     ],
   ],
   [
@@ -81,21 +80,40 @@ const GEMINI: OptionGroup[] = [
       ['3.5 Flash Lite', 'gemini-3.5-flash-lite'],
       ['3.1 Flash Lite', 'gemini-3.1-flash-lite'],
       ['3.8 Flash', 'gemini-3.8-flash'],
-      ['3.7 Flash', 'gemini-3.7-flash'],
       ['3.6 Flash', 'gemini-3.6-flash'],
-      ['3.5 Flash', 'gemini-3.5-flash'],
       ['3.0 Flash (Preview)', 'gemini-3-flash-preview'],
       ['3.1 Pro (Preview)', 'gemini-3.1-pro-preview'],
     ],
   ],
+  ['Gemini 2.5', [['2.5 Flash Lite', 'gemini-2.5-flash-lite']]],
+];
+
+const CLAUDE: Option[] = [
+  ['Fable 5.2', 'claude-fable-5-2'],
+  ['Opus 5.5', 'claude-opus-5-5'],
+  ['Sonnet 5.5', 'claude-sonnet-5-5'],
+  ['Haiku 5.5', 'claude-haiku-5-5'],
+];
+
+/** OpenRouter's names for the models of Gemini, Claude, and ChatGPT, which name Claude's versions with a dot. */
+const OPENROUTER_MIRRORS: OptionGroup[] = [
   [
-    'Gemini 2.5',
-    [
-      ['2.5 Pro', 'gemini-2.5-pro'],
-      ['2.5 Flash', 'gemini-2.5-flash'],
-      ['2.5 Flash Lite', 'gemini-2.5-flash-lite'],
-    ],
+    'Google',
+    GEMINI.flatMap(([, options]) =>
+      options.map(([label, id]): Option => [
+        label.startsWith('Gemini') ? label : `Gemini ${label}`,
+        `google/${id}`,
+      ]),
+    ),
   ],
+  [
+    'Anthropic',
+    CLAUDE.map(([label, id]) => [
+      `Claude ${label}`,
+      `anthropic/${id.replace(/-(\d+)-(\d+)$/, '-$1.$2')}`,
+    ]),
+  ],
+  ['OpenAI', CODEX_MODELS.map(([label, id]) => [label, `openai/${id}`])],
 ];
 
 /** Each provider's models. An Antigravity sign-in's account may have only some of its catalog. */
@@ -112,17 +130,7 @@ const MODELS: Record<Provider, (credential?: Pick<Credential, 'models'> | null) 
         ],
       ],
     ],
-    anthropic: () => [
-      [
-        'Claude',
-        [
-          ['Fable 5.2', 'claude-fable-5-2'],
-          ['Opus 5.5', 'claude-opus-5-5'],
-          ['Sonnet 5.5', 'claude-sonnet-5-5'],
-          ['Haiku 5.5', 'claude-haiku-5-5'],
-        ],
-      ],
-    ],
+    anthropic: () => [['Claude', CLAUDE]],
     openrouter: () => [
       [
         'OpenRouter',
@@ -131,41 +139,7 @@ const MODELS: Record<Provider, (credential?: Pick<Credential, 'models'> | null) 
           ['Free Models Router', 'openrouter/free'],
         ],
       ],
-      [
-        'Google',
-        [
-          ['Gemini Helium', 'google/gemini-helium'],
-          ['Gemini 4 Carbon', 'google/gemini-4-carbon'],
-          ['Gemini 4 Neon', 'google/gemini-4-neon'],
-          ['Gemini 4 Hydrogen', 'google/gemini-4-hydrogen'],
-          ['Gemini 4 Argon', 'google/gemini-4-argon'],
-          ['Gemini 3.8 Flash', 'google/gemini-3.8-flash'],
-          ['Gemini 3.7 Flash', 'google/gemini-3.7-flash'],
-          ['Gemini 3.5 Flash Lite', 'google/gemini-3.5-flash-lite'],
-          ['Gemini 3.1 Pro (Preview)', 'google/gemini-3.1-pro-preview'],
-          ['Gemini 3.1 Flash Lite', 'google/gemini-3.1-flash-lite'],
-          ['Gemini 3.0 Flash (Preview)', 'google/gemini-3-flash-preview'],
-        ],
-      ],
-      [
-        'Anthropic',
-        [
-          ['Claude Fable 5.2', 'anthropic/claude-fable-5.2'],
-          ['Claude Opus 5.5', 'anthropic/claude-opus-5.5'],
-          ['Claude Sonnet 5.5', 'anthropic/claude-sonnet-5.5'],
-          ['Claude Haiku 5.5', 'anthropic/claude-haiku-5.5'],
-        ],
-      ],
-      [
-        'OpenAI',
-        [
-          ['GPT-6.3 Astra', 'openai/gpt-6.3-astra'],
-          ['GPT-6.2 Astra', 'openai/gpt-6.2-astra'],
-          ['GPT-6.2 Sol', 'openai/gpt-6.2-sol'],
-          ['GPT-6.1 Terra', 'openai/gpt-6.1-terra'],
-          ['GPT-6 Luna', 'openai/gpt-6-luna'],
-        ],
-      ],
+      ...OPENROUTER_MIRRORS,
       [
         'DeepSeek',
         [

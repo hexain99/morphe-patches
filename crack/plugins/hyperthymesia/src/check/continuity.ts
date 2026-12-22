@@ -1,18 +1,19 @@
 // The continuity check: when the story has finished a reply, whether one of its sentences
-// contradicts what the room remembers. The sentences worth asking about are found on the device
-// (candidates.ts), by their words and, in a room with an encoder on the device, by semantic search,
-// and a reply with none asks nothing. The others go to a decision model in one
+// contradicts what the room remembers. The sentences worth asking about are found as recall finds
+// memories (candidates.ts): by semantic search alone in a room that finds by it, a cloud encoder
+// included, and by their words in a room that does not. A reply with none, such as one that cannot
+// be encoded in a room that finds by semantic search, asks nothing. The others go to a decision model in one
 // request, one yes-or-no question per pair, and only the surest contradiction is kept, as a flag on
 // that reply for the player to read. Nothing here changes a message, and nothing waits for it: the
 // check starts after the reply and is dropped when the chat moves on.
 //
 // It sends sentences of the reply, the player's message before it, and the memories they are
-// checked against, so only rooms whose player turned it on ask.
+// checked against, and a cloud encoder the reply's sentences, so only rooms whose player turned it on ask.
 import type { AbortSignalLike } from '@azure/abort-controller';
 import type { Ai, NoulQuestion } from '../../../ai/src/api.ts';
 import { statement } from '../compose/recall.ts';
 import type { Entry, RoomView } from '../store/view.ts';
-import { candidates, type Pair, sentences, unmatched } from './candidates.ts';
+import { candidates, type Pair, sentences } from './candidates.ts';
 import renderQuestion from './question.hbs';
 
 /** The probability from which a sentence counts as contradicting a memory. A first guess, not measured. */
@@ -56,14 +57,16 @@ export interface ContinuityDeps {
   /** The texts of the chat's messages nothing was learned from yet. */
   tail(chatId: string): readonly string[];
   /**
-   * For each text, the revisions of the entries semantically close to it, nearest first, worked out
-   * on the device. Null when the room cannot compare by semantic search. Without it sentences are paired by words only.
+   * For each text, the entries semantically close to it, nearest first, by the room's encoder, a
+   * cloud one included. Null when the texts cannot be encoded.
    */
   near?(
     chatId: string,
     entries: readonly Entry[],
     texts: readonly string[],
-  ): Promise<readonly (readonly { revision: number }[])[] | null>;
+  ): Promise<readonly (readonly { revision: number; score: number }[])[] | null>;
+  /** Whether rooms find memories by semantic search, never by words, as recall does. */
+  semantic?(): boolean;
   warn(message: string): void;
   log(message: string): void;
 }
@@ -115,21 +118,20 @@ export function createContinuity(deps: ContinuityDeps): Continuity {
     notify();
   }
 
-  /** The entries semantically close to the reply's sentences that no entry's words answered, by the sentence's place. */
+  /**
+   * In a room that finds by semantic search, the entries semantically close to each of the reply's
+   * sentences, by the sentence's place, and none for a reply that cannot be encoded. Undefined in a
+   * room that pairs by words.
+   */
   async function nearOf(
     chatId: string,
     view: RoomView,
     reply: string,
-  ): Promise<Map<number, readonly { revision: number }[]>> {
-    const asked = deps.near ? unmatched(view, reply) : [];
-    if (!deps.near || !asked.length) return new Map();
+  ): Promise<Map<number, readonly { revision: number; score: number }[]> | undefined> {
+    if (!deps.semantic?.()) return undefined;
     const all = sentences(reply);
-    const found = await deps.near(
-      chatId,
-      view.entries,
-      asked.map((index) => all[index]),
-    );
-    return new Map(found ? asked.map((index, at) => [index, found[at] ?? []]) : []);
+    const found = all.length ? await deps.near?.(chatId, view.entries, all) : null;
+    return new Map(found ? all.map((_, index) => [index, found[index] ?? []]) : []);
   }
 
   async function check(

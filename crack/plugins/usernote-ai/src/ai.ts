@@ -20,7 +20,7 @@ import {
   COMMON_COMPRESSION_PROMPT,
   CONTROLLED_COMPRESSION_PROMPT,
   REVIEW_PROMPT,
-} from './prompts.texts.ts';
+} from './prompts.ts';
 
 const LEVELS = ['low', 'medium', 'high', 'maximum'] as const;
 const REASONINGS = ['low', 'medium', 'high'] as const;
@@ -48,7 +48,7 @@ export type ModelSetting = (typeof MODEL_SETTINGS)[Provider][Purpose];
 
 /** What a purpose asks of Gemini and DeepSeek when the user has not chosen. The other providers have one default, the ai plugin's. */
 const DEFAULT_GEMINI_MODEL: Record<Purpose, string> = {
-  generate: 'gemini-3.7-flash',
+  generate: 'gemini-3.8-flash',
   review: 'gemini-3.1-pro-preview',
 };
 const DEFAULT_DEEPSEEK_MODEL: Record<Purpose, string> = {
@@ -57,8 +57,8 @@ const DEFAULT_DEEPSEEK_MODEL: Record<Purpose, string> = {
 };
 /** The models this feature recommends for a purpose, which their labels say. */
 export const RECOMMENDED: Record<Purpose, string[]> = {
-  generate: ['gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'],
-  review: ['gemini-3.1-pro-preview', 'gemini-2.5-pro'],
+  generate: ['gemini-3.8-flash', 'gemini-3.6-flash'],
+  review: ['gemini-3.1-pro-preview'],
 };
 
 /** The setting that holds a purpose's model for a provider. */

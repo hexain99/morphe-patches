@@ -19,6 +19,7 @@ val injectJavaScriptPatch = patch(
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)
+    category("Developer")
 
     // Palace's extension runs the scripts this patch embeds or downloads.
     dependsOn(palacePatch)

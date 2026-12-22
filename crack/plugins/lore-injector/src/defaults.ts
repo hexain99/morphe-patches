@@ -5,7 +5,7 @@
 // say which of them to use (autoExtCredential, embeddingCredential).
 import { allRefinerTopics, buildDynamicPrompt, isStockRefinerPrompt } from './core/refine.ts';
 import type { ChatMap, ExtLogItem, InjLogItem, RefLogItem } from './types.ts';
-import * as prompts from './upstream/prompts.texts.ts';
+import * as prompts from './upstream/prompts.ts';
 import { isRecord } from '../../lib/util.ts';
 
 export const MAX_INPUT_CHARS = 2000;

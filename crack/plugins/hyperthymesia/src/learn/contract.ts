@@ -3,18 +3,23 @@
 // this file decides what is stored: it checks that the answer accounts for every line, that each
 // excerpt is in its line, that every link names a node the room knew at that line and of the kind
 // the role takes, and it alone gives IDs, finds the slot of a state, and moves a promise's phase.
+// An answer with an observation that fails a check is not used at all.
+// Whether a line establishes something stored again is the model's to say, with a match: the checks
+// only see that the match names a row the request told, of the observation's kind, with the same
+// links, and that its excerpt is in the line. Such a line becomes one more source of that row.
 import type { CueKind, NodeKind } from '../schema.ts';
-import type { Change, RoleDraft } from '../store/facts.ts';
+import type { Change, Confirmation, RoleDraft } from '../store/facts.ts';
 import { CLOSED_PHASES, type Known } from '../store/view.ts';
 import type { Line } from './history.ts';
-import { EXTRACTION_INSTRUCTIONS } from './prompt.texts.ts';
+import { AGENT_INSTRUCTIONS, EXTRACTION_INSTRUCTIONS } from './prompt.ts';
 import renderRequest from './request.hbs';
 import { isRecord } from '../../../lib/util.ts';
 
 /** Changes with the request or the checks, so an attempt made under another one is not committed. */
-export const CONTRACT = 3;
+export const CONTRACT = 8;
 
-const KNOWN_LIMIT = 120;
+/** The most rows of the room a request tells the model. */
+export const KNOWN_LIMIT = 120;
 const TITLE_LIMIT = 60;
 const BODY_LIMIT = 200;
 const VALUE_LIMIT = 40;
@@ -50,10 +55,6 @@ const ROLES: Record<string, Record<string, RoleRule>> = {
     condition: { kinds: ENTITY },
   },
   report: { speaker: { kinds: ENTITY, required: true }, about: { kinds: ANY, exact: true } },
-  knowledge: {
-    knower: { kinds: ENTITY, required: true },
-    about: { kinds: ANY, required: true, exact: true },
-  },
   'state:held_by': {
     subject: { kinds: ENTITY, required: true },
     holder: { kinds: ENTITY, required: true },
@@ -87,7 +88,9 @@ const QUOTE_MARKS = /["'“”‘’「」『』]/;
  * Where the excerpt is in the line, in code points, and the line's own text there. A model may
  * compose Hangul differently, write any run of white space, such as a line break or a no-break
  * space, as one space, and change quote marks, so those may differ; every other character must
- * match. Null when the excerpt is not in the line.
+ * match. A model may also escape its line breaks twice, which leaves a backslash and a letter in the
+ * excerpt: those are read as line breaks only when the excerpt is not in the line as written. Null
+ * when the excerpt is not in the line.
  */
 export function locate(
   text: string,
@@ -111,29 +114,85 @@ export function locate(
     }
     if (index === wanted.length) return { lo, hi: at, quote: chars.slice(lo, at).join('') };
   }
-  return null;
+  const unescaped = quote.replace(/\\[rn]/g, '\n');
+  return unescaped === quote ? null : locate(text, unescaped);
 }
 const oneLine = (value: unknown): string =>
   typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
 
-/** What the model is told of the room: entities, promises, and states first, then the newest of the rest. */
-function knownRows(known: readonly Known[]): Known[] {
-  const first = known.filter(
-    (row) => row.kind === 'entity' || row.kind === 'promise' || row.kind === 'state',
+/**
+ * What the model is told of the room, in the order the room holds it: all of it up to
+ * `KNOWN_LIMIT` rows. Of more, first the rows of `ranked`, the revisions the batch is most about,
+ * best first, each with what it links to directly: the rows its roles name, such as who took part,
+ * and a promise with its phase. Rows that compete for the same words all stay, since which of them
+ * a line means is the model's to read. The slots left go to the rows the story changed last.
+ *
+ * A promise and its phase are told together or not at all, whichever of them is ranked, linked
+ * to, or newer: when the slots left do not hold both, neither is told and the next row is tried.
+ */
+export function knownRows(known: readonly Known[], ranked: readonly number[]): readonly Known[] {
+  if (known.length <= KNOWN_LIMIT) return known;
+  const byNode = new Map(known.map((row) => [row.nodeId, row]));
+  const byRevision = new Map(known.map((row) => [row.revision, row]));
+  const subjectOf = (row: Known) =>
+    byNode.get(row.roles.find((role) => role.name === 'subject')?.target || '');
+  const phases = new Map(
+    known.flatMap((row): [Known, Known][] => {
+      const promise = row.predicate === 'phase' ? subjectOf(row) : undefined;
+      return promise ? [[promise, row]] : [];
+    }),
   );
-  const rest = known.filter((row) => !first.includes(row)).sort((a, b) => b.pos - a.pos);
-  return first.concat(rest).slice(0, KNOWN_LIMIT);
+  const promises = new Map([...phases].map(([promise, phase]) => [phase, promise]));
+  const pairOf = (row: Known) => phases.get(row) || promises.get(row);
+  const told = new Set<Known>();
+  /** Whether the row is told, with the other of its pair. */
+  const tell = (row: Known | undefined): boolean => {
+    if (!row) return false;
+    const other = pairOf(row);
+    const missing = [row, other].filter((each) => each && !told.has(each)) as Known[];
+    if (told.size + missing.length > KNOWN_LIMIT) return false;
+    missing.forEach((each) => told.add(each));
+    return true;
+  };
+  for (const revision of ranked) {
+    const row = byRevision.get(revision);
+    if (!row || !tell(row)) continue;
+    // A phase says nothing without its promise, so it brings what the promise does.
+    const linker = promises.get(row) || row;
+    const linked = linker.roles.map((role) => byNode.get(role.target));
+    linked.filter((each) => each && pairOf(each)).forEach(tell);
+    linked.forEach(tell);
+  }
+  [...known].sort(byRecency).forEach(tell);
+  return known.filter((row) => told.has(row));
 }
 
-/** The request for the batch, with the turn before it for reference. */
+/** The row the story changed later first. */
+export const byRecency = (a: Known, b: Known): number => b.pos - a.pos || b.revision - a.revision;
+
+/** A known row as the model reads it, by its ID, in a request or a tool's result. */
+export function describeRow(row: Known): string {
+  const kind = row.kind === 'state' ? `state:${row.predicate}` : row.kind;
+  const value = row.value ? ` value=${row.value}` : '';
+  const roles = row.roles.map((role) => ` ${role.name}=${role.target}`).join('');
+  return `${row.nodeId} ${kind} "${row.title}"${value}${roles} — ${row.body}`;
+}
+
+/**
+ * The request for the batch, with the turn before it for reference. `ranked` are the revisions of
+ * the known rows the batch and that turn are most about, best first, for a room that knows more
+ * than a request tells. With `tools` the model hands in its answer through the tools of agent.ts.
+ */
 export function buildRequest(
   known: readonly Known[],
   context: readonly Line[],
   batch: readonly Line[],
+  ranked: readonly number[] = [],
+  tools = false,
 ): string {
   return renderRequest({
-    instructions: EXTRACTION_INSTRUCTIONS,
-    known: knownRows(known),
+    instructions: tools ? AGENT_INSTRUCTIONS : EXTRACTION_INSTRUCTIONS,
+    known: knownRows(known, ranked).map(describeRow),
     context,
     batch,
   });
@@ -152,8 +211,10 @@ interface Held {
 
 export interface Reading {
   changes: Change[];
-  /** Why observations were left out, one text each. */
-  dropped: string[];
+  /** The excerpts that support a stored row again, as the model matched them. */
+  confirmations: Confirmation[];
+  /** Why matches were not used, one text each. Their observations are stored as new. */
+  unmatched: string[];
   /** The model's summary of what the batch learned, in Korean, or '' when it stores nothing. */
   summary: string;
 }
@@ -170,18 +231,36 @@ function parse(answer: string): unknown {
   }
 }
 
-/**
- * The changes the answer supports, in the order of its lines, or the error of an answer that cannot
- * be used at all: one that is not the JSON asked for, or does not list every line of the batch in
- * order. An observation that fails a check is left out with whatever refers to it, and the rest stay.
- */
+/** What `readObservations` makes of the answer's text, with `ranked` as the request had it. */
 export function readAnswer(
   answer: string,
   batch: readonly Line[],
   known: readonly Known[],
   makeId: () => string,
+  ranked: readonly number[] = [],
 ): Reading | { error: string } {
-  const parsed = parse(answer);
+  return readObservations(parse(answer), batch, known, makeId, knownRows(known, ranked));
+}
+
+/**
+ * The changes the answer supports, in the order of its lines, or the error of an answer that cannot
+ * be used at all: one that is not the object asked for, or does not list every line of the batch in
+ * order, or holds an observation that fails a check. Such an answer stores nothing, however much
+ * of it passes, and its error names every observation that failed and why. An observation that
+ * says again what the answer or the room already says changes nothing and fails no check.
+ *
+ * An observation whose match names a row the model was told, one of `told`, adds its excerpt to
+ * what supports that row and nothing else: what refers to it later links to that row. One whose
+ * match cannot be used is stored as new, so nothing a line says is lost to a match the checks
+ * cannot follow.
+ */
+export function readObservations(
+  parsed: unknown,
+  batch: readonly Line[],
+  known: readonly Known[],
+  makeId: () => string,
+  told: readonly Known[],
+): Reading | { error: string } {
   if (!isRecord(parsed) || !Array.isArray(parsed.messages))
     return { error: 'The answer is not the JSON object asked for' };
   const listed: unknown[] = parsed.messages;
@@ -211,8 +290,33 @@ export function readAnswer(
   /** The node each name the answer chose stands for. */
   const refs = new Map<string, string>();
   const changes: Change[] = [];
-  const dropped: string[] = [];
+  const confirmations: Confirmation[] = [];
+  const failed: string[] = [];
+  const unmatched: string[] = [];
   const seen = new Set<string>();
+  const supplied = new Map(told.map((row) => [row.nodeId, row]));
+
+  /** The supplied row the observation says it restates, or why its match cannot be used. */
+  function matchOf(
+    raw: unknown,
+    type: string,
+    roles: readonly RoleDraft[],
+  ): { id: string } | { why: string } | null {
+    if (raw === undefined || raw === null) return null;
+    if (!isRecord(raw)) return { why: 'the match is not an object' };
+    const relation = oneLine(raw.relation);
+    if (relation !== 'restatement') return { why: `unknown relation ${relation}` };
+    if (type === 'state') return { why: 'a state is found by its slot' };
+    const id = oneLine(raw.id);
+    const row = supplied.get(id);
+    if (!row) return { why: `the match names ${id}, which the request did not tell` };
+    if (row.kind !== type) return { why: `the match names ${id}, a ${row.kind}, for a ${type}` };
+    const added = roles.find(
+      (role) => !row.roles.some((each) => each.name === role.name && each.target === role.target),
+    );
+    if (added) return { why: `the match names ${id}, which has no ${added.name} ${added.target}` };
+    return { id };
+  }
 
   const targetOf = (name: string, state: Held) =>
     state.roles.find((role) => role.name === name)?.target;
@@ -251,7 +355,7 @@ export function readAnswer(
     const observations: unknown[] =
       isRecord(item) && Array.isArray(item.observations) ? item.observations : [];
     observations.forEach((raw, place) => {
-      const drop = (why: string) => void dropped.push(`${line.id}#${place + 1}: ${why}`);
+      const drop = (why: string) => void failed.push(`${line.id}#${place + 1}: ${why}`);
       if (!isRecord(raw)) return drop('not an object');
       const type = oneLine(raw.type);
       const predicate = type === 'state' ? oneLine(raw.predicate) : type;
@@ -294,16 +398,18 @@ export function readAnswer(
       );
       if (missing) return drop(`role ${missing} is missing`);
 
-      const key = [
-        span.pos,
-        span.lo,
-        span.hi,
-        type,
-        predicate,
-        ...roles.map((role) => `${role.name}=${role.target}`).sort(),
-      ].join('|');
-      if (seen.has(key)) return;
-      seen.add(key);
+      // A state said twice finds its slot unchanged the second time, once its value is checked.
+      if (type !== 'state') {
+        const key = [
+          span.pos,
+          span.lo,
+          span.hi,
+          type,
+          ...roles.map((role) => `${role.name}=${role.target}`).sort(),
+        ].join('|');
+        if (seen.has(key)) return;
+        seen.add(key);
+      }
 
       const cues = (Array.isArray(raw.cues) ? (raw.cues as unknown[]) : [])
         .flatMap((cue) => {
@@ -314,9 +420,17 @@ export function readAnswer(
             : [];
         })
         .slice(0, CUES);
-      const audience = raw.secret === true ? ('restricted' as const) : ('public' as const);
       const ref = oneLine(raw.ref);
-      const content = { audience, title, body, roles, cues, span };
+      const content = { title, body, roles, cues, span };
+
+      const match = matchOf(raw.match, type, roles);
+      if (match && 'id' in match) {
+        const said = held.get(match.id)?.said;
+        if (typeof said === 'number') confirmations.push({ rev: said, span });
+        if (ref) refs.set(ref, match.id);
+        return;
+      }
+      if (match) unmatched.push(`${line.id}#${place + 1}: ${match.why}`);
 
       if (type !== 'state') {
         const nodeId = makeId();
@@ -332,7 +446,6 @@ export function readAnswer(
             {
               nodeId: makeId(),
               create: { kind: 'state', predicate: 'phase' },
-              audience,
               title: `${title} · open`,
               body,
               value: 'open',
@@ -389,8 +502,9 @@ export function readAnswer(
       if (ref) refs.set(ref, nodeId);
     });
   });
-  const said = Array.from(changes.length ? oneLine(parsed.summary) : '');
+  if (failed.length) return { error: `Observations fail the checks: ${failed.join('; ')}` };
+  const said = Array.from(changes.length || confirmations.length ? oneLine(parsed.summary) : '');
   const summary =
     said.length > SUMMARY_LIMIT ? `${said.slice(0, SUMMARY_LIMIT - 1).join('')}…` : said.join('');
-  return { changes, dropped, summary };
+  return { changes, confirmations, unmatched, summary };
 }

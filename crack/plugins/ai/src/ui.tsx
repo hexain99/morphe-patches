@@ -35,8 +35,10 @@ import { affectedBy, type FeatureUse, featureUses } from './features.ts';
 import { type CredentialField, credentialFields, withField } from './fields.ts';
 import { type CustomModel, customModelLabel, providerModelIds } from './models.ts';
 import type { OpenRouterAuthorization } from './openrouter.ts';
-import { COVERAGE, removalWarning, USAGE_TITLE } from './summary.ts';
+import { RunContent, RunsContent } from './runs-ui.tsx';
+import { COVERAGE, RUNS_TITLE, USAGE_TITLE } from './summary.ts';
 import {
+  confirmRemoval,
   ConnectionFeatures,
   ConnectionFeaturesRow,
   UnconnectedFeatures,
@@ -462,7 +464,6 @@ function CredentialSection(props: {
   ai: AiStore;
   credential: Credential;
   uses: readonly FeatureUse[];
-  confirm: (message: string) => Promise<boolean>;
   openFeatures: () => void;
 }) {
   const { ai, credential } = props;
@@ -472,11 +473,9 @@ function CredentialSection(props: {
   async function remove() {
     // Asked again as the dialog opens: what the features choose may have changed since the row was drawn.
     if (
-      await props.confirm(
-        removalWarning(
-          credentialLabel(credential),
-          affectedBy(ai.connections(), ai.features(), credential.id),
-        ),
+      await confirmRemoval(
+        credentialLabel(credential),
+        affectedBy(ai.connections(), ai.features(), credential.id),
       )
     )
       ai.remove(credential.id);
@@ -650,6 +649,42 @@ function UsageScreen(props: { ai: AiStore; navigation: Navigation }) {
   );
 }
 
+function RunsScreen(props: { ai: AiStore; navigation: Navigation; openRun: (id: number) => void }) {
+  // Runs may have started or ended while another screen covered this one.
+  useVisits(props.navigation);
+  return (
+    <ScreenPage title={RUNS_TITLE} navigation={props.navigation}>
+      <RunsContent
+        runs={props.ai.transcripts()}
+        features={props.ai.features()}
+        open={props.openRun}
+      />
+    </ScreenPage>
+  );
+}
+
+function RunScreen(props: { ai: AiStore; navigation: Navigation; id: number }) {
+  const { ai, id } = props;
+  // Held while the screen is open: newer runs may push it out of those kept.
+  const [run] = useState(() => ai.transcripts().find((each) => each.id === id));
+  const credential = ai.credentials().find((each) => each.id === run?.credential);
+  return (
+    <ScreenPage title={RUNS_TITLE} navigation={props.navigation}>
+      {run ? (
+        <RunContent
+          run={run}
+          connection={credential ? credentialLabel(credential) : '삭제된 연결'}
+          features={ai.features()}
+        />
+      ) : (
+        <Section>
+          <Note text="지워진 기록." />
+        </Section>
+      )}
+    </ScreenPage>
+  );
+}
+
 /** When a file was exported, in the device's time zone, such as "2026년 12월 21일 17:35". */
 function exportedWhen(at: number): string {
   const date = new Date(at);
@@ -760,6 +795,7 @@ function CredentialsScreen(props: {
   openModels: () => void;
   openExport: () => void;
   openUsage: () => void;
+  openRuns: () => void;
   openFeatures: (id: string) => void;
 }) {
   const { ai } = props;
@@ -774,14 +810,7 @@ function CredentialsScreen(props: {
   const answers = ai.usage().reduce((sum, row) => sum + row.answers, 0);
   const customModels = ai.customModels().filter((entry) => entry.model);
   const exempt = useBatteryExempt();
-
-  const confirm = async (message: string) =>
-    (await showDialog({
-      title: SETTINGS_TITLE,
-      description: message,
-      primaryLabel: '삭제',
-      secondaryLabel: '취소',
-    })) === 'primary';
+  const runs = ai.transcripts();
 
   async function add(provider: Provider) {
     const first = !ai.credentials().length;
@@ -818,7 +847,6 @@ function CredentialsScreen(props: {
           ai={ai}
           credential={credential}
           uses={uses.filter((use) => use.resolution.connection?.id === credential.id)}
-          confirm={confirm}
           openFeatures={() => props.openFeatures(credential.id)}
         />
       ))}
@@ -867,7 +895,7 @@ function CredentialsScreen(props: {
           onPress={() => batteryScreen.open()}
         />
       </Section>
-      <Section title="사용량">
+      <Section title="사용량·기록">
         <LinkRow
           label={USAGE_TITLE}
           desc={
@@ -876,6 +904,15 @@ function CredentialsScreen(props: {
               : '앱을 시작한 뒤 받은 응답을 연결, 모델, 기능별로 셈.'
           }
           onPress={props.openUsage}
+        />
+        <LinkRow
+          label={RUNS_TITLE}
+          desc={
+            runs.length
+              ? `최근 실행 ${runs.length}회 · 프롬프트, 답변, 도구 호출.`
+              : 'AI가 도구를 부르며 답한 실행의 프롬프트, 답변, 도구 호출을 보여줌.'
+          }
+          onPress={props.openRuns}
         />
       </Section>
     </ScreenPage>
@@ -893,6 +930,12 @@ export function installSettingsUi(ai: AiStore): { open: () => void; remove: () =
   const usageScreen = defineScreen('ai/usage', (props) => (
     <UsageScreen ai={ai} navigation={props.navigation} />
   ));
+  const runScreen = defineScreen<{ id: number }>('ai/run', (props) => (
+    <RunScreen ai={ai} navigation={props.navigation} id={props.route.params.id} />
+  ));
+  const runsScreen = defineScreen('ai/runs', (props) => (
+    <RunsScreen ai={ai} navigation={props.navigation} openRun={(id) => runScreen.open({ id })} />
+  ));
   const featuresScreen = defineScreen<{ id: string }>('ai/features', (props) => (
     <ConnectionFeaturesScreen ai={ai} navigation={props.navigation} id={props.route.params.id} />
   ));
@@ -903,6 +946,7 @@ export function installSettingsUi(ai: AiStore): { open: () => void; remove: () =
       openModels={() => modelsScreen.open()}
       openExport={() => exportScreen.open()}
       openUsage={() => usageScreen.open()}
+      openRuns={() => runsScreen.open()}
       openFeatures={(id) => featuresScreen.open({ id })}
     />
   ));
@@ -910,6 +954,8 @@ export function installSettingsUi(ai: AiStore): { open: () => void; remove: () =
   const unregisterExport = exportScreen.register();
   const unregisterBattery = batteryScreen.register();
   const unregisterUsage = usageScreen.register();
+  const unregisterRuns = runsScreen.register();
+  const unregisterRun = runScreen.register();
   const unregisterFeatures = featuresScreen.register();
   const unregister = screen.register();
   const unwrap = registerSettingRow(SETTINGS_TITLE, () => screen.open());
@@ -922,6 +968,8 @@ export function installSettingsUi(ai: AiStore): { open: () => void; remove: () =
       unregisterExport();
       unregisterBattery();
       unregisterUsage();
+      unregisterRuns();
+      unregisterRun();
       unregisterFeatures();
     },
   };

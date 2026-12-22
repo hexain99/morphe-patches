@@ -34,7 +34,6 @@ class HybridCrackBridge : public HybridCrackBridgeSpec {
   std::shared_ptr<Promise<void>> writeFile(const std::string& path, const std::string& text) override;
   std::shared_ptr<Promise<bool>> deleteFile(const std::string& path) override;
   std::shared_ptr<Promise<std::optional<std::vector<std::string>>>> listFiles(const std::string& path) override;
-  std::string readAssetText(const std::string& name) override;
   std::shared_ptr<Promise<std::string>> saveTextToDownloads(const std::string& name, const std::string& text, const std::optional<std::string>& mimeType) override;
   std::shared_ptr<Promise<PluginStatus>> pluginStatus() override;
   std::shared_ptr<Promise<double>> downloadPlugin(const std::string& url, const std::string& sha256, const std::string& id) override;
@@ -46,9 +45,14 @@ class HybridCrackBridge : public HybridCrackBridgeSpec {
   std::shared_ptr<ArrayBuffer> base64Decode(const std::string& text) override;
   std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> randomBytes(double count) override;
   std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> sha256(const std::shared_ptr<ArrayBuffer>& bytes) override;
+  std::shared_ptr<ArrayBuffer> sha256Sync(const std::shared_ptr<ArrayBuffer>& bytes) override;
+  std::shared_ptr<ArrayBuffer> hmacSha256Sync(const std::shared_ptr<ArrayBuffer>& key, const std::shared_ptr<ArrayBuffer>& data) override;
   std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> pbkdf2Sha256(const std::shared_ptr<ArrayBuffer>& password, const std::shared_ptr<ArrayBuffer>& salt, double iterations, double keyBytes) override;
   std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> aesGcmEncrypt(const std::shared_ptr<ArrayBuffer>& key, const std::shared_ptr<ArrayBuffer>& iv, const std::shared_ptr<ArrayBuffer>& data) override;
   std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> aesGcmDecrypt(const std::shared_ptr<ArrayBuffer>& key, const std::shared_ptr<ArrayBuffer>& iv, const std::shared_ptr<ArrayBuffer>& data) override;
+  std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> scrypt(const std::shared_ptr<ArrayBuffer>& password, const std::shared_ptr<ArrayBuffer>& salt, double n, double r, double p, double keyBytes) override;
+  std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> chaCha20Poly1305Encrypt(const std::shared_ptr<ArrayBuffer>& key, const std::shared_ptr<ArrayBuffer>& nonce, const std::shared_ptr<ArrayBuffer>& data) override;
+  std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> chaCha20Poly1305Decrypt(const std::shared_ptr<ArrayBuffer>& key, const std::shared_ptr<ArrayBuffer>& nonce, const std::shared_ptr<ArrayBuffer>& data) override;
   std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> gzip(const std::shared_ptr<ArrayBuffer>& bytes) override;
   std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> gunzip(const std::shared_ptr<ArrayBuffer>& bytes) override;
   std::shared_ptr<Promise<SqlRows>> dbQuery(const std::string& id, const std::string& sql, const std::vector<SqlValue>& args, double transaction) override;

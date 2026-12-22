@@ -16,8 +16,16 @@ export interface Documents {
   write(name: string, text: string): Promise<void>;
 }
 
-/** `migrations` are the plugin's, from its src/migrations.texts.ts. */
-export function pluginDocuments(db: PalaceDatabase, migrations: readonly Migration[]): Documents {
+/** A plugin's stored documents, which it can also take away. */
+export interface StoredDocuments extends Documents {
+  remove(name: string): Promise<void>;
+}
+
+/** `migrations` are the plugin's, from its src/migrations.ts. */
+export function pluginDocuments(
+  db: PalaceDatabase,
+  migrations: readonly Migration[],
+): StoredDocuments {
   const { orm, ready } = openDatabase(db, migrations);
 
   return {
@@ -35,6 +43,10 @@ export function pluginDocuments(db: PalaceDatabase, migrations: readonly Migrati
         .insert(documents)
         .values({ name, text })
         .onConflictDoUpdate({ target: documents.name, set: { text } });
+    },
+    async remove(name) {
+      await ready;
+      await orm.delete(documents).where(eq(documents.name, name));
     },
   };
 }

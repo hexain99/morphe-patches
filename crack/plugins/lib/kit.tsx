@@ -255,7 +255,7 @@ function Chevron(props: { direction: keyof typeof CHEVRONS }) {
 }
 
 /** React Native's small spinner in the chevron's color, in the chevron's place. */
-function Spinner() {
+export function Spinner() {
   const { ActivityIndicator } = native();
   const { View } = crack();
   const theme = palace.modules.lookupModule(palace.modules.withProps('Typo', 'useColors'))[0] as
@@ -273,6 +273,7 @@ function Spinner() {
 export function LinkRow(props: {
   label: string;
   desc?: string;
+  tone?: 'ok' | 'error';
   expanded?: boolean;
   /** Shows a spinner in place of the chevron, while what the row leads to loads. */
   loading?: boolean;
@@ -291,7 +292,7 @@ export function LinkRow(props: {
       accessibilityLabel={props.label}
       onPress={props.onPress}
     >
-      <Label label={props.label} desc={props.desc} />
+      <Label label={props.label} desc={props.desc} tone={props.tone} />
       {props.loading ? <Spinner /> : <Chevron direction={direction} />}
     </Pressable>
   );

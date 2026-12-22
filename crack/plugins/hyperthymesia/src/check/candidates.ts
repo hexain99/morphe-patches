@@ -10,10 +10,10 @@
 // reply may be right about what changed. A reply that holds an entry's statement as it stands agrees
 // with it.
 //
-// Words miss a sentence that says the same thing otherwise. A few of the sentences no entry's words
-// answered are compared by semantic search with the room's encoder on the device (embed/semantic.ts), when
-// the room has one, and each brings the entry nearest to it. Being semantically near decides as little
-// as sharing words does.
+// Words miss a sentence that says the same thing otherwise. In a room that finds by semantic search
+// (embed/semantic.ts), every sentence is paired by semantic search instead: with the entry nearest to
+// it and what holds now one link from that entry, and with nothing for its words. Being semantically
+// near decides as little as sharing words does.
 import { fold } from '../store/search.ts';
 import type { Entry, RoomView } from '../store/view.ts';
 import { statement } from '../compose/recall.ts';
@@ -34,8 +34,6 @@ export const PAIRS = 3;
 /** How many sentences before a sentence go with it, and how many after. */
 const BEFORE = 2;
 const AFTER = 1;
-/** The most sentences one reply has compared by semantic search. */
-export const MEANT = 2;
 
 const SENTENCES = /[^.!?。…\n]+[.!?。…]*["'”’」』)\]*]*/g;
 
@@ -48,33 +46,18 @@ export function sentences(reply: string): string[] {
 const RANK: Partial<Record<string, number>> = { rule: 0, state: 1, promise: 2, entity: 3 };
 
 /**
- * The reply's sentences to compare by semantic search, by their place in `sentences(reply)`: those no entry
- * holds two words of, the longest first, at most `MEANT`.
- */
-export function unmatched(view: RoomView, reply: string): number[] {
-  return sentences(reply)
-    .map((sentence, index) => ({
-      index,
-      length: sentence.length,
-      matched: view.matches(sentence).some((match) => match.terms.length >= WORDS_NEEDED),
-    }))
-    .filter((each) => !each.matched)
-    .sort((a, b) => b.length - a.length)
-    .slice(0, MEANT)
-    .map((each) => each.index);
-}
-
-/**
  * The pairs to ask about, best first, at most `PAIRS`: each entry once, with the sentence that
  * shares most with it. `tail` are the texts of the chat's messages nothing was learned from yet,
- * the reply itself left out. `near` are the entries semantically close to some of the sentences,
- * nearest first, by the sentence's place in `sentences(reply)`; only the nearest of each is taken.
+ * the reply itself left out. `near`, given in a room that finds by semantic search, holds the
+ * entries semantically close to each sentence, nearest first, by the sentence's place in
+ * `sentences(reply)`, and no sentence is paired by its words: the nearest entry ranks by how near it
+ * is and brings what is linked to it. A sentence `near` lacks is paired with nothing.
  */
 export function candidates(
   view: RoomView,
   reply: string,
   tail: readonly string[],
-  near: ReadonlyMap<number, readonly { revision: number }[]> = new Map(),
+  near?: ReadonlyMap<number, readonly { revision: number; score: number }[]>,
 ): Pair[] {
   const said = fold(reply);
   const unsure = new Set(
@@ -96,21 +79,22 @@ export function candidates(
     const held = best.get(entry);
     if (checkable(entry) && (!held || score > held.score)) best.set(entry, { index, score });
   };
-  all.forEach((sentence, index) => {
-    for (const match of view.matches(sentence)) {
-      if (match.terms.length < WORDS_NEEDED) continue;
-      offer(match.entry, index, match.score);
-      // What is linked ranks under every entry the sentence's own words found.
-      for (const linked of view.linked(match.entry)) if (linked.mutable) offer(linked, index, 0);
-    }
-  });
-  // What is semantically near ranks with what is linked.
-  near.forEach((found, index) => {
+  // What is linked ranks under every entry the sentence's own words, or its meaning, found.
+  const withLinked = (entry: Entry, index: number, score: number) => {
+    offer(entry, index, score);
+    for (const linked of view.linked(entry)) if (linked.mutable) offer(linked, index, 0);
+  };
+  if (!near)
+    all.forEach((sentence, index) => {
+      for (const match of view.matches(sentence))
+        if (match.terms.length >= WORDS_NEEDED) withLinked(match.entry, index, match.score);
+    });
+  near?.forEach((found, index) => {
     const nearest =
       found.length && index < all.length
         ? view.entries.find((entry) => entry.revision === found[0].revision)
         : undefined;
-    if (nearest) offer(nearest, index, 0);
+    if (nearest) withLinked(nearest, index, found[0].score);
   });
   return [...best]
     .sort(([a, x], [b, y]) => (RANK[a.kind] ?? 0) - (RANK[b.kind] ?? 0) || y.score - x.score)

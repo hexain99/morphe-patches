@@ -35,6 +35,7 @@ palace.plugin({
     }
     // Every embedded plugin registers before Crack's bundle runs, so one missing now is not in the app.
     const everyRoom = !palace.plugins.list().some((plugin) => plugin.id === 'lore-injector');
+    const binary = nativeBinary();
     const app = createApp(db, warn, {
       everyRoom,
       reader: chat,
@@ -42,12 +43,14 @@ palace.plugin({
       show: (messageId, content) => chat.show(messageId, content),
       alert: (message) => showToast(message, 'error'),
       ai,
+      agent: ai?.agent,
       history: crackHistory(),
       notice: { keepRunning, title: chat.title, link: chat.link },
       encoder: nativeEncoder(),
+      sha256: binary.sha256Sync,
       cloud: ai && cloudEncoder(ai),
       packsUrl: options.encoderPacksUrl,
-      files: { userFiles: nativeUserFiles(), binary: nativeBinary() },
+      files: { userFiles: nativeUserFiles(), binary },
       log: (message) => logger.log(message),
     });
     expose(app.shared);

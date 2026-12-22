@@ -33,7 +33,7 @@ import {
   type ExtLogItem,
   type LoreEntry,
 } from '../types.ts';
-import * as prompts from '../upstream/prompts.texts.ts';
+import * as prompts from '../upstream/prompts.ts';
 import { cloneJson, fill } from '../util.ts';
 import { errorMessage, sleep } from '../../../lib/util.ts';
 import type { ChatState } from './chat-state.ts';

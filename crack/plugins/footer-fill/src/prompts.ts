@@ -5,7 +5,8 @@ export const FOOTER_QUESTION = {
     'earlier_reply_endings are the last part of the previous replies of one roleplay story, oldest first. new_reply_ending is the last part of the reply the story just finished. Many stories end every reply with a footer: a recurring block in a fixed format, such as a status panel, a stats table, an info box, or a list of choices. Is the footer of new_reply cut off?',
   criteria: {
     true: 'The earlier replies end with a recurring footer in a fixed format, and new_reply_ending lacks that footer or stops partway through it, such as in the middle of a line, a field, or a closing fence.',
-    false: 'The earlier replies end with no recurring footer, or new_reply_ending ends with a complete footer in the same format as theirs.',
+    false:
+      'The earlier replies end with no recurring footer, or new_reply_ending ends with a complete footer in the same format as theirs.',
   },
 };
 
