@@ -1,6 +1,7 @@
 // Small changes to Crack, each in a file of its own and with a switch of its own under "편의 기능" in
 // the app's settings (ui.tsx). settings.ts says which are on until the user changes them.
 import { installCrackerShop } from './cracker-shop.tsx';
+import { installDailyAttendance } from './daily-attendance.ts';
 import { installHomeSwitch } from './home-switch.ts';
 import { installMyContentTab } from './my-content-tab.tsx';
 import { installNewWorksTab } from './new-works-tab.ts';
@@ -29,5 +30,6 @@ palace.plugin({
     installOldStoryPage(api);
     installNewWorksTab(api);
     installCrackerShop(api);
+    installDailyAttendance(api);
   },
 });

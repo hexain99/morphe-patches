@@ -1,6 +1,6 @@
 // Takes the 쿠지 tab out of Crack's bottom tab bar and puts a 내 작품 tab in its place.
 //
-// In Crack 2.2.13:
+// In Crack:
 //   - BottomTabNavigation (module 5185) builds the bar 홈, 채팅, 쿠지, MY from a navigator it makes once,
 //     when its module loads, with createBottomTabNavigator (module 5216). Its Screen elements are
 //     named HomeScreen, ChatRoomListScreen, KujiTabNavigator, and MyProfileScreen.

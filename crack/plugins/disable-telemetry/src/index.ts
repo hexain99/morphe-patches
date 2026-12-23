@@ -1,6 +1,6 @@
 // Stops Crack's JavaScript from sending analytics events and crash reports.
 //
-// In Crack 2.2.13:
+// In Crack:
 //   - Analytics (module 1729) fans every event out to Firebase Analytics, Mixpanel, Salut
 //     (event-gateway.wrtn.ai), and Airbridge. setupAnalytics passes those four adapters to its init.
 //   - Mixpanel (module 1814) is also created and initialized on its own, for its device ID.

@@ -1,7 +1,7 @@
 // What the plugin shows on a message the player sent with reminders: a row of pills inside the
 // message's row, above its text, one per reminder, as the chips above the input named them. A story
 // chat draws each row of its list with EpisodeChatMessage, which gets the row's messages, the
-// versions of one turn, as `messageGroup` (Crack 2.2.13, module 8146). The novel layout then draws
+// versions of one turn, as `messageGroup` (module 8146). The novel layout then draws
 // the row's parts in MessageWrapper, which puts a player's message between two dividers (module
 // 8194) and is not told which message it draws, so the row hands its reminders down in a context.
 // The bubble layout (module 8169) has no MessageWrapper: it draws the message in ChatBubble (module
@@ -21,7 +21,7 @@
 // reply still reads as it was checked. It opens to the sentence and the memory it contradicts, and
 // can be dismissed there. The flag is in memory only, so it is gone after a restart.
 // In a chat that allowed reminders the dialog also repairs the reply: it rerolls it through Crack's
-// own reroll, handleReroll of useEpisodeChatSocketAction (Crack 2.2.13, modules 8038 and 8148),
+// own reroll, handleReroll of useEpisodeChatSocketAction (modules 8038 and 8148),
 // and the reroll is given the flagged memory besides what it recalls (deliver/delivery.ts). Crack
 // drops a reroll asked for while it judges or enters a story event, without saying so; the memory
 // then goes with the next reroll.
@@ -85,7 +85,7 @@ const FLAG_NOTE =
   '판단 모델이 이 문장이 기억과 어긋난다고 보았습니다. 이야기가 실제로 바뀐 것일 수도 있으니 직접 확인해 주세요.';
 const REPAIR_LABEL = '기억 붙여 다시 생성';
 const REPAIR_NOTE = `${REPAIR_LABEL}하면 이 기억을 메시지에 붙여 답변을 다시 생성합니다.`;
-/** Crack's limit of replies to one message, and what its reroll button says past it (Crack 2.2.13, modules 8162 and 8148). */
+/** Crack's limit of replies to one message, and what its reroll button says past it (modules 8162 and 8148). */
 const REPLIES_PER_MESSAGE = 5;
 const TOO_MANY_REPLIES = '리롤 횟수를 초과했습니다';
 

@@ -7,7 +7,7 @@
 // and is not a turn. Neither are a Plot event's direction and entry messages, which are no replies.
 // Character chats are left alone.
 //
-// In Crack 2.2.13:
+// In Crack:
 //   - useGetEpisodeChatMessageList(chatId, sortOrder) (module 8135) is the react-query hook behind a
 //     story chat's message list. Its data is the loaded messages, flattened from pages of 10. A Plot
 //     event's direction message (kind "eventDirection") has the story's role, "assistant", like a

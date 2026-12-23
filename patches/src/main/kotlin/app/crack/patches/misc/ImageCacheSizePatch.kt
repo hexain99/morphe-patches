@@ -16,7 +16,7 @@ private const val IMAGE_CACHE_EXTENSION_CLASS = "Lapp/crack/extension/ImageCache
 
 private const val BYTES_PER_MB = 1024L * 1024L
 
-/** The sizes Crack 2.2.13 gives its image caches, in MB. */
+/** The sizes Crack gives its image caches, in MB. */
 private const val CRACK_DISK_CACHE_MB = 512
 private const val CRACK_MEMORY_CACHE_MB = 50
 

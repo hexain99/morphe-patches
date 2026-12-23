@@ -1,6 +1,6 @@
 // Turns on Crack's own developer tools, whose Storybook shows the design system's example screens.
 //
-// In Crack 2.2.13:
+// In Crack:
 //   - useIsInternalUser (module 1724) is true only on the dev environment or for an @wrtn.io email.
 //   - DevToolsSection (module 6768), in the settings list, shows the "개발자 도구" row only when it is
 //     true, and StackNavigator (module 5184) registers DevToolsScreen, FlagViewerScreen,

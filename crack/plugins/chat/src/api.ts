@@ -42,6 +42,8 @@ export type ChatEvent = Readonly<
       | { kind: 'rerolled'; by: 'reroll' | 'autoPlay'; accepted: boolean }
       /** A reply is written, or failed when not `ok`. `data` is the stored message as Crack sent it, unchecked. */
       | { kind: 'replied'; ok: boolean; data: Readonly<Record<string, unknown>> }
+      /** A story event was entered, and its scene follows the newest reply. No reply need come with it. */
+      | { kind: 'staged' }
     )
 >;
 

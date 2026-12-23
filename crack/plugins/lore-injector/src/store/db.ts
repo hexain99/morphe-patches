@@ -30,6 +30,8 @@ export interface Table<Row, New = Row> {
   update(key: Key, changes: Partial<Row>): boolean;
   delete(key: Key): boolean;
   deleteWhere(predicate: (row: Row) => boolean): number;
+  /** The rows put or updated since the last save took its changes. */
+  unsaved(): Array<Row>;
   /** Replaces the whole table, as a restore does. */
   replaceAll(rows: Array<Row>): void;
   /** How many times the whole table was replaced. A replacement that is rolled back does not count. */
@@ -193,6 +195,12 @@ function createTable<
       }
       return removed.length;
     },
+
+    unsaved: () =>
+      Array.from(dirty).flatMap((key) => {
+        const row = byKey.get(key);
+        return row ? [row] : [];
+      }),
 
     replaceAll(newRows) {
       rows = newRows.slice();

@@ -2,7 +2,12 @@
 // /v3/chats/<chatId>/messages, newest first, with the fields that tell turns and reroll variants
 // apart. Reading stops early at a message the caller already holds.
 import type { StoredMessage } from '../learn/history.ts';
-import { isEventMessage, markdownOf, nativeCrackRequest } from '../../../lib/crack-chat.ts';
+import {
+  isEventMessage,
+  markdownOf,
+  nativeCrackRequest,
+  withDirections,
+} from '../../../lib/crack-chat.ts';
 import type { CrackRequest } from '../../../lib/crack-chat.ts';
 import { cursorTrail, isRecord, sleep } from '../../../lib/util.ts';
 
@@ -76,7 +81,7 @@ export function createHistoryReader(
         if (!page) {
           throw new Error('Crack answered a page of messages in a shape this plugin does not read');
         }
-        for (const raw of page.messages) {
+        for (const raw of withDirections(page.messages)) {
           const message = toStored(raw, chatId);
           if (!message) {
             throw new Error('Crack listed a message this plugin cannot read');

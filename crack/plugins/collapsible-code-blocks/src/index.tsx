@@ -4,7 +4,7 @@
 // 기본 상태") picks between always collapsed, only open the latest, and always open. Code blocks
 // elsewhere, such as in the user's own messages, are left as they are.
 //
-// In Crack 2.2.13:
+// In Crack:
 //   - CodeBlockUI (module 3908), a React.memo component, draws every markdown code block: a VStack
 //     holding a header HStack with the language label, then the highlighted code. Character chats
 //     reach it through MessageCodeBlock, which reads it from its module on each render. Story chats
