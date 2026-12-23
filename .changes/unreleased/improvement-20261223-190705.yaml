@@ -1,0 +1,3 @@
+kind: improvement
+body: '**Crack:** Speed up Hyperthymesia''s memory changelog with a loading spinner, rows that stay while more load, and a retry that reloads the failed page'
+time: 2026-12-23T19:07:05.743693871Z
