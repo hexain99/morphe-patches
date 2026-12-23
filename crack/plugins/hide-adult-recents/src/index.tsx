@@ -6,12 +6,14 @@
 // The switch is a toggle row "성인 스토리 최근 앱 화면 가리기" at the end of 전체 설정, the section of
 // the app's 채팅방 설정 that applies to every chat. It is off until the user turns it on.
 //
-// In Crack 2.2.12:
-//   - ChatDefaultSettingScreen (module 7840) is 채팅방 설정, a plain function. 전체 설정 is its last
-//     group of ChatRoomSettingItemMenu rows (module 7838); a row with type "toggle" shows a switch
-//     for `value` and calls `onPress` when it is flipped.
-//   - EpisodeChat (module 8070) is a story chat's screen, rendered inside EpisodeChatDataProvider,
-//     which has already loaded useRootRoute (module 3596) and useGetEpisodeChat (module 7100).
+// In Crack 2.2.13:
+//   - ChatDefaultSettingScreen (module 7851) is 채팅방 설정, a plain function. 전체 설정 is its last
+//     group of ChatRoomSettingItemMenu rows (module 7849); a row with type "toggle" shows a switch
+//     for `value` and calls `onPress` when it is flipped. The group's last child is a row or
+//     `false`, and a row's `rightElement` is a prop, not a child.
+//   - EpisodeChat (module 8092) is a story chat's screen, rendered once per chat screen inside
+//     EpisodeChatDataProvider (module 7101), which has already loaded useRootRoute (module 3596)
+//     and useGetEpisodeChat (module 7103).
 //   - useRootRoute().params.chatId is the open chat, and useGetEpisodeChat(chatId).chat.story.isAdult
 //     says whether its story is for adults.
 //   - A chat's screen stays mounted while other screens cover it; React Navigation's useIsFocused

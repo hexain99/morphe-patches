@@ -10,6 +10,28 @@ export interface RawChatMessage {
   id: string;
   role: string;
   content: string;
+  /** `eventDirection` or `eventEntry` for a story event's own messages, which are not the player's or a reply. */
+  kind?: string;
+}
+
+/** Whether a message is one a story event added to a story chat, not a line of the player's or a reply. */
+export const isEventMessage = (message: { kind?: string }): boolean =>
+  message.kind === 'eventDirection' || message.kind === 'eventEntry';
+
+/** Where the player's newest message is among messages oldest first, or -1. */
+export const lastOfPlayer = (messages: ReadonlyArray<{ role: string; kind?: string }>): number =>
+  messages.map((message) => (isEventMessage(message) ? '' : message.role)).lastIndexOf('user');
+
+/**
+ * The markdown a stored message shows: its content, or for a story event's direction message without
+ * any, its event's direction, as Crack's getEventDirectionBlocks takes it (Crack 2.2.13, module 8117).
+ */
+export function markdownOf(message: { content?: unknown; event?: unknown }): string {
+  if (typeof message.content === 'string' && message.content) {
+    return message.content;
+  }
+  const direction = isRecord(message.event) ? message.event.direction : null;
+  return isRecord(direction) && typeof direction.markdown === 'string' ? direction.markdown : '';
 }
 
 /** What Crack itself remembers of a chat, by kind of memory. */
@@ -96,7 +118,7 @@ const MEMORY_REQUESTS: Record<
 
 /**
  * The HTTP status an error of Crack's API client carries, or 0. The client rejects with its own
- * NetworkError, which holds the status as `metadata.statusCode` (Crack 2.2.12).
+ * NetworkError, which holds the status as `metadata.statusCode` (Crack 2.2.13).
  */
 export function statusOf(error: unknown): number {
   if (!isRecord(error)) {
@@ -191,7 +213,12 @@ export function toMessage(raw: Json): RawChatMessage | null {
   if ((typeof id !== 'string' && typeof id !== 'number') || content === null) {
     return null;
   }
-  return { id: String(id), role: typeof raw.role === 'string' ? raw.role : '', content };
+  return {
+    id: String(id),
+    role: typeof raw.role === 'string' ? raw.role : '',
+    content,
+    ...(typeof raw.kind === 'string' ? { kind: raw.kind } : null),
+  };
 }
 
 /** The `_id` of an object of Crack's, or the ID it is itself, or ''. */
@@ -280,7 +307,8 @@ export function createCrackChat(
           }
           for (const raw of page.messages) {
             const message = isRecord(raw) ? toMessage(raw) : null;
-            // Empty messages are placeholders for a reply that is still being written.
+            // Empty messages are placeholders for a reply that is still being written, or a story
+            // event's direction message whose text Crack keeps in its `event` instead.
             if (message && message.content.length && newestFirst.push(message) >= maxCount) {
               break;
             }
@@ -462,8 +490,8 @@ function isApiClient(value: unknown): value is ApiClient {
   return isRecord(value) && typeof value.get === 'function' && typeof value.patch === 'function';
 }
 
-/** Shows new text for a message in the chat on screen. False when the chat does not hold the message. */
-export type ShowMessage = (messageId: string, content: string) => boolean;
+/** Shows new text for a message in the chat's screen, and in no other chat's. False when the chat does not hold the message. */
+export type ShowMessage = (chatId: string, messageId: string, content: string) => boolean;
 
 function isQueryClient(value: unknown): value is QueryClient {
   return (
@@ -506,11 +534,13 @@ export function withMessageContent(data: unknown, messageId: string, content: st
 /**
  * Shows an edited message on the device. Both chat products keep the messages on screen in
  * react-query, as pages of `{ messages }`, under the client Crack's root provider module exports
- * as `queryClient` (Crack 2.2.12). Crack updates a message there the same way, so its screens
- * render the new text at once.
+ * as `queryClient` (Crack 2.2.13). Crack updates a message there the same way, so its screens
+ * render the new text at once. The key of a chat's messages is `[name, { chatId, sortOrder }]`, and
+ * one chat can have a query per sort order. A branch keeps the IDs of the messages it copies, so
+ * only the queries of the chat itself are changed.
  */
 export function nativeShowMessage(): ShowMessage {
-  return (messageId, content) => {
+  return (chatId, messageId, content) => {
     const [exports] = palace.modules.lookupModule(palace.modules.withProps('queryClient'));
     const client = isRecord(exports) ? exports.queryClient : undefined;
     if (!isQueryClient(client)) {
@@ -518,6 +548,10 @@ export function nativeShowMessage(): ShowMessage {
     }
     let shown = false;
     for (const query of client.getQueryCache().getAll()) {
+      const params: unknown = query.queryKey[1];
+      if (!isRecord(params) || params.chatId !== chatId) {
+        continue;
+      }
       if (withMessageContent(query.state.data, messageId, content) === query.state.data) {
         continue;
       }

@@ -1,6 +1,6 @@
 // Crack's own design system, which plugins draw their settings UI with so it looks and behaves like
 // the rest of the app and follows its light and dark theme. The types say what each component takes
-// as far as the plugins use it; they were read from Crack 2.2.12's bundle (module 2523), which has
+// as far as the plugins use it; they were read from Crack 2.2.13's bundle (module 2523), which has
 // no types of its own. Components fall back to the light theme without Crack's theme provider.
 import type { ResolvedIcon } from '@master/icons/runtime';
 import { createContext, h, native, useContext } from './react.ts';
@@ -535,8 +535,8 @@ export function findStepSlider(): StepSlider | undefined {
 }
 
 /**
- * Crack's bottom sheet: @gorhom/bottom-sheet with Crack's `ThemedBottomSheetModal` (module 5124
- * in Crack 2.2.12), a sheet in the `card` color over a backdrop. A sheet draws into the nearest
+ * Crack's bottom sheet: @gorhom/bottom-sheet with Crack's `ThemedBottomSheetModal` (module 5125
+ * in Crack 2.2.13), a sheet in the `card` color over a backdrop. A sheet draws into the nearest
  * `BottomSheetModalProvider`.
  */
 export interface BottomSheet {

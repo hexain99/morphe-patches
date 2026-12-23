@@ -32,6 +32,8 @@ export interface Table<Row, New = Row> {
   deleteWhere(predicate: (row: Row) => boolean): number;
   /** Replaces the whole table, as a restore does. */
   replaceAll(rows: Array<Row>): void;
+  /** How many times the whole table was replaced. A replacement that is rolled back does not count. */
+  replacements(): number;
 }
 
 /** The key under which the state table holds a numbered table's next number. */
@@ -63,6 +65,7 @@ function createTable<
   let rows: Array<Row> = [];
   let byKey = new Map<Key, Row>();
   let nextId = 1;
+  let replacements = 0;
   /** Keys whose rows changed or went away since the last save. */
   let dirty = new Set<Key>();
   /** Whether the next save writes the whole table. */
@@ -123,9 +126,9 @@ function createTable<
       dirty.clear();
     },
     checkpoint() {
-      const saved = { nextId, rows: cloneJson(rows) };
+      const saved = { nextId, replacements, rows: cloneJson(rows) };
       return () => {
-        ({ rows, nextId } = saved);
+        ({ rows, nextId, replacements } = saved);
         reindex();
         touchAll();
       };
@@ -193,9 +196,11 @@ function createTable<
 
     replaceAll(newRows) {
       rows = newRows.slice();
+      replacements++;
       reindex();
       touchAll();
     },
+    replacements: () => replacements,
   };
 }
 

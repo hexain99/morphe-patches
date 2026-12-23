@@ -19,7 +19,7 @@ import { nativeCrackRequest } from '../../lib/crack-chat.ts';
 import { DRAFT_FEATURE, PLUGIN } from './draft-screen.tsx';
 import { AI_TITLE, TITLE } from './editor.tsx';
 import { migrations } from './migrations.ts';
-import { createSeen } from './seen.ts';
+import { createSeen, watchChanges } from './seen.ts';
 import { createStore, draftChoice } from './store.ts';
 import { installUi } from './ui.tsx';
 
@@ -31,14 +31,14 @@ palace.plugin({
     const ai = getAi();
     const store = createStore(pluginDocuments(db, migrations), (message) => logger.warn(message));
     const request = nativeCrackRequest();
+    const seen = createSeen(request);
     onCleanup(
-      installUi(
-        ai,
-        (path, params) => request('Crack', 'get', path, params),
-        store,
-        createSeen(request),
+      watchChanges(
+        (chatId, messageId) => seen.changed(chatId, messageId),
+        (message) => logger.warn(message),
       ),
     );
+    onCleanup(installUi(ai, (path, params) => request('Crack', 'get', path, params), store, seen));
     onCleanup(
       ai.registerFeatures(PLUGIN, () => [
         {

@@ -45,28 +45,45 @@ export function useOn(feature: Feature): boolean {
 /** Loads the stored settings. Returns what turns a feature on or off and stores that. */
 export function openSettings({ db, logger }: Pick<PalacePluginApi, 'db' | 'logger'>) {
   const documents: Documents = pluginDocuments(db, migrations);
-  void documents
-    .read(DOCUMENT)
-    .then((text) => {
+  let isRead = false;
+
+  async function load() {
+    try {
+      const text = await documents.read(DOCUMENT);
+      isRead = true;
       const stored: unknown = text == null ? null : JSON.parse(text);
       if (!isRecord(stored)) {
         return;
       }
       Object.entries(stored).forEach(([feature, on]) => {
-        if (typeof on === 'boolean') {
+        // A choice made while the read ran is newer than what was read.
+        if (typeof on === 'boolean' && !choices.has(feature)) {
           choices.set(feature, on);
         }
       });
       listeners.forEach((listener) => listener());
-    })
-    .catch((error: unknown) => logger.error(`Cannot read the settings: ${errorMessage(error)}`));
+    } catch (error) {
+      logger.error(`Cannot read the settings: ${errorMessage(error)}`);
+    }
+  }
+
+  // Stores every choice, so only once the stored ones are read: it would erase them otherwise.
+  async function save() {
+    if (!isRead) {
+      await load();
+    }
+    if (isRead) {
+      await documents.write(DOCUMENT, JSON.stringify(Object.fromEntries(choices)));
+    }
+  }
+
+  writing = load();
 
   return (feature: Feature, on: boolean) => {
     choices.set(feature, on);
     listeners.forEach((listener) => listener());
-    const text = JSON.stringify(Object.fromEntries(choices));
     writing = writing
-      .then(() => documents.write(DOCUMENT, text))
+      .then(save)
       .catch((error: unknown) => logger.error(`Cannot save the settings: ${errorMessage(error)}`));
   };
 }
