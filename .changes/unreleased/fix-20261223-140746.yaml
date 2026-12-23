@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix Lore injector''s reply correction overwriting an edit you made while the model checked the reply or you were asked about the correction'
+time: 2026-12-23T14:07:46.301785301Z

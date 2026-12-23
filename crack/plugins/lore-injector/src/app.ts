@@ -48,7 +48,7 @@ export interface Platform {
   ai: Ai;
   crack: CrackRequest;
   warn: (message: string) => void;
-  /** Shows new text for a message in the chat on screen. Without it an edit shows when the chat is opened again. */
+  /** Shows new text for a message in the chat's screen. Without it an edit shows when the chat is opened again. */
   showMessage?: ShowMessage;
   /** Tells the user something in passing, as a toast does. */
   notify?: (message: string, tone: NoticeTone) => void;
