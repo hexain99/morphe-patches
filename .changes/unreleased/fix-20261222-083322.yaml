@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Stop the app from crashing at every launch when the patch''s bundle URL answers with a sign-in web page'
-time: 2026-12-22T08:33:22.069397419Z

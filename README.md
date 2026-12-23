@@ -79,9 +79,9 @@ java -jar morphe-cli.jar patch -p piko.mpp -e "NewX: Hide new posts pill" -p hex
 ## 🩹 Patches list
 
 <!-- PATCHES_START EXPANDED -->
-> **[v2026.12.2](https://github.com/hexain99/morphe-patches/releases/tag/v2026.12.2)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;21 patches total
+> **[v2026.12.3](https://github.com/hexain99/morphe-patches/releases/tag/v2026.12.3)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;22 patches total
 <details open>
-<summary>📦 Crack&nbsp;&nbsp;•&nbsp;&nbsp;18 patches</summary>
+<summary>📦 Crack&nbsp;&nbsp;•&nbsp;&nbsp;19 patches</summary>
 <br>
 
 **Package name:** `com.wrtn.character`
@@ -95,20 +95,21 @@ java -jar morphe-cli.jar patch -p piko.mpp -e "NewX: Hide new posts pill" -p hex
 |----------|----------------|-----------|
 | [Collapsible code blocks](#collapsible-code-blocks) | Makes AI reply code blocks collapsible, with a setting for their default state. |  |
 | [Disable hot updates](#disable-hot-updates) | Blocks over-the-air JS updates and runs the APK bundle (or the pinned one). |  |
+| [External image gallery](#external-image-gallery) | Adds "외부 이미지" to chat settings: a gallery of a story's externally hosted images from a URL template, which your AI connection can draft from the author's pinned comment and replies. |  |
 | [Extract chat text](#extract-chat-text) | Adds "대화 텍스트 추출" to story chat settings to save chats as txt files. |  |
 | [Extract native libraries](#extract-native-libraries) | Unpacks native libraries at install for arm64-translating x86_64 emulators. |  |
 | [Fill cut-off footers](#fill-cut-off-footers) | Uses your AI connection to finish cut-off reply footers, such as status panels. Off by default per chat. |  |
 | [Hide adult story chats in Recents](#hide-adult-story-chats-in-recents) | Adds "성인 스토리 최근 앱 화면 가리기" to blank adult story chats in Recents; screenshots still work. |  |
 | [Hyperthymesia](#hyperthymesia) | Adds a memory plugin with rules, reminders, and background AI learning. Opt-in per chat. | • Encoder packs URL |
+| [Image cache size](#image-cache-size) | Sets how much storage and memory Crack uses to keep images it has loaded. | • Disk cache size (MB)<br>• Memory cache size (MB) |
 | [Inject JavaScript](#inject-javascript) | Runs a custom JS or Hermes bundle from a URL or file before Crack's bundle. | • Bundle URL<br>• Embedded bundle file |
 | [Install plugins from URLs](#install-plugins-from-urls) | Adds "플러그인 관리" to Settings to install auto-updating plugins from URLs. Only install trusted ones. |  |
 | [Lore injector](#lore-injector) | Adds an AI-extracted lorebook injected into chat messages, synced with 에리의 크랙 로어 인젝터. |  |
-| [My works tab instead of Kuji](#my-works-tab-instead-of-kuji) | Replaces the 쿠지 bottom tab with 내 작품. |  |
-| [No seasonal app icons](#no-seasonal-app-icons) | Keeps the default launcher icon and restores it if a seasonal one is active. |  |
-| [Number chat turns](#number-chat-turns) | Shows the turn number at the bottom of each reply in story chats. |  |
 | [Pin last-known-good bundle](#pin-last-known-good-bundle) | Pins Crack to the latest verified hot update bundle for its version. | • Last-known-good bundle |
-| [Redirect Cracker shop to web](#redirect-cracker-shop-to-web) | Replaces the in-app Cracker shop with the web shop in the browser. | • Shop URL |
+| [Quality of life](#quality-of-life) | Stops the 홈 tab from switching homes, puts 내 작품 in place of the 쿠지 tab, shows the unsafety badge on story pages, opens story thumbnails, opens the Cracker shop on the web, and keeps the default app icon. Each has a switch in the app's settings. |  |
 | [Show developer tools](#show-developer-tools) | Adds the internal "개발자 도구" menu and Storybook to Settings. |  |
+| [Show reply details](#show-reply-details) | Shows the turn number, letter count, time, and crackers spent under each reply in story chats. On by default, with a switch per chat. |  |
+| [Spending statistics](#spending-statistics) | Adds a page to MY that charts the crackers and money you spent, with your top stories, chat modes, and extras. |  |
 | [Spoof package name](#spoof-package-name) | Reports com.wrtn.character to servers even when installed under another package name. |  |
 | [User note AI](#user-note-ai) | Adds AI compression and review under the user note using your own API key. |  |
 
@@ -122,8 +123,8 @@ java -jar morphe-cli.jar patch -p piko.mpp -e "NewX: Hide new posts pill" -p hex
 
 **🎯 Supported versions:**
 
-| 12.50.0-prod.01 |
-| :---: |
+| 12.50.0-prod.01 | 12.53.0-prod.01 |
+| :---: | :---: |
 
 | 💊&nbsp;Patch | 📜&nbsp;Description | ⚙️&nbsp;Options |
 |----------|----------------|-----------|
