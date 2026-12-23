@@ -2,7 +2,7 @@
 // the story's replies. Crack sends an edit with patchChatMessage({ chatId, messageId, message }), a
 // PATCH of /v3/chats/<chatId>/messages/<messageId>, and a deletion with deleteChatMessage({ chatId,
 // messageId }), a DELETE of the same path. Each resolves once the server stored the change and
-// rejects when it refused it (Crack 2.2.12, modules 8015, 8026, 8027, 8063, and 8064). This
+// rejects when it refused it (Crack 2.2.12, modules 8056, 8067, 8068, 8104, and 8105). This
 // plugin's own edits go to Crack's API client directly and are not seen here.
 import { errorMessage, isRecord } from '../../../lib/util.ts';
 

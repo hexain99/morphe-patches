@@ -2,8 +2,8 @@
 // compresses, and reviews a user note with the user's own model API key, through the credentials
 // and requester of the ai plugin.
 //
-// Crack 2.2.12's user note editor is UserNoteSettingScreen (module 8578, decompiled in
-// crack/js/modules/8578_UserNoteSettingScreen.js), a plain function component
+// Crack 2.2.12's user note editor is UserNoteSettingScreen (module 8626, decompiled in
+// crack/js/modules/8626_UserNoteSettingScreen.js), a plain function component
 // that renders its text area as TextArea.Container with the note's `value`, `onChangeText`, and
 // `maxLength`. The plugin wraps the screen, calls it, and puts a section "✨ AI 작성·압축·검토" that
 // folds open right under that text area. The note is the prompt it compresses, and results go back

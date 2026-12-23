@@ -23,7 +23,7 @@ export interface ScreenChat {
 /** The title of the first section in every chat settings screen (Crack 2.2.12). Plugins put their rows above it. */
 export const CHAT_SETTINGS_FIRST_TITLE = '채팅방 설정';
 
-/** The title of the section of a story chat's settings screen that holds "유저 사칭 방지" (Crack 2.2.12, module 7758). */
+/** The title of the section of a story chat's settings screen that holds "유저 사칭 방지" (Crack 2.2.12, module 7796). */
 export const STORY_ADVANCED_SETTINGS_TITLE = '스토리 고급 설정';
 
 /** The props of a section title of a chat's settings screen (ChatRoomSettingTitle). */
@@ -114,7 +114,7 @@ export function useChatOfSettingsScreen(): ScreenChat | null {
 
 /**
  * A hook: the stored message the player is editing in a story chat's input, their own or a reply
- * (Crack 2.2.12, modules 7100 and 8152), or null. Its fields are as Crack holds them, unchecked.
+ * (Crack 2.2.12, modules 7098 and 8198), or null. Its fields are as Crack holds them, unchecked.
  * Crack's hook throws outside a story chat, so call it only there, under an ErrorBoundary.
  */
 export function useEditedMessage(): { id: unknown; role: unknown; content: unknown } | null {
@@ -131,7 +131,7 @@ export function useEditedMessage(): { id: unknown; role: unknown; content: unkno
 
 /**
  * Crack's ChatInput, given as the child, with a bar above it. Crack lets a dragged-up input grow to
- * 20 dp under the safe area's top (Crack 2.2.12, module 7186), so the input gets a top that is
+ * 20 dp under the safe area's top (Crack 2.2.12, module 7184), so the input gets a top that is
  * larger by the bar's height, which keeps the bar on screen above it.
  */
 export function AboveChatInput(props: { bar: Node; children?: Node }): Node {

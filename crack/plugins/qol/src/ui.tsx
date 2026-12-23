@@ -47,6 +47,11 @@ const GROUPS: Array<{ title: string; features: Array<FeatureText> }> = [
         label: '썸네일 크게 보기',
         desc: '스토리나 캐릭터 페이지의 썸네일을 누르면 원본 크기로 엽니다.',
       },
+      {
+        feature: 'oldStoryPage',
+        label: '예전 스토리 페이지로 보기',
+        desc: '스토리와 캐릭터 페이지를 개편 전 디자인으로 엽니다. 썸네일의 언세이프티 배지와 썸네일 크게 보기는 개편된 페이지에서만 동작합니다.',
+      },
     ],
   },
   {

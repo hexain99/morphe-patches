@@ -7,11 +7,11 @@
 // the app's 채팅방 설정 that applies to every chat. It is off until the user turns it on.
 //
 // In Crack 2.2.12:
-//   - ChatDefaultSettingScreen (module 7799) is 채팅방 설정, a plain function. 전체 설정 is its last
-//     group of ChatRoomSettingItemMenu rows (module 7797); a row with type "toggle" shows a switch
+//   - ChatDefaultSettingScreen (module 7840) is 채팅방 설정, a plain function. 전체 설정 is its last
+//     group of ChatRoomSettingItemMenu rows (module 7838); a row with type "toggle" shows a switch
 //     for `value` and calls `onPress` when it is flipped.
-//   - EpisodeChat (module 8029) is a story chat's screen, rendered inside EpisodeChatDataProvider,
-//     which has already loaded useRootRoute (module 3596) and useGetEpisodeChat (module 7102).
+//   - EpisodeChat (module 8070) is a story chat's screen, rendered inside EpisodeChatDataProvider,
+//     which has already loaded useRootRoute (module 3596) and useGetEpisodeChat (module 7100).
 //   - useRootRoute().params.chatId is the open chat, and useGetEpisodeChat(chatId).chat.story.isAdult
 //     says whether its story is for adults.
 //   - A chat's screen stays mounted while other screens cover it; React Navigation's useIsFocused

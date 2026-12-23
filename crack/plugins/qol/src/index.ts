@@ -1,8 +1,9 @@
 // Small changes to Crack, each in a file of its own and with a switch of its own under "편의 기능" in
-// the app's settings (ui.tsx). All are on until the user turns one off (settings.ts).
+// the app's settings (ui.tsx). settings.ts says which are on until the user changes them.
 import { installCrackerShop } from './cracker-shop.tsx';
 import { installHomeSwitch } from './home-switch.ts';
 import { installMyContentTab } from './my-content-tab.tsx';
+import { installOldStoryPage } from './old-story-page.ts';
 import { installSeasonalIcons } from './seasonal-icons.ts';
 import { openSettings } from './settings.ts';
 import { installThumbnailPreview } from './thumbnail-preview.tsx';
@@ -24,6 +25,7 @@ palace.plugin({
     installSettingsUi(openSettings(api), api.onCleanup);
     installUnsafetyBadge(api);
     installThumbnailPreview(api);
+    installOldStoryPage(api);
     installCrackerShop(api);
   },
 });

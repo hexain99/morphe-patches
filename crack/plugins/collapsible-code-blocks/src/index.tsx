@@ -5,18 +5,18 @@
 // elsewhere, such as in the user's own messages, are left as they are.
 //
 // In Crack 2.2.12:
-//   - CodeBlockUI (module 3909), a React.memo component, draws every markdown code block: a VStack
+//   - CodeBlockUI (module 3908), a React.memo component, draws every markdown code block: a VStack
 //     holding a header HStack with the language label, then the highlighted code. Character chats
 //     reach it through MessageCodeBlock, which reads it from its module on each render. Story chats
-//     reach it through Markdown's primitives, crackPrimitives (module 3900), an object that copies it
+//     reach it through Markdown's primitives, crackPrimitives (module 3899), an object that copies it
 //     into its `CodeBlock` when its module loads.
-//   - EpisodeChatMessageProvider (module 8055) wraps each message group of a story chat, with
+//   - EpisodeChatMessageProvider (module 8096) wraps each message group of a story chat, with
 //     `isMostRecentMessage` true for the newest. Its `messageGroup` holds the group's messages, which
 //     share a role.
-//   - V2AssistantMessageContent (module 7147) draws a reply group of a character chat. `isFirstGroup`
+//   - V2AssistantMessageContent (module 7145) draws a reply group of a character chat. `isFirstGroup`
 //     is true for the newest group in either sort order.
-//   - ChatDefaultSettingScreen (module 7799) is 채팅방 설정, a plain function. 전체 설정 is its last
-//     group of ChatRoomSettingItemMenu rows (module 7797); a row with type "arrow" shows an optional
+//   - ChatDefaultSettingScreen (module 7840) is 채팅방 설정, a plain function. 전체 설정 is its last
+//     group of ChatRoomSettingItemMenu rows (module 7838); a row with type "arrow" shows an optional
 //     rightElement beside its chevron and calls onPress when pressed.
 import type * as Svg from 'react-native-svg';
 import { crack, findDesignSystem } from '../../lib/crack.ts';

@@ -10,14 +10,14 @@
 // before. The opening message and the user's first message are therefore part of turn 1.
 //
 // In Crack 2.2.12:
-//   - EpisodeChatSettingScreen (module 7758) is a story chat's settings screen. Its rows are
-//     ChatRoomSettingItemMenu elements (module 7797) under ChatRoomSettingTitle headings (module
-//     7796), the children of one VStack.
+//   - EpisodeChatSettingScreen (module 7796) is a story chat's settings screen. Its rows are
+//     ChatRoomSettingItemMenu elements (module 7838) under ChatRoomSettingTitle headings (module
+//     7837), the children of one VStack.
 //   - The screen's route params hold chatId and characterInfo, which the row passes on to the
 //     extractor's screen.
-//   - useGetEpisodeChat(chatId) (module 7102) answers { chat } from react-query's cache; the screen
+//   - useGetEpisodeChat(chatId) (module 7100) answers { chat } from react-query's cache; the screen
 //     shows chat.title, or characterInfo.characterName for a chat without a title.
-//   - getChatMessageList (module 4653) fetches one page of /v3/chats/<chatId>/messages:
+//   - getChatMessageList (module 4652) fetches one page of /v3/chats/<chatId>/messages:
 //     { chatId, cursor, limit, sortOrder }, answering { messages, nextCursor }, newest first for "desc".
 //     A message has role ("user" or "assistant"), content, and parentTurnId, which a reply shares
 //     with its regenerations and the opening message lacks.

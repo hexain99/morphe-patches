@@ -1,5 +1,6 @@
-// Which of the plugin's features are on, kept as the document `settings`: an object with false under
-// each feature the user turned off. A feature it does not name is on, also one added later.
+// Which of the plugin's features are on, kept as the document `settings`: an object with true or false
+// under each feature the user turned on or off. A feature it does not name is on, also one added later,
+// unless OFF_AT_FIRST lists it.
 //
 // Crack's modules load before the stored settings do, so a feature hooks Crack whether it is on or
 // not, and asks when Crack calls the hook or draws the component.
@@ -16,14 +17,18 @@ export type Feature =
   | 'myContentTab'
   | 'unsafetyBadge'
   | 'thumbnailPreview'
+  | 'oldStoryPage'
   | 'crackerShop'
   | 'seasonalIcons';
 
-const off = new Set<string>();
+const OFF_AT_FIRST: ReadonlySet<Feature> = new Set<Feature>(['oldStoryPage']);
+
+const choices = new Map<string, boolean>();
 const listeners = new Set<() => void>();
 let writing: Promise<unknown> = Promise.resolve();
 
-export const isOn = (feature: Feature): boolean => !off.has(feature);
+export const isOn = (feature: Feature): boolean =>
+  choices.get(feature) ?? !OFF_AT_FIRST.has(feature);
 
 /** Calls back after any feature is turned on or off. Returns the undo. */
 export function onChange(listener: () => void): PalaceUndo {
@@ -46,21 +51,19 @@ export function openSettings({ db, logger }: Pick<PalacePluginApi, 'db' | 'logge
       if (!isRecord(stored)) {
         return;
       }
-      Object.keys(stored)
-        .filter((feature) => stored[feature] === false)
-        .forEach((feature) => off.add(feature));
+      Object.entries(stored).forEach(([feature, on]) => {
+        if (typeof on === 'boolean') {
+          choices.set(feature, on);
+        }
+      });
       listeners.forEach((listener) => listener());
     })
     .catch((error: unknown) => logger.error(`Cannot read the settings: ${errorMessage(error)}`));
 
   return (feature: Feature, on: boolean) => {
-    if (on) {
-      off.delete(feature);
-    } else {
-      off.add(feature);
-    }
+    choices.set(feature, on);
     listeners.forEach((listener) => listener());
-    const text = JSON.stringify(Object.fromEntries([...off].map((name) => [name, false])));
+    const text = JSON.stringify(Object.fromEntries(choices));
     writing = writing
       .then(() => documents.write(DOCUMENT, text))
       .catch((error: unknown) => logger.error(`Cannot save the settings: ${errorMessage(error)}`));
