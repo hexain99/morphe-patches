@@ -40,9 +40,21 @@ The shared screen manages everything chats have in common:
 - **"의미 검색"**: chooses one encoder model for every chat (see [Semantic search](semantic-search.md)).
 - **"판단 모델"**: chooses "판단 모델 연결" (default "AI 학습 연결과 같음") and "판단 모델" (default the connection's default decision model) used by both the link check and the continuity check.
 - **"기기 공통 관리"**:
+  - **"채팅별 기억 관리"**: lists every chat with memories on this device (see [Every chat's memories](#every-chats-memories)).
   - **"의미 검색 모델·연결"**: downloads or removes on-device encoder packs and chooses each cloud model's AI connection.
   - **"규칙 모음 관리"**: creates and deletes collections and edits their rules. Deleting one confirms once and takes it out of every chat (see [Storage and backups](storage-and-backups.md#deleting-a-collection)). Editing a collection from a chat's page moves that chat to the new release when it was on the release edited; editing it from Crack's settings moves no chat.
   - **"기억 내보내기·가져오기"**: exports and imports every chat's memory as one file (see [Storage and backups](storage-and-backups.md#export-and-import)).
+
+## Every chat's memories
+
+**"채팅별 기억 관리"** on the shared screen lists the chats whose chain holds a learned memory or a change to one, last changed first. A chat that only uses rules is not listed: rules belong to their collections.
+
+- **Row:** the chat's name, how many learned memories it holds, when they last changed, and the titles of its three newest ones, which tell chats of one story apart. A chat whose memories are all gone but whose change history is not says so.
+- **Actions:** pressing a row opens the chat's memories, or its change history when that is all it has left. Its ⋮ button opens a menu with "변경 기록 보기" and a red "기억 초기화", which confirms once. A Crack without the menu component shows both as buttons under the row.
+- **No learning starts here:** the list reads only this device and asks Crack only for names. After a reset here, a chat that learns starts from its first message when it is opened again, not before.
+- **Names:** the list shows at once with the names kept in `chat_name`, then asks Crack for each chat (`GET /v3/chats/<chatId>`), four at a time. A name is kept when the list shows and whenever the learner changes a chat's memories, because Crack cannot name a deleted chat. A chat never named says "이름을 모르는 채팅".
+- **Gone or not loaded:** only HTTP 404 means Crack does not have the chat, which then moves to "크랙에서 찾을 수 없는 채팅". That also covers a chat of another account, so the screen does not claim it was deleted. Any other error or an unreadable answer leaves the chat in the main list, counts it in a note, and offers "다시 확인".
+- **Removing a gone chat:** "기억 삭제" takes the place of the reset in the menu (see [Removing a chat Crack no longer has](storage-and-backups.md#removing-a-chat-crack-no-longer-has)).
 
 ## Importing a story's wiki
 

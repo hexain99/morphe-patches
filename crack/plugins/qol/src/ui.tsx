@@ -58,6 +58,11 @@ const GROUPS: Array<{ title: string; features: Array<FeatureText> }> = [
     title: '앱',
     features: [
       {
+        feature: 'newWorksTab',
+        label: '좋아요 알림 대신 신작 알림',
+        desc: '알림의 좋아요 탭 자리에 팔로우한 제작자의 신작 알림을 모은 신작 탭을 놓습니다.',
+      },
+      {
         feature: 'crackerShop',
         label: '크래커 상점을 웹으로 열기',
         desc: '앱 안의 크래커 상점 대신 브라우저에서 웹 상점을 엽니다.',

@@ -1,6 +1,6 @@
 // A gallery of a story's "external images": the pictures a story's author hosts elsewhere and has
 // the story show by address, which a reader otherwise sees only as the story reaches them. A chat's
-// settings screen gets a row "외부 이미지". Its editor holds the room's URL template, with a
+// settings screen and the menu of a story's page get a row "외부 이미지". Its editor holds the room's URL template, with a
 // parameter per placeholder (template.ts); a link to si-ran.com/preview, the web tool this follows,
 // fills it in, and for a story chat a writing model of the ai plugin's connections can draft it
 // from the author's pinned (or most liked) comment, their replies to it, and the story's own pages
@@ -11,7 +11,8 @@
 // A story chat's setup is its story's, a document "story:<storyId>" in the plugin's database, so
 // every chat of the story, forks included, shows the same images; a character chat keeps its own,
 // "room:<chatId>".
-// Image hosts get plain image requests from Crack's image loader and nothing else.
+// Image hosts get plain image requests from Crack's image loader, and while a model drafts, requests
+// that ask whether an image exists (agent.ts).
 import { getAi } from '../../ai/src/api.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
 import { nativeCrackRequest } from '../../lib/crack-chat.ts';
@@ -50,6 +51,7 @@ palace.plugin({
             '스토리 제작자의 고정 댓글(없으면 좋아요 많은 댓글)과 그 답글',
             '댓글과 답글에서 찾은 이미지 주소',
             '스토리 소개, 시작 설정, 위키(AI가 연 다른 문서 포함)',
+            'AI가 확인한 이미지 주소에 이미지가 있는지 여부',
           ],
           settings: { place: `스토리 채팅방 설정 > ${TITLE} > ${AI_TITLE}` },
         },

@@ -157,15 +157,9 @@ palace.plugin({
       return h(props.Row, { title: TITLE, type: 'toggle', value, onPress: toggle });
     }
 
-    /**
-     * Counts the chat `chatId` names, or else the one the screen's route names, while its story is
-     * for adults and no other screen covers the one this is in. Renders nothing.
-     */
-    function AdultChatWatch(props: { hooks: ChatHooks; chatId?: string }) {
-      const routeChatId = props.hooks.useRootRoute()?.params?.chatId;
-      const chatId = props.chatId ?? routeChatId;
-      const isAdult = props.hooks.useGetEpisodeChat(chatId)?.chat?.story?.isAdult === true;
-      const shouldHide = props.hooks.useIsFocused() && isAdult;
+    /** Counts the screen this is in while it is for adults and no other screen covers it. Renders nothing. */
+    function AdultWatch(props: { useIsFocused: ChatHooks['useIsFocused']; isAdult: boolean }) {
+      const shouldHide = props.useIsFocused() && props.isAdult;
       useEffect(() => {
         if (!shouldHide) {
           return;
@@ -180,10 +174,24 @@ palace.plugin({
       return null;
     }
 
+    /** The watch for the chat `chatId` names, or else the one the screen's route names. */
+    function AdultChatWatch(props: { hooks: ChatHooks; chatId?: string }) {
+      const routeChatId = props.hooks.useRootRoute()?.params?.chatId;
+      const chatId = props.chatId ?? routeChatId;
+      const isAdult = props.hooks.useGetEpisodeChat(chatId)?.chat?.story?.isAdult === true;
+      return <AdultWatch useIsFocused={props.hooks.useIsFocused} isAdult={isAdult} />;
+    }
+
     expose({
       AdultChatWatch(props: { chatId: string }) {
         const hooks = chatHooks();
         return hooks ? <AdultChatWatch hooks={hooks} chatId={props.chatId} /> : null;
+      },
+      AdultStoryWatch(props: { isAdult: boolean }) {
+        const useIsFocused = loaded<ChatHooks['useIsFocused']>('useIsFocused');
+        return useIsFocused ? (
+          <AdultWatch useIsFocused={useIsFocused} isAdult={props.isAdult} />
+        ) : null;
       },
     } satisfies HideAdultRecents);
 

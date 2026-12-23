@@ -39,14 +39,27 @@ import { createFacts } from './store/facts.ts';
 import type { Amendment, Cited, PlayerCause } from './store/facts.ts';
 import { createGraph, isStaleHead } from './store/graph.ts';
 import type { Collection, Graph, RuleDraft } from './store/graph.ts';
+import { createChatNames } from './store/names.ts';
+import type { ChatNames } from './store/names.ts';
 import { openStore } from './store/open.ts';
 import { sweep } from './store/sweep.ts';
-import { prepareView } from './store/view.ts';
+import { LEARNED_SOURCE, prepareView } from './store/view.ts';
 import type { RoomView } from './store/view.ts';
 import { aiHelpers } from '../../ai/src/api.ts';
 import type { Agent, Ai, AiFeature } from '../../ai/src/api.ts';
 import type { UserFiles } from '../../lib/user-files.ts';
 import { errorMessage } from '../../lib/util.ts';
+
+/** A chat whose memories are on this device, whether or not Crack still has the chat. */
+export interface StoredChat {
+  chatId: string;
+  /** The name Crack last gave it, or ''. */
+  name: string;
+  /** The titles of the memories it holds now, in the order they were first learned. */
+  memories: ReadonlyArray<string>;
+  /** When its memories last changed, or 0 when that was not kept. */
+  at: number;
+}
 
 export interface App {
   /** Resolves once the database can be used. Rejects when it cannot, and then nothing is stored. */
@@ -120,6 +133,14 @@ export interface App {
    * from the start if it learns.
    */
   reset(chatId: string): Promise<void>;
+  /** As `reset`, but the room learns nothing until its chat is opened again. */
+  clear(chatId: string): Promise<void>;
+  /** Forgets a room whose chat is gone: its memories, what its messages were sent with, and its name. Its switches stay. */
+  remove(chatId: string): Promise<void>;
+  /** The chats with memories or a history of them, last changed first. Reads only this device. */
+  storedChats(): Promise<Array<StoredChat>>;
+  /** What the chats are called. */
+  names: ChatNames;
   /** The newest `limit` steps of the room's change history, from its chain. */
   changelog(chatId: string, limit: number): Promise<Changelog>;
   /**
@@ -190,6 +211,11 @@ export interface Platform {
   switchedOn?: (chatId: string) => boolean;
   /** Crack's chat. Without it nothing of a chat is read. */
   reader?: ChatReader;
+  /**
+   * The name Crack lists the chat under, '' when it has none, or null when Crack has no such chat.
+   * Rejects when Crack did not say. Without it no chat has a name.
+   */
+  listedName?: (chatId: string) => Promise<string | null>;
   /** Runs `run` after `ms`. Returns the undo. */
   later?: (run: () => void, ms: number) => () => void;
   /**
@@ -276,6 +302,7 @@ export function createApp(
   const rerolls = createSwitch(orm, ready, warn, 'rerolls');
   const deliveries = createDeliveryLog(orm, ready, warn);
   const learning = createLearning(orm, ready, warn);
+  const names = createChatNames(orm, ready, platform.listedName ?? (() => Promise.resolve('')));
   const learner = createLearner({
     ready,
     uses,
@@ -290,7 +317,14 @@ export function createApp(
     typed: (messageId, content) => platform.messages?.holds(messageId, content)?.typed,
     known: async (chatId) => (await view(chatId)).known,
     rank: createRanker(() => semantic),
-    committed: () => sessions.changed(),
+    committed(chatId) {
+      sessions.changed();
+      names
+        .ask(chatId)
+        .catch((error: unknown) =>
+          warn(`Cannot read the name of chat ${chatId}: ${errorMessage(error)}`),
+        );
+    },
     warn,
     log,
     later: platform.later || timer,
@@ -417,7 +451,6 @@ export function createApp(
       semantic?.index(chatId, held.entries);
     }
     composer.refresh(chatId);
-    learner.enter(chatId);
   });
   const unwatchSemantic = semantic?.onIndexed((chatId) => composer.refresh(chatId));
   const unwatchLearning = learning.onChange((chatId) => {
@@ -500,7 +533,7 @@ export function createApp(
     }
   }
 
-  async function reset(chatId: string): Promise<void> {
+  async function clear(chatId: string): Promise<void> {
     await ready;
     learner.close(chatId);
     for (let attempt = 1; ; attempt++) {
@@ -514,9 +547,6 @@ export function createApp(
       }
     }
     sessions.changed();
-    if (learning.of(chatId)) {
-      void learner.wake(chatId);
-    }
   }
 
   function binaryOf(): FileBinary {
@@ -546,6 +576,7 @@ export function createApp(
       open(chatId) {
         sessions.open(chatId);
         semantic?.focus(chatId);
+        learner.enter(chatId);
       },
     },
     composer,
@@ -562,7 +593,39 @@ export function createApp(
     cited: async (chatId, revisions) =>
       facts.cited(revisions, (await graph.room(chatId))?.head ?? null),
     amend,
-    reset,
+    async reset(chatId) {
+      await clear(chatId);
+      if (learning.of(chatId)) {
+        void learner.wake(chatId);
+      }
+    },
+    clear,
+    async remove(chatId) {
+      await ready;
+      learner.close(chatId);
+      await graph.deleteRoom(chatId);
+      await deliveries.clear(chatId);
+      await names.forget(chatId);
+      sessions.changed();
+    },
+    async storedChats() {
+      await ready;
+      const kept = await names.all();
+      const listed: Array<StoredChat> = [];
+      for (const { chatId, at } of await graph.stored()) {
+        const { entries } = await view(chatId);
+        listed.push({
+          chatId,
+          at,
+          name: kept.get(chatId) ?? '',
+          memories: entries
+            .filter((entry) => entry.source === LEARNED_SOURCE)
+            .map((entry) => entry.title),
+        });
+      }
+      return listed;
+    },
+    names,
     async changelog(chatId, limit) {
       await ready;
       return readChangelog(

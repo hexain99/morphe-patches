@@ -18,10 +18,11 @@ export type Feature =
   | 'unsafetyBadge'
   | 'thumbnailPreview'
   | 'oldStoryPage'
+  | 'newWorksTab'
   | 'crackerShop'
   | 'seasonalIcons';
 
-const OFF_AT_FIRST: ReadonlySet<Feature> = new Set<Feature>(['oldStoryPage']);
+const OFF_AT_FIRST: ReadonlySet<Feature> = new Set<Feature>(['oldStoryPage', 'newWorksTab']);
 
 const choices = new Map<string, boolean>();
 const listeners = new Set<() => void>();

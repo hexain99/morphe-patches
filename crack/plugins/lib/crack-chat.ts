@@ -46,6 +46,11 @@ export interface CrackChat {
   ): Promise<{ ok: boolean; status: number; error?: string }>;
   /** The chat's title, or '' when it cannot be read. */
   title(chatId: string): Promise<string>;
+  /**
+   * The chat's name as Crack's chat list shows it, '' when it has none, or null when Crack answers
+   * that it has no such chat, asked only of the API of the chat's kind. Rejects when Crack did not say.
+   */
+  listedName(chatId: string): Promise<string | null>;
   /** The name of the persona the user plays in the chat, or null. */
   personaName(chatId: string): Promise<string | null>;
   /** The link that opens the chat in Crack, as its share links do, or null when it cannot be read. */
@@ -89,12 +94,21 @@ const MEMORY_REQUESTS: Record<
   ],
 };
 
-/** The HTTP status an error of Crack's API client carries, or 0. */
+/**
+ * The HTTP status an error of Crack's API client carries, or 0. The client rejects with its own
+ * NetworkError, which holds the status as `metadata.statusCode` (Crack 2.2.12).
+ */
 export function statusOf(error: unknown): number {
   if (!isRecord(error)) {
     return 0;
   }
-  return Number(error.status || (isRecord(error.response) && error.response.status)) || 0;
+  return (
+    Number(
+      error.status ||
+        (isRecord(error.response) && error.response.status) ||
+        (isRecord(error.metadata) && error.metadata.statusCode),
+    ) || 0
+  );
 }
 
 // What Crack's API answers with, as far as the plugins read it.
@@ -344,6 +358,27 @@ export function createCrackChat(
       } catch {
         return '';
       }
+    },
+
+    async listedName(chatId) {
+      let body: unknown;
+      try {
+        body = await request('CrackGen', 'get', BASES[kinds.get(chatId) || 'episode'](chatId));
+      } catch (error) {
+        if (statusOf(error) === 404) {
+          return null;
+        }
+        throw error;
+      }
+      const data = payload(body, isRoom);
+      if (!data) {
+        throw new Error('크랙 API 응답 형식 오류');
+      }
+      return (
+        (typeof data.title === 'string' && data.title.trim()) ||
+        nameOf(data.story) ||
+        nameOf(data.character)
+      );
     },
 
     async personaName(chatId) {

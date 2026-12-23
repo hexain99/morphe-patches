@@ -15,7 +15,7 @@ export type CrackImage = Component<{
   style: Style;
   /** The image's size in pixels is in `source`. */
   onLoad(event: { source: { width: number; height: number } }): void;
-  onError(): void;
+  onError(event: { error: string }): void;
 }>;
 
 function isCrackImage(value: unknown): boolean {

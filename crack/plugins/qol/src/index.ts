@@ -3,6 +3,7 @@
 import { installCrackerShop } from './cracker-shop.tsx';
 import { installHomeSwitch } from './home-switch.ts';
 import { installMyContentTab } from './my-content-tab.tsx';
+import { installNewWorksTab } from './new-works-tab.ts';
 import { installOldStoryPage } from './old-story-page.ts';
 import { installSeasonalIcons } from './seasonal-icons.ts';
 import { openSettings } from './settings.ts';
@@ -26,6 +27,7 @@ palace.plugin({
     installUnsafetyBadge(api);
     installThumbnailPreview(api);
     installOldStoryPage(api);
+    installNewWorksTab(api);
     installCrackerShop(api);
   },
 });

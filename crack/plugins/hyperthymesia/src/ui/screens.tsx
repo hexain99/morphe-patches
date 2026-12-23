@@ -4,10 +4,11 @@
 // changed, the collections it uses, and learning from the chat now.
 // The shared screen holds what every chat has in common: where the features send what, the
 // switches, how chats learn, the encoder they find by, the AI connections they ask, and pages for
-// the encoder packs on the device, the collections with their rules, and the file of every chat's memory. Each reads what it shows from the database when it
-// opens and when it comes back on top, so it shows what the screens above it changed.
+// the memories of each chat, the encoder packs on the device, the collections with their rules, and
+// the file of every chat's memory. Each reads what it shows from the database when it opens and when
+// it comes back on top, so it shows what the screens above it changed.
 import { wikiCollectionId } from '../app.ts';
-import type { App } from '../app.ts';
+import type { App, StoredChat } from '../app.ts';
 import type { StoryWiki } from '../../../lib/story-wiki.ts';
 import { packBytes } from '../embed/packs.ts';
 import { indexStatus } from '../embed/semantic.ts';
@@ -31,6 +32,7 @@ import type { AiChoice, AiConnection, AiFeature } from '../../../ai/src/api.ts';
 import {
   ButtonRow,
   Details,
+  ItemRow,
   LinkRow,
   Note,
   NumberRow,
@@ -129,8 +131,20 @@ const BACKUP_NOTE =
 const PASSWORD_NOTE =
   '넣으면 내보낼 때 파일을 age 형식으로 암호화하고, 암호화된 파일을 가져올 때 이 비밀번호로 풉니다. 잊으면 파일을 열 수 없습니다. 암호화와 풀기에 1분 정도 걸릴 수 있습니다.';
 const RESET_TITLE = '이 채팅의 기억 초기화';
-const RESET_NOTE =
-  '이 채팅이 배운 기억과 직접 고친 기억, 변경 기록을 모두 지웁니다. 되돌릴 수 없습니다. 채팅 설정과 사용 중인 규칙 모음, 분기한 채팅을 포함한 다른 채팅의 기억은 그대로입니다. AI 학습이 켜져 있으면 대화를 처음부터 다시 배웁니다.';
+const RESET_EFFECT =
+  '이 채팅이 배운 기억과 직접 고친 기억, 변경 기록을 모두 지웁니다. 되돌릴 수 없습니다. 채팅 설정과 사용 중인 규칙 모음, 분기한 채팅을 포함한 다른 채팅의 기억은 그대로입니다.';
+const RESET_NOTE = `${RESET_EFFECT} AI 학습이 켜져 있으면 대화를 처음부터 다시 배웁니다.`;
+const STORED_TITLE = '채팅별 기억 관리';
+const STORED_NOTE =
+  '이 기기에 배운 기억이나 그 변경 기록이 있는 채팅입니다. 최근에 바뀐 채팅이 위에 있습니다.';
+const CLEAR_NOTE = `${RESET_EFFECT} AI 학습이 켜져 있으면 이 채팅을 다시 열 때 처음부터 배웁니다.`;
+const GONE_TITLE = '크랙에서 찾을 수 없는 채팅';
+const GONE_NOTE =
+  '크랙에서 삭제했거나 다른 계정으로 만든 채팅입니다. 기억은 이 기기에 남아 있습니다.';
+const HISTORY_ACTION = '변경 기록 보기';
+const REMOVE_TITLE = '이 채팅의 기억 삭제';
+const REMOVE_NOTE =
+  '이 채팅이 배운 기억과 직접 고친 기억, 변경 기록, 메시지에 붙여 보낸 기억의 기록을 모두 지웁니다. 되돌릴 수 없습니다. 규칙 모음과 분기한 채팅을 포함한 다른 채팅의 기억은 그대로입니다.';
 const DELETE_COLLECTION_TITLE = '규칙 모음 삭제';
 const STALE_NOTE = '다른 화면에서 먼저 바뀌었습니다. 화면을 다시 열어 주세요.';
 
@@ -416,6 +430,10 @@ const ICONS = {
       ],
     ],
   ],
+  MoreVStroke: [
+    '0 0 24 24',
+    [['M10.75 7.02V4.48h2.54v2.54zM10.75 10.75v2.54h2.54v-2.54zM10.75 16.98v2.54h2.54v-2.54z']],
+  ],
   CancelStroke: [
     '0 0 24 24',
     [
@@ -427,6 +445,7 @@ const ICONS = {
   ],
 } satisfies Record<string, IconPaths>;
 
+const MoreIcon = crackIcon(ICONS.MoreVStroke);
 const DownloadIcon = crackIcon(ICONS.DownloadStroke);
 const RemoveIcon = crackIcon(ICONS.TrashStroke);
 const CancelIcon = crackIcon(ICONS.CancelStroke);
@@ -1835,6 +1854,211 @@ const roomScreen = defineScreen<RoomParams>('hyperthymesia/room', (props) => (
   />
 ));
 
+/** Whether Crack has a chat: not answered yet, yes, no, or it could not be asked. */
+type Presence = 'asking' | 'here' | 'gone' | 'unknown';
+interface Answer {
+  presence: Presence;
+  /** The name Crack gave, if it did. */
+  name?: string;
+}
+
+/** How many chats Crack is asked about at once. */
+const ASKS = 4;
+/** How many memories a chat's row names. */
+const NAMED_MEMORIES = 3;
+
+/**
+ * A chat with memories on this device. Pressing it opens its memories, or their history when that is
+ * all it has left. Its menu has the history and forgetting them; a Crack without the menu shows both
+ * under the row.
+ */
+function StoredChatRow(props: {
+  app: App;
+  chat: StoredChat;
+  presence: Presence;
+  onForgotten: () => void;
+}) {
+  const { app, chat, presence } = props;
+  const { chatId, memories } = chat;
+  const { Button, ContextMenu, Pressable, ThemedIcon, Typo, View } = crack();
+  const name = chat.name || (presence === 'asking' ? '이름 확인 중' : '이름을 모르는 채팅');
+  const counted = memories.length
+    ? `배운 기억 ${memories.length}개`
+    : '지금 기억 없음 · 변경 기록만 있음';
+  const newest = memories.slice(-NAMED_MEMORIES).reverse().join(', ');
+  const gone = presence === 'gone';
+  const title = gone ? REMOVE_TITLE : RESET_TITLE;
+  const openHistory = () => changelogScreen.open({ app, chatId });
+  const forget = async () => {
+    const pressed = await crack().showDialog({
+      title,
+      description: `‘${name}’\n${gone ? REMOVE_NOTE : CLEAR_NOTE}`,
+      primaryLabel: gone ? '삭제' : '초기화',
+      secondaryLabel: '취소',
+      backdropDismiss: false,
+    });
+    if (pressed === 'primary') {
+      act(() => (gone ? app.remove(chatId) : app.clear(chatId)), props.onForgotten);
+    }
+  };
+  const row = (
+    <Pressable
+      flex
+      pressedEffect
+      accessibilityRole="button"
+      accessibilityLabel={name}
+      onPress={() => (memories.length ? memoryScreen.open({ app, chatId }) : openHistory())}
+    >
+      <ItemRow
+        label={name}
+        desc={`${counted}${chat.at ? ` · ${whenOf(chat.at)}` : ''}${newest ? `\n${newest}` : ''}`}
+      />
+    </Pressable>
+  );
+  if (!ContextMenu || !ThemedIcon) {
+    return (
+      <Fragment>
+        <View row>{row}</View>
+        <ButtonRow>
+          <Button variant="outline" size="small" label={HISTORY_ACTION} onPress={openHistory} />
+        </ButtonRow>
+        <DestructiveButton label={title} onPress={forget} />
+      </Fragment>
+    );
+  }
+  return (
+    <View row items="center" gap={8}>
+      {row}
+      <ContextMenu.Root>
+        <ContextMenu.Trigger>
+          <Pressable
+            width={36}
+            height={36}
+            items="center"
+            justify="center"
+            accessibilityRole="button"
+            accessibilityLabel={`${name} 더보기`}
+          >
+            <ThemedIcon icon={MoreIcon} size={20} color="lineGray2" />
+          </Pressable>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content side="bottom" align="end">
+          <ContextMenu.Row onPress={openHistory}>
+            <Typo size="sm">{HISTORY_ACTION}</Typo>
+          </ContextMenu.Row>
+          <ContextMenu.Row onPress={() => void forget()}>
+            <Typo size="sm" fontColor="destructive">
+              {gone ? '기억 삭제' : '기억 초기화'}
+            </Typo>
+          </ContextMenu.Row>
+        </ContextMenu.Content>
+      </ContextMenu.Root>
+    </View>
+  );
+}
+
+/**
+ * Every chat with memories on this device, those Crack no longer has apart. The list is the
+ * device's own and shows at once; Crack is then asked for each chat's name, which also tells
+ * whether it still has the chat. A chat it could not be asked about stays among the others.
+ */
+function StoredChats(props: { app: App; visits: number }) {
+  const { app } = props;
+  const { Button, Divider, View } = crack();
+  const [chats, reload] = useLoaded(() => app.storedChats());
+  const [answers, setAnswers] = useState<ReadonlyMap<string, Answer>>(new Map());
+  const [round, setRound] = useState(0);
+  const loaded = chats !== null;
+  useEffect(() => {
+    if (props.visits) {
+      reload();
+    }
+  }, [props.visits]);
+  useEffect(() => {
+    if (!chats) {
+      return;
+    }
+    let shown = true;
+    const showing = () => shown;
+    const note = (chatId: string, answer: Answer) =>
+      setAnswers((before) => new Map(before).set(chatId, answer));
+    const waiting = chats
+      .map((chat) => chat.chatId)
+      .filter((chatId) => !['here', 'gone'].includes(answers.get(chatId)?.presence ?? ''));
+    waiting.forEach((chatId) => note(chatId, { presence: 'asking' }));
+    const ask = async () => {
+      while (showing() && waiting.length) {
+        const [chatId] = waiting.splice(0, 1);
+        const answer = await app.names.ask(chatId).then(
+          (name): Answer => (name === null ? { presence: 'gone' } : { presence: 'here', name }),
+          (): Answer => ({ presence: 'unknown' }),
+        );
+        if (showing()) {
+          note(chatId, answer);
+        }
+      }
+    };
+    void Promise.all(Array.from({ length: ASKS }, ask));
+    return () => {
+      shown = false;
+    };
+  }, [loaded, round]);
+  if (!chats) {
+    return null;
+  }
+  const presenceOf = (chat: StoredChat) => answers.get(chat.chatId)?.presence ?? 'asking';
+  const gone = chats.filter((chat) => presenceOf(chat) === 'gone');
+  const others = chats.filter((chat) => presenceOf(chat) !== 'gone');
+  const unknown = chats.filter((chat) => presenceOf(chat) === 'unknown').length;
+  const rows = (listed: ReadonlyArray<StoredChat>) =>
+    listed.map((chat, index) => (
+      <View key={chat.chatId} gap={8}>
+        {index ? <Divider /> : null}
+        <StoredChatRow
+          app={app}
+          chat={{ ...chat, name: answers.get(chat.chatId)?.name || chat.name }}
+          presence={presenceOf(chat)}
+          onForgotten={reload}
+        />
+      </View>
+    ));
+  return (
+    <Fragment>
+      <Section>
+        <Note text={chats.length ? STORED_NOTE : '이 기기에 기억이 저장된 채팅이 없습니다.'} />
+        {unknown ? (
+          <Fragment>
+            <Note text={`채팅 ${unknown}개가 크랙에 있는지 확인하지 못했습니다.`} tone="error" />
+            <ButtonRow>
+              <Button
+                variant="outline"
+                size="small"
+                label="다시 확인"
+                onPress={() => setRound(round + 1)}
+              />
+            </ButtonRow>
+          </Fragment>
+        ) : null}
+        {rows(others)}
+      </Section>
+      {gone.length ? (
+        <Section title={GONE_TITLE}>
+          <Note text={GONE_NOTE} />
+          {rows(gone)}
+        </Section>
+      ) : null}
+    </Fragment>
+  );
+}
+
+const storedChatsScreen = defineScreen<SharedParams>('hyperthymesia/stored-chats', (props) => (
+  <Page
+    {...props}
+    title={STORED_TITLE}
+    content={(visits) => <StoredChats app={props.route.params.app} visits={visits} />}
+  />
+));
+
 interface CollectionParams extends SharedParams {
   collectionId: string;
 }
@@ -2229,9 +2453,12 @@ function Shared(props: SharedParams & { visits: number }) {
   );
   const semantic = useSemantic(app);
   const { loaded, credentials } = useCredentials(app);
-  const [collections, reload] = useLoaded(async () => {
+  const [kept, reload] = useLoaded(async () => {
     await app.ready;
-    return (await app.graph.collections()).length;
+    return {
+      chats: (await app.graph.stored()).length,
+      collections: (await app.graph.collections()).length,
+    };
   });
   useEffect(() => {
     if (props.visits) {
@@ -2471,13 +2698,18 @@ function Shared(props: SharedParams & { visits: number }) {
       ) : null}
       <Section title="기기 공통 관리">
         <LinkRow
+          label={STORED_TITLE}
+          desc={kept ? `기억이 저장된 채팅 ${kept.chats}개` : undefined}
+          onPress={() => storedChatsScreen.open({ app })}
+        />
+        <LinkRow
           label={PACKS_TITLE}
           desc={semantic ? packs : undefined}
           onPress={() => packsScreen.open({ app, chatId })}
         />
         <LinkRow
           label={LIBRARY_TITLE}
-          desc={collections === null ? undefined : `모음 ${collections}개`}
+          desc={kept ? `모음 ${kept.collections}개` : undefined}
           onPress={() => libraryScreen.open({ app, chatId })}
         />
         {app.userFiles ? (
@@ -2505,6 +2737,7 @@ export function registerScreens(): () => void {
   const undo = [
     roomScreen.register(),
     sharedScreen.register(),
+    storedChatsScreen.register(),
     packsScreen.register(),
     libraryScreen.register(),
     learningScreen.register(),
