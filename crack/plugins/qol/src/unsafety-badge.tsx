@@ -1,7 +1,7 @@
 // Marks an unsafety (언세이프티) story on its page with the shield Crack draws on the story's card in
 // lists, at the bottom right of the thumbnail, and the unsafety stories its 정보 tab lists.
 //
-// In Crack 2.2.13:
+// In Crack:
 //   - StoryPreviewLayout (module 7563) is a story's page in the newer of its two layouts. Its prop
 //     `character` is the story, whose `isAdult` says whether it is an unsafety one. The older layout
 //     labels such a story 언세이프티 under the thumbnail, so the feature leaves it as it is.

@@ -6,7 +6,7 @@
 // The switch is a toggle row "성인 스토리 최근 앱 화면 가리기" at the end of 전체 설정, the section of
 // the app's 채팅방 설정 that applies to every chat. It is off until the user turns it on.
 //
-// In Crack 2.2.13:
+// In Crack:
 //   - ChatDefaultSettingScreen (module 7851) is 채팅방 설정, a plain function. 전체 설정 is its last
 //     group of ChatRoomSettingItemMenu rows (module 7849); a row with type "toggle" shows a switch
 //     for `value` and calls `onPress` when it is flipped. The group's last child is a row or

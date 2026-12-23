@@ -1,6 +1,6 @@
 // Stops a tap on the 홈 tab from switching between the story home and the character home.
 //
-// In Crack 2.2.13, tapping the tab of the screen already open scrolls it to the top, or, when it is at
+// In Crack, tapping the tab of the screen already open scrolls it to the top, or, when it is at
 // the top, runs the action the screen registered with useTabReselectAtTop (module 5229). HomeScreen
 // (module 5548) registers one that switches between the two homes. 채팅 and 쿠지 register theirs with
 // the same hook, which registers nothing when its options say `enabled: false`, so the plugin says so

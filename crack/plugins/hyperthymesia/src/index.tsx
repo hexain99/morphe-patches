@@ -129,6 +129,8 @@ palace.plugin({
               app.delivery.rerolled(chatId, event.accepted);
             }
             return;
+          case 'staged':
+            return app.sessions.rewritten(chatId);
           case 'replied': {
             const { _id: id, content, isSummaryCreated } = event.data;
             if (

@@ -1,7 +1,7 @@
 // Stops Crack from downloading JavaScript updates over the air, except the last-known-good bundle
 // when the "Pin last-known-good bundle" patch names one.
 //
-// Crack ships hot-updater (@hot-updater/react-native). In Crack 2.2.13 HotUpdaterProvider (module 1703)
+// Crack ships hot-updater (@hot-updater/react-native). Its HotUpdaterProvider (module 1703)
 // asks hot-updater.wrtn.ai for a new bundle when the app starts and every five minutes, downloads it,
 // and for a forced update shows a blocking screen and reloads into it. A bundle built for a newer
 // Crack can break the patches, which were written against the bundle in the APK.

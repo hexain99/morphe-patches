@@ -10,7 +10,7 @@
 // before. The opening message and the user's first message are therefore part of turn 1. A Plot
 // event's direction and entry messages are no replies: they belong to the turn of the reply after them.
 //
-// In Crack 2.2.13:
+// In Crack:
 //   - EpisodeChatSettingScreen (module 7802) is a story chat's settings screen. Its rows are
 //     ChatRoomSettingItemMenu elements (module 7849) under ChatRoomSettingTitle headings (module
 //     7848), the children of one VStack, which also holds `false` or `null` in place of each row a
@@ -154,7 +154,8 @@ let crack: Crack | undefined;
 
 /**
  * Crack's code that the plugin uses, or undefined while some of it has not loaded: Crack loads most
- * modules on first use. What each export takes cannot be checked; the types say what 2.2.13's take.
+ * modules on first use. What each export takes cannot be checked; the types say what they take in
+ * Crack's bundle.
  */
 function findCrack(): Crack | undefined {
   if (crack) {

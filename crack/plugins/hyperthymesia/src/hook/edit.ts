@@ -3,7 +3,7 @@
 // PATCH of /v3/chats/<chatId>/messages/<messageId>, and a deletion with deleteChatMessage({ chatId,
 // messageId }), a DELETE of the same path. Each resolves once the server stored the change and
 // rejects when it refused it. A deletion can take other messages with it, such as those of a story
-// event, and then resolves to their IDs as `cascadeDeletedMessageIds` (Crack 2.2.13, modules 8076,
+// event, and then resolves to their IDs as `cascadeDeletedMessageIds` (modules 8076,
 // 8089, 8090, 8156, and 8157). This plugin's own edits go to Crack's API client directly and are
 // not seen here.
 import { errorMessage, isRecord } from '../../../lib/util.ts';

@@ -4,7 +4,7 @@
 // chosen in the app's settings. Character chats are left alone.
 //
 // A story chat learns that a reply is finished from Socket.IO's "characterMessageGenerated", whose
-// data is the stored message (Crack 2.2.13, module 8038; a character chat's is module 7004). Only a
+// data is the stored message (module 8038; a character chat's is module 7004). Only a
 // reply Crack itself marks as cut off, with isContinuallyGeneratable, is looked at: the flag its
 // "이어서 생성" button needs (module 8182), though Crack hides the button of a reply that a story
 // event's direction message follows. A story event's own messages, of kind "eventDirection" and

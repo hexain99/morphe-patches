@@ -68,6 +68,11 @@ const GROUPS: Array<{ title: string; features: Array<FeatureText> }> = [
         desc: '앱 안의 크래커 상점 대신 브라우저에서 웹 상점을 엽니다.',
       },
       {
+        feature: 'dailyAttendance',
+        label: '자동 출석체크',
+        desc: '크랙을 열 때 하루 한 번 출석체크를 하고 무료 크래커를 받습니다. 자동으로 받은 크래커는 취소되거나 계정이 제재될 수 있습니다.',
+      },
+      {
         feature: 'seasonalIcons',
         label: '시즌 앱 아이콘 막기',
         desc: '크리스마스나 핼러윈에도 기본 앱 아이콘을 유지합니다. 바꾼 설정은 앱을 다시 시작하면 적용됩니다.',

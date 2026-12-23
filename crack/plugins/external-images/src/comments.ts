@@ -1,6 +1,6 @@
 // A story author's pinned comment, or their most liked one when they pinned none, and the replies
 // they left under it, where authors list their image addresses. Read with Crack's own API
-// client, as its comment screens do in Crack 2.2.13:
+// client, as its comment screens do:
 //   - GET /stories/<storyId>/comments/pinned answers the pinned comment (module 3697).
 //   - GET /stories/<storyId>/comments with { sort: 'likeCount.desc', limit } answers
 //     { comments, nextCursor }, the first page of the story's comments, most liked first, as its

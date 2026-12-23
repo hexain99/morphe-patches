@@ -6,12 +6,13 @@
 // reply may have been still arriving then.
 //
 // A story chat's Plot direction message (kind "eventDirection") draws the images, webtoon pieces, and
-// video of its content, or of its event.direction.markdown when it has no content (Crack 2.2.13,
-// module 8117), so that is where its addresses are read from.
+// video of its content, or of its event.direction.markdown when it has no content
+// (module 8117), so that is where its addresses are read from. The API gives it inside the reply it
+// follows.
 //
 // Messages also change after they were read: the player edits or deletes one, or a plugin edits a
 // reply. All of these go through Crack's API client on this device, as a PATCH or a DELETE of
-// .../messages/<messageId> (Crack 2.2.13, modules 7030, 7031, 8090, and 8157), which `watchChanges`
+// .../messages/<messageId> (modules 7030, 7031, 8090, and 8157), which `watchChanges`
 // reports, and the next read goes back past the changed message. A change made on another device is
 // noticed only on the pages a read gets anyway, until the app starts again.
 //
@@ -20,7 +21,7 @@
 // by, so every page is read, once per visit from the page.
 import type { ScreenChat } from '../../lib/chat-screen.ts';
 import { cursorTrail, errorMessage, isRecord } from '../../lib/util.ts';
-import { markdownOf } from '../../lib/crack-chat.ts';
+import { markdownOf, withDirections } from '../../lib/crack-chat.ts';
 import type { CrackRequest } from '../../lib/crack-chat.ts';
 import { urlsIn } from './comments.ts';
 import type { GalleryRoom, StoryRoom } from './store.ts';
@@ -168,7 +169,7 @@ export function createSeen(request: CrackRequest): Seen {
       MESSAGES,
       { sortOrder: 'desc' },
       (rows, more) => {
-        read.push(...rows.map(toMessage));
+        read.push(...withDirections(rows).filter(isRecord).map(toMessage));
         const last = read[read.length - 1]?.id;
         const at = last ? known.findIndex(({ id }) => id === last) : -1;
         older = more && at >= 0 ? known.slice(at + 1) : [];

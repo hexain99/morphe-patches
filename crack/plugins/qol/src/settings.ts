@@ -20,9 +20,14 @@ export type Feature =
   | 'oldStoryPage'
   | 'newWorksTab'
   | 'crackerShop'
+  | 'dailyAttendance'
   | 'seasonalIcons';
 
-const OFF_AT_FIRST: ReadonlySet<Feature> = new Set<Feature>(['oldStoryPage', 'newWorksTab']);
+const OFF_AT_FIRST: ReadonlySet<Feature> = new Set<Feature>([
+  'oldStoryPage',
+  'newWorksTab',
+  'dailyAttendance',
+]);
 
 const choices = new Map<string, boolean>();
 const listeners = new Set<() => void>();

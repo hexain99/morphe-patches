@@ -7,7 +7,7 @@ import { useSyncExternalStore } from '../../lib/react.ts';
 const SETTLE = 100;
 
 /**
- * What the two image components say of a 404 in Crack 2.2.13: Crack's own passes on the message of
+ * What the two image components say of a 404: Crack's own passes on the message of
  * Coil's HttpException, and React Native's that of Fresco's OkHttpNetworkFetcher, which goes on
  * with the status text and the address.
  */

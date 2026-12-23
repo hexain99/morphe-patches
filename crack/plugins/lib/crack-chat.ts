@@ -24,7 +24,7 @@ export const lastOfPlayer = (messages: ReadonlyArray<{ role: string; kind?: stri
 
 /**
  * The markdown a stored message shows: its content, or for a story event's direction message without
- * any, its event's direction, as Crack's getEventDirectionBlocks takes it (Crack 2.2.13, module 8117).
+ * any, its event's direction, as Crack's getEventDirectionBlocks takes it (module 8117).
  */
 export function markdownOf(message: { content?: unknown; event?: unknown }): string {
   if (typeof message.content === 'string' && message.content) {
@@ -33,6 +33,18 @@ export function markdownOf(message: { content?: unknown; event?: unknown }): str
   const direction = isRecord(message.event) ? message.event.direction : null;
   return isRecord(direction) && typeof direction.markdown === 'string' ? direction.markdown : '';
 }
+
+/**
+ * A page of a chat's messages, newest first, with each story event's direction message as a message
+ * of its own. Crack's API lists none: the reply the event was entered from holds it, as
+ * `directionMessage`, and it comes after that reply.
+ */
+export const withDirections = (messages: ReadonlyArray<unknown>): Array<unknown> =>
+  messages.flatMap((message) =>
+    isRecord(message) && isRecord(message.directionMessage)
+      ? [message.directionMessage, message]
+      : [message],
+  );
 
 /** What Crack itself remembers of a chat, by kind of memory. */
 export interface ChatMemories {
@@ -118,7 +130,7 @@ const MEMORY_REQUESTS: Record<
 
 /**
  * The HTTP status an error of Crack's API client carries, or 0. The client rejects with its own
- * NetworkError, which holds the status as `metadata.statusCode` (Crack 2.2.13).
+ * NetworkError, which holds the status as `metadata.statusCode`.
  */
 export function statusOf(error: unknown): number {
   if (!isRecord(error)) {
@@ -305,7 +317,7 @@ export function createCrackChat(
           if (!page) {
             throw new Error('크랙 API 응답 형식 오류');
           }
-          for (const raw of page.messages) {
+          for (const raw of withDirections(page.messages)) {
             const message = isRecord(raw) ? toMessage(raw) : null;
             // Empty messages are placeholders for a reply that is still being written, or a story
             // event's direction message whose text Crack keeps in its `event` instead.
@@ -534,7 +546,7 @@ export function withMessageContent(data: unknown, messageId: string, content: st
 /**
  * Shows an edited message on the device. Both chat products keep the messages on screen in
  * react-query, as pages of `{ messages }`, under the client Crack's root provider module exports
- * as `queryClient` (Crack 2.2.13). Crack updates a message there the same way, so its screens
+ * as `queryClient`. Crack updates a message there the same way, so its screens
  * render the new text at once. The key of a chat's messages is `[name, { chatId, sortOrder }]`, and
  * one chat can have a query per sort order. A branch keeps the IDs of the messages it copies, so
  * only the queries of the chat itself are changed.
