@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix Show reply details showing no cost on a reply, or the earlier reply''s cost on the next one, when the next reply started in the second the last one was charged'
+time: 2026-12-23T14:07:52.338776071Z

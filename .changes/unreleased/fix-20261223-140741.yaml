@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix a plugin you reinstalled being deleted and not running at the next launch when an older update check finished'
+time: 2026-12-23T14:07:41.268908718Z
