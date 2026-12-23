@@ -4,9 +4,9 @@
 // chosen in the app's settings. Character chats are left alone.
 //
 // A story chat learns that a reply is finished from Socket.IO's "characterMessageGenerated", whose
-// data is the stored message (Crack 2.2.12, modules 7986 and 7003). Only a reply Crack itself marks
+// data is the stored message (Crack 2.2.12, modules 8027 and 7001). Only a reply Crack itself marks
 // as cut off, with isContinuallyGeneratable (the flag that shows its "이어서 생성" button, module
-// 8078), is looked at. Socket.IO hands each event from the server to Socket.prototype.emitEvent as
+// 8123), is looked at. Socket.IO hands each event from the server to Socket.prototype.emitEvent as
 // one list. A character chat's socket gets the same event in a namespace that names characters, and
 // is skipped. The reply is stored with Crack's API client and shown through react-query's cache, as
 // the lore injector stores a corrected reply.

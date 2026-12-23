@@ -4,7 +4,7 @@
 //   - Analytics (module 1729) fans every event out to Firebase Analytics, Mixpanel, Salut
 //     (event-gateway.wrtn.ai), and Airbridge. setupAnalytics passes those four adapters to its init.
 //   - Mixpanel (module 1814) is also created and initialized on its own, for its device ID.
-//   - Salut's client (module 6578) also takes events that web pages in Crack's WebViews post to it.
+//   - Salut's client (module 6577) also takes events that web pages in Crack's WebViews post to it.
 //   - SentryLogger (module 1708) starts Sentry, the only place Crack calls Sentry.init.
 //
 // Each hook lands on the module that defines the class or function, found by its export name.

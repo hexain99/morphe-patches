@@ -7,14 +7,14 @@
 // and is not a turn. Character chats are left alone.
 //
 // In Crack 2.2.12:
-//   - useGetEpisodeChatMessageList(chatId, sortOrder) (module 8044) is the react-query hook behind a
+//   - useGetEpisodeChatMessageList(chatId, sortOrder) (module 8085) is the react-query hook behind a
 //     story chat's message list. Its data is the loaded messages, flattened from pages of 10.
-//   - getChatMessageList (module 4653) fetches one page of /v3/chats/<chatId>/messages:
+//   - getChatMessageList (module 4652) fetches one page of /v3/chats/<chatId>/messages:
 //     { chatId, cursor, limit, sortOrder }, answering { messages, nextCursor }, newest first for "desc".
-//   - Footer (module 8076) is the bottom row of every message, in both the novel and bubble layouts.
-//     It holds the latest reply's action buttons and draws nothing for older replies. Module 7168's
+//   - Footer (module 8121) is the bottom row of every message, in both the novel and bubble layouts.
+//     It holds the latest reply's action buttons and draws nothing for older replies. Module 7166's
 //     default export, KeyboardAvoidingView, also has a Footer: a layout slot, not a message's.
-//   - useEpisodeChatMessageState (module 8055) gives the message being drawn, as `message`.
+//   - useEpisodeChatMessageState (module 8096) gives the message being drawn, as `message`.
 //
 // A chat opens on its newest messages, and the API gives no turn count, so the plugin reads the whole
 // chat once with Crack's own API. Afterwards it fetches only the newest pages, up to a message it has
@@ -613,7 +613,7 @@ palace.plugin({
     // reply's buttons too, and above the extra space Crack leaves under the latest reply. Wraps the
     // footer component itself, so its hooks and these run as one component. Only a module's own export
     // matches: finders also try default exports, and compound components such as KeyboardAvoidingView
-    // (module 7168), the default export there, carry a Footer slot that draws outside any message.
+    // (module 7166), the default export there, carry a Footer slot that draws outside any message.
     const definesFooter = defines<{ Footer: (...args: Array<unknown>) => Node }>({
       Footer: isFunction,
     });

@@ -515,7 +515,7 @@ export function findStepSlider(): StepSlider | undefined {
 }
 
 /**
- * Crack's bottom sheet: @gorhom/bottom-sheet with Crack's `ThemedBottomSheetModal` (module 5125
+ * Crack's bottom sheet: @gorhom/bottom-sheet with Crack's `ThemedBottomSheetModal` (module 5124
  * in Crack 2.2.12), a sheet in the `card` color over a backdrop. A sheet draws into the nearest
  * `BottomSheetModalProvider`.
  */

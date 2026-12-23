@@ -4,7 +4,7 @@
 // the order the plugins get space in when a message runs short, never where their blocks go.
 //
 // The cards are dragged in Crack's own list, the one its home tab order screen uses (Crack 2.2.12,
-// modules 7872 and 7873), held by a long press on the handle. Crack loads that list with the first
+// modules 7913 and 7914), held by a long press on the handle. Crack loads that list with the first
 // screen that uses it, so until then, and in a Crack without it, each card has buttons that move it
 // up and down. A Crack whose components cannot be found gets no row.
 import type { DraggableFlatListProps } from 'react-native-draggable-flatlist';

@@ -2,8 +2,8 @@
 //
 // In Crack 2.2.12:
 //   - useIsInternalUser (module 1724) is true only on the dev environment or for an @wrtn.io email.
-//   - DevToolsSection (module 6767), in the settings list, shows the "개발자 도구" row only when it is
-//     true, and StackNavigator (module 5184) registers DevToolsScreen, FlagViewerScreen,
+//   - DevToolsSection (module 6766), in the settings list, shows the "개발자 도구" row only when it is
+//     true, and StackNavigator (module 5183) registers DevToolsScreen, FlagViewerScreen,
 //     StorybookScreen, and AlarmNudgeDebugScreen only when it is true.
 //   - DevToolsScreen lists the tools; its "Storybook" row opens StorybookScreen, whose stories render
 //     the *ExampleScreen components (ButtonExampleScreen, DialogExampleScreen, ...).

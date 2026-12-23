@@ -1,11 +1,11 @@
 // What the plugin shows on a message the player sent with reminders: a row of pills inside the
 // message's row, above its text, one per reminder, as the chips above the input named them. A story
 // chat draws each row of its list with EpisodeChatMessage, which gets the row's messages, the
-// versions of one turn, as `messageGroup` (Crack 2.2.12, module 8053). The novel layout then draws
+// versions of one turn, as `messageGroup` (Crack 2.2.12, module 8094). The novel layout then draws
 // the row's parts in MessageWrapper, which puts a player's message between two dividers (module
-// 8090) and is not told which message it draws, so the row hands its reminders down in a context.
-// The bubble layout (module 8054) has no MessageWrapper: it draws the message in ChatBubble (module
-// 8084), which reads the same context and gets the pills above the bubble, on the player's side.
+// 8135) and is not told which message it draws, so the row hands its reminders down in a context.
+// The bubble layout (module 8095) has no MessageWrapper: it draws the message in ChatBubble (module
+// 8129), which reads the same context and gets the pills above the bubble, on the player's side.
 // The pills are read from what the plugin recorded for the chat that is open, so a message copied
 // into a fork shows none.
 // Tapping a pill opens the dialog a chip in the composer opens, with what the message went out with.
@@ -17,7 +17,7 @@
 // reply still reads as it was checked. It opens to the sentence and the memory it contradicts, and
 // can be dismissed there. The flag is in memory only, so it is gone after a restart.
 // In a chat that allowed reminders the dialog also repairs the reply: it rerolls it through Crack's
-// own reroll, handleReroll of useEpisodeChatSocketAction (Crack 2.2.12, modules 7986 and 8055),
+// own reroll, handleReroll of useEpisodeChatSocketAction (Crack 2.2.12, modules 8027 and 8096),
 // and the reroll is given the flagged memory besides what it recalls (deliver/delivery.ts).
 import type { App } from '../app.ts';
 import type { Flag } from '../check/continuity.ts';
@@ -79,7 +79,7 @@ const FLAG_NOTE =
   '판단 모델이 이 문장이 기억과 어긋난다고 보았습니다. 이야기가 실제로 바뀐 것일 수도 있으니 직접 확인해 주세요.';
 const REPAIR_LABEL = '기억 붙여 다시 생성';
 const REPAIR_NOTE = `${REPAIR_LABEL}하면 이 기억을 메시지에 붙여 답변을 다시 생성합니다.`;
-/** Crack's limit of replies to one message, and what its reroll button says past it (Crack 2.2.12, modules 8069 and 8055). */
+/** Crack's limit of replies to one message, and what its reroll button says past it (Crack 2.2.12, modules 8110 and 8096). */
 const REPLIES_PER_MESSAGE = 5;
 const TOO_MANY_REPLIES = '리롤 횟수를 초과했습니다';
 

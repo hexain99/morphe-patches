@@ -17,7 +17,7 @@ import app.morphe.patcher.patch.patch
 @Suppress("unused")
 val qualityOfLifePatch = patch(
     name = "Quality of life",
-    description = "Stops the 홈 tab from switching homes, puts 내 작품 in place of the 쿠지 tab, shows the unsafety badge on story pages, opens story thumbnails, opens the Cracker shop on the web, and keeps the default app icon. Each has a switch in the app's settings.",
+    description = "Stops the 홈 tab from switching homes, puts 내 작품 in place of the 쿠지 tab, shows the unsafety badge on story pages, opens story thumbnails, opens the Cracker shop on the web, keeps the default app icon, and can bring back the older story page. Each has a switch in the app's settings.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_CRACK)
