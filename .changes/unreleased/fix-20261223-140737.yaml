@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Fix User note AI compressing a note with the wrong Gemini connection or saving default settings over yours before its settings are read, and show a loading line and 다시 읽기 when the read fails'
-time: 2026-12-23T14:07:37.244491929Z

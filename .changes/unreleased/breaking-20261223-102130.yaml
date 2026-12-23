@@ -1,3 +1,0 @@
-kind: breaking
-body: '**Crack:** Move the Image cache size choice from the patch option diskCacheMb to an 이미지 캐시 row in the app''s settings, offering 512 MB to 32 GB and defaulting to 2 GB instead of 4 GB'
-time: 2026-12-23T10:21:30.87991736Z

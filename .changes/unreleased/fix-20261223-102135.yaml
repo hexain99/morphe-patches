@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Fix patches treating a missing wiki, message or chat (HTTP 404) as an ordinary failed request'
-time: 2026-12-23T10:21:35.899698783Z

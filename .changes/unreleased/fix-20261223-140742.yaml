@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Fix one malformed entry in the plugin list stopping every later plugin from running at launch and a plugin marked "enabled": "true" running although the manager shows it as off'
-time: 2026-12-23T14:07:42.275348518Z
