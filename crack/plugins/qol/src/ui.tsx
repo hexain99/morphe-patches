@@ -55,6 +55,16 @@ const GROUPS: Array<{ title: string; features: Array<FeatureText> }> = [
     ],
   },
   {
+    title: '채팅',
+    features: [
+      {
+        feature: 'modelStatus',
+        label: '대화 모드에 모델 상태 표시',
+        desc: '대화 모드를 고를 때 모델의 현재 상태를 표시합니다. IGX Radiosonde(rs.igx.kr)가 모델 제공사의 API를 측정한 참고용 정보로, 크랙에서의 상태와 다를 수 있습니다. 모델이 공개되지 않은 모드에는 표시되지 않습니다.',
+      },
+    ],
+  },
+  {
     title: '앱',
     features: [
       {

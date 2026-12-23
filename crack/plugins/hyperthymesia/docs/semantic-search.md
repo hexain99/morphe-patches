@@ -33,7 +33,7 @@ While a model is turned on, semantic search replaces word matching in automatic 
   - Forks share the vectors of shared revisions.
   - Importing links imported revisions to existing vectors on the device with the same title and body inside the import transaction, so replaced chains can be swept without re-encoding.
   - Vectors stay as long as their revision is retained and their pack's `space` still exists, for cloud and on-device models alike. Indexes survive switching models, turning semantic search off, and removing an on-device model's files, avoiding re-encoding costs.
-- The chat the player opens goes first: after the model changes, the chats opened before it pause after the text in hand, or a cloud model's requests on their way, keeping the vectors they have, until the opened chat's entries have theirs.
+- The chat the player opens goes first: after the model changes, the chats opened before it pause after the text in hand, or a cloud model's requests on their way, keeping the vectors they have, until the opened chat's entries have theirs. Going back to a chat that stayed open under another screen opens it again.
 - While a room's entries are being encoded in the background, the composer shows a pill such as `"의미 검색 준비 12/80"`.
 - The room page's **"의미 검색"** row, and under the chosen model on the shared screen the line `"이 채팅:"` (when opened from a chat), show one state after the model's name:
   - Off: `"꺼짐 · 낱말로 찾음"`
@@ -44,7 +44,7 @@ While a model is turned on, semantic search replaces word matching in automatic 
   - Unknown (not opened since app start): `"채팅을 열면 준비 상태를 확인"`
   - Error (red, with `"다시 시도"` button): `"오류 · <error>"`
   - Paused (red, such as a cloud model whose AI connection is gone, missing model files, or unavailable runtime; stays chosen meanwhile): `"멈춤 · <why>"`
-- The shared screen also counts other chats currently being encoded. A model that fails to encode retries when the player taps "다시 시도", and also at the room's next view or choice.
+- The shared screen also counts other chats currently being encoded. A model that fails to encode retries when the player taps "다시 시도", and also at the room's next view or choice. When it fails for a chat the player has left, the chat they opened meanwhile still gets a try of its own.
 - One chat is encoded at a time. An on-device model encodes one text at a time, and a cloud model is sent up to four requests at once (`CLOUD_PARALLEL`). Crack's OkHttp client runs at most five requests to a host at a time, so one stays free for a draft.
 - When a cloud provider answers HTTP 429, the refused memories wait 5 seconds and are sent again. Refusals in a row wait 10, 20, and then 40 seconds (`RATE_WAITS_MS`), 75 seconds in all, which outlasts a quota counted by the minute. From the first refusal on, one request is sent at a time until nothing is left to encode. The status stays "준비 중" meanwhile, and a fifth refusal in a row shows as the model's error. A draft that is refused is not sent again.
 - Typing and Send never block on encoding (Send waits at most 2 s for a pending recall; see [Recall](recall.md)). Only the newest draft waiting is encoded.

@@ -21,6 +21,7 @@ export type Feature =
   | 'newWorksTab'
   | 'crackerShop'
   | 'dailyAttendance'
+  | 'modelStatus'
   | 'seasonalIcons';
 
 const OFF_AT_FIRST: ReadonlySet<Feature> = new Set<Feature>([

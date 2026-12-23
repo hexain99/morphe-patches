@@ -91,7 +91,9 @@ One import is one release. Other chats stay on the release they pinned, or witho
 
 ## Memory changelog
 
-"기억 변경 기록" under "기억 관리" shows one row per checkpoint of the room's chain, newest first (`src/store/changelog.ts`, `src/ui/screens.tsx`). Each row shows:
+"기억 변경 기록" under "기억 관리" shows a spinner while reading the first 20 changes. Only a completed read can show the empty message. "이전 기록 더 보기" keeps the rows on screen while loading 20 more. If a read fails, "다시 시도" retries the same page.
+
+The history reads the revisions for consecutive checkpoints together while the pinned releases stay the same. Each revision lasts from its checkpoint until the next write to that node on the same chain. A rewind compares against the head it left. The history applies the memory page's visibility rules without building its search index (`src/store/changelog.ts`, `src/store/view.ts`). Each row, newest first, shows:
 
 - When it happened.
 - What caused it: 자동 학습 or 지금 배우기 (with the messages read), 직접 고침, 삭제, 되돌리기, 규칙 모음 (a collection turned on, off, or to a new version), 대화 되감기, 지운 메시지 반영, or 기억 초기화.

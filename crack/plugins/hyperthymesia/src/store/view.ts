@@ -48,19 +48,12 @@ export const CLOSED_PHASES: ReadonlyArray<string> = ['fulfilled', 'abandoned'];
 
 const NOTHING: Attached = { roles: new Map(), cues: new Map() };
 
-/**
- * The view of the room. A row that links to a node the room no longer holds does not pass. A promise
- * that was kept or dropped is no entry, so its terms never read as still owed, and neither is a row
- * that only says something about another: a promise's phase, or who is who. The index and the links
- * between entries are built from what passed.
- */
-export function prepareView(
-  chatId: string,
-  candidates: ReadonlyArray<Candidate>,
-  attached: Attached = NOTHING,
-): RoomView {
+/** The rows that pass, and those of them that are entries, by the rules `prepareView` describes. */
+export function visibleRows<T extends Pick<Candidate, 'nodeId' | 'predicate' | 'value'>>(
+  candidates: ReadonlyArray<T>,
+  rolesOf: (candidate: T) => ReadonlyArray<Pick<StoredRole, 'name' | 'target'>>,
+) {
   const shown = new Set(candidates.map((candidate) => candidate.nodeId));
-  const rolesOf = (candidate: Candidate) => attached.roles.get(candidate.revision) || [];
   const visible = candidates.filter((candidate) =>
     rolesOf(candidate).every((role) => shown.has(role.target)),
   );
@@ -73,39 +66,54 @@ export function prepareView(
         : [],
     ),
   );
-  const entries = visible
-    .filter(
-      (candidate) =>
-        candidate.predicate !== 'phase' &&
-        candidate.predicate !== 'identity' &&
-        !closed.has(candidate.nodeId),
-    )
-    .map((candidate): Entry => {
-      const authored = candidate.origin === 'authored';
-      const entry: Entry = {
-        revision: candidate.revision,
-        nodeId: candidate.nodeId,
-        kind: candidate.kind,
-        title: candidate.title,
-        body: candidate.body,
-        source: authored ? candidate.source : LEARNED_SOURCE,
-      };
-      const cues = attached.cues.get(candidate.revision);
-      if (cues?.length) {
-        entry.cues = cues;
-      }
-      const cites = attached.cites?.get(candidate.revision);
-      if (cites?.length) {
-        entry.cites = cites;
-      }
-      if (candidate.collectionId) {
-        entry.collectionId = candidate.collectionId;
-      }
-      if (!authored && (candidate.kind === 'state' || candidate.kind === 'promise')) {
-        entry.mutable = true;
-      }
-      return entry;
-    });
+  const entries = visible.filter(
+    (candidate) =>
+      candidate.predicate !== 'phase' &&
+      candidate.predicate !== 'identity' &&
+      !closed.has(candidate.nodeId),
+  );
+  return { visible, entries };
+}
+
+/**
+ * The view of the room. A row that links to a node the room no longer holds does not pass. A promise
+ * that was kept or dropped is no entry, so its terms never read as still owed, and neither is a row
+ * that only says something about another: a promise's phase, or who is who. The index and the links
+ * between entries are built from what passed.
+ */
+export function prepareView(
+  chatId: string,
+  candidates: ReadonlyArray<Candidate>,
+  attached: Attached = NOTHING,
+): RoomView {
+  const rolesOf = (candidate: Candidate) => attached.roles.get(candidate.revision) || [];
+  const { visible, entries: rows } = visibleRows(candidates, rolesOf);
+  const entries = rows.map((candidate): Entry => {
+    const authored = candidate.origin === 'authored';
+    const entry: Entry = {
+      revision: candidate.revision,
+      nodeId: candidate.nodeId,
+      kind: candidate.kind,
+      title: candidate.title,
+      body: candidate.body,
+      source: authored ? candidate.source : LEARNED_SOURCE,
+    };
+    const cues = attached.cues.get(candidate.revision);
+    if (cues?.length) {
+      entry.cues = cues;
+    }
+    const cites = attached.cites?.get(candidate.revision);
+    if (cites?.length) {
+      entry.cites = cites;
+    }
+    if (candidate.collectionId) {
+      entry.collectionId = candidate.collectionId;
+    }
+    if (!authored && (candidate.kind === 'state' || candidate.kind === 'promise')) {
+      entry.mutable = true;
+    }
+    return entry;
+  });
   const known = visible
     .filter((candidate) => candidate.origin !== 'authored')
     .map((candidate): Known => ({ ...candidate, roles: rolesOf(candidate) }));

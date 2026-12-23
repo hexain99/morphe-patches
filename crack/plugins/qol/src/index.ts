@@ -3,6 +3,7 @@
 import { installCrackerShop } from './cracker-shop.tsx';
 import { installDailyAttendance } from './daily-attendance.ts';
 import { installHomeSwitch } from './home-switch.ts';
+import { installModelStatus } from './model-status.tsx';
 import { installMyContentTab } from './my-content-tab.tsx';
 import { installNewWorksTab } from './new-works-tab.ts';
 import { installOldStoryPage } from './old-story-page.ts';
@@ -31,5 +32,6 @@ palace.plugin({
     installNewWorksTab(api);
     installCrackerShop(api);
     installDailyAttendance(api);
+    installModelStatus(api);
   },
 });

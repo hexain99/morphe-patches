@@ -100,17 +100,25 @@ export function useChatIdOfScreen(): string | null {
 /** A hook: the chat whose settings screen, or own screen, is showing, with its kind, or null on any other screen. */
 export function useChatOfSettingsScreen(): ScreenChat | null {
   const route = useScreenRoute();
-  const params = isRecord(route) ? route.params : null;
+  if (!isRecord(route)) {
+    return null;
+  }
+  const { params } = route;
   if (!isRecord(params) || typeof params.chatId !== 'string' || !params.chatId) {
     return null;
   }
-  // An episode chat's screen gets the story's character with the chat; a character chat's only an ID.
+  // Crack opens an episode chat's own screen with its base set or without, as from its recent chats
+  // and from links, so that screen's name tells its kind. The chat's settings screen gets the
+  // story's character with the chat; a character chat's only an ID.
   // The character's ID is the story's: Crack's settings screen asks for the story with it.
   const { characterInfo } = params;
   const storyId = isRecord(characterInfo) ? characterInfo.characterId : undefined;
   return {
     chatId: params.chatId,
-    kind: characterInfo || params.baseSetId ? 'episode' : 'character',
+    kind:
+      route.name === 'EpisodeChatScreen' || characterInfo || params.baseSetId
+        ? 'episode'
+        : 'character',
     ...(typeof storyId === 'string' && storyId ? { storyId } : null),
   };
 }

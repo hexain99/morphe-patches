@@ -361,6 +361,9 @@ function wrapChatInput(app: App): () => void {
       const selection = selectionOf(props.inputSelection, draft);
       const cursor = selection.end;
       const focusInput = useFocusInput(props.inputRef);
+      const useIsFocused = crackHook<boolean>('useIsFocused');
+      // A Crack without the hook counts as showing the chat.
+      const onTop = useIsFocused() !== false;
       const edited = useEditedMessage();
       const prepared = useSyncExternalStore(
         (onChange) => app.sessions.onChange(() => onChange()),
@@ -392,6 +395,13 @@ function wrapChatInput(app: App): () => void {
         },
         [],
       );
+
+      // A chat stays mounted while another screen covers it, so going back to it opens it again.
+      useEffect(() => {
+        if (ours && chatId !== null && onTop) {
+          app.sessions.open(chatId);
+        }
+      }, [ours, chatId, onTop]);
 
       useEffect(() => {
         if (!ours || chatId === null) {

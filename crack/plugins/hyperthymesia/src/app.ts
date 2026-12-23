@@ -658,7 +658,6 @@ export function createApp(
       return readChangelog(
         {
           graph,
-          attached: (revisions, head) => facts.attached(revisions, head),
           same: (pairs) => facts.same(pairs),
         },
         chatId,

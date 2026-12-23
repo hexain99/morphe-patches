@@ -25,7 +25,7 @@ import { isStaleHead } from '../store/graph.ts';
 import type { Collection, Rule } from '../store/graph.ts';
 import type { Amendment, Cited } from '../store/facts.ts';
 import { MEMORY_FORMAT } from '../store/backup.ts';
-import type { EntryChange, LogItem } from '../store/changelog.ts';
+import type { Changelog, EntryChange, LogItem } from '../store/changelog.ts';
 import { wikiRules } from '../wiki-rules.ts';
 import type { PageRules } from '../wiki-rules.ts';
 import { VALUE_ROLE } from '../learn/contract.ts';
@@ -44,6 +44,7 @@ import {
   NumberRow,
   Section,
   SelectRow,
+  Spinner,
   TextRow,
 } from '../../../lib/kit.tsx';
 import type { Detail, Option } from '../../../lib/kit.tsx';
@@ -1807,16 +1808,31 @@ function Changes(props: RoomParams & { visits: number }) {
   const { status } = useLearning(app, chatId);
   const [limit, setLimit] = useState(CHANGELOG_PAGE);
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
-  const [log, reload] = useLoaded(async () => {
-    await app.ready;
-    return app.changelog(chatId, limit);
-  });
-  const { through } = status;
+  const [log, setLog] = useState<Changelog | null>(null);
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt(attempt + 1);
   useEffect(() => {
-    if (through || props.visits || limit > CHANGELOG_PAGE) {
-      reload();
-    }
-  }, [through, props.visits, limit]);
+    let shown = true;
+    setState('loading');
+    app.changelog(chatId, limit).then(
+      (result) => {
+        if (shown) {
+          setLog(result);
+          setState('ready');
+        }
+      },
+      (error: unknown) => {
+        if (shown) {
+          setState('failed');
+          fail(error);
+        }
+      },
+    );
+    return () => {
+      shown = false;
+    };
+  }, [app, chatId, status.through, props.visits, limit, attempt]);
   const toggle = (checkpoint: number) =>
     setOpen((before) => {
       const next = new Set(before);
@@ -1825,8 +1841,19 @@ function Changes(props: RoomParams & { visits: number }) {
       }
       return next;
     });
-  if (!log) {
-    return null;
+  if (!log || (!log.items.length && state !== 'ready')) {
+    return (
+      <Section>
+        {state === 'loading' ? (
+          <View row items="center" justify="center" gap={8}>
+            <Spinner />
+            <Note text="기억 변경 기록을 불러오는 중입니다." />
+          </View>
+        ) : (
+          <Button variant="outline" label="다시 시도" onPress={retry} />
+        )}
+      </Section>
+    );
   }
   return (
     <Section>
@@ -1870,13 +1897,14 @@ function Changes(props: RoomParams & { visits: number }) {
           </View>
         );
       })}
-      {log.more ? (
+      {log.more || state === 'failed' ? (
         <Button
           variant="outline"
           size="default"
           fullWidth
-          label="이전 기록 더 보기"
-          onPress={() => setLimit(limit + CHANGELOG_PAGE)}
+          label={state === 'failed' ? '다시 시도' : '이전 기록 더 보기'}
+          loading={state === 'loading'}
+          onPress={state === 'failed' ? retry : () => setLimit(limit + CHANGELOG_PAGE)}
         />
       ) : null}
     </Section>

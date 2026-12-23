@@ -4,10 +4,10 @@
 // rewind's "before" is the head the room left, so it lists what the rewind took back.
 import type { CheckpointCause } from '../schema.ts';
 import { pairKey } from './facts.ts';
-import type { Attached } from './facts.ts';
-import type { Graph } from './graph.ts';
-import { prepareView } from './view.ts';
-import type { Entry } from './view.ts';
+import type { Graph, HistoricalEntry } from './graph.ts';
+import { visibleRows } from './view.ts';
+
+type Entry = Pick<HistoricalEntry, 'revision' | 'nodeId' | 'title' | 'body'>;
 
 export interface EntryChange {
   change: 'added' | 'changed' | 'removed';
@@ -43,12 +43,19 @@ export interface Changelog {
 }
 
 export interface ChangelogDeps {
-  graph: Pick<Graph, 'room' | 'chain' | 'candidatesAt' | 'collections'>;
-  attached(revisions: ReadonlyArray<number>, head: number | null): Promise<Attached>;
+  graph: Pick<Graph, 'room' | 'chain' | 'historyEntries' | 'collections'>;
   same(pairs: ReadonlyArray<readonly [number, number]>): Promise<Set<string>>;
 }
 
 const PLAYER: ReadonlySet<CheckpointCause | null> = new Set(['edit', 'delete', 'restore']);
+
+function entriesAt(rows: Array<HistoricalEntry>, checkpoint: number) {
+  const current = rows.filter(
+    (row) => row.from <= checkpoint && (row.until === null || checkpoint < row.until),
+  );
+  const { entries } = visibleRows(current, (row) => row.roles);
+  return new Map<string, Entry>(entries.map((entry) => [entry.nodeId, entry]));
+}
 
 /**
  * The newest `limit` steps of the room's change history. A player's step that changed no entry is
@@ -65,29 +72,23 @@ export async function readChangelog(
     return { items: [], more: false, present: new Set() };
   }
   const steps = await graph.chain(head.head);
-  const views = new Map<number, Promise<Map<string, Entry>>>();
-  const viewAt = (checkpoint: number | null) => {
-    if (checkpoint === null) {
-      return Promise.resolve(new Map<string, Entry>());
+  let rows: Array<HistoricalEntry> = [];
+  let oldest = -1;
+  const viewAt = async (index: number) => {
+    if (index >= steps.length) {
+      return new Map<string, Entry>();
     }
-    let view = views.get(checkpoint);
-    if (!view) {
-      view = graph.candidatesAt(checkpoint).then(async (candidates) => {
-        const prepared = prepareView(
-          chatId,
-          candidates,
-          await deps.attached(
-            candidates.map((candidate) => candidate.revision),
-            checkpoint,
-          ),
-        );
-        return new Map(prepared.entries.map((entry) => [entry.nodeId, entry]));
-      });
-      views.set(checkpoint, view);
+    if (index > oldest) {
+      oldest = index;
+      while (oldest < steps.length - 1 && oldest - index < limit && !steps[oldest].pins.length) {
+        oldest++;
+      }
+      rows = await graph.historyEntries(steps[index].id, steps[oldest].id);
     }
-    return view;
+    return entriesAt(rows, steps[index].id);
   };
-  const now = await viewAt(head.head);
+  let cursor = await viewAt(0);
+  const present = new Set(cursor.keys());
   const titles = new Map(
     (await graph.collections()).map((collection) => [collection.id, collection.title]),
   );
@@ -114,22 +115,29 @@ export async function readChangelog(
     }
   }
 
-  const listed = steps.filter((step) => step.cause !== null);
   const items: Array<LogItem> = [];
   let read = 0;
-  for (const step of listed) {
+  for (const step of steps) {
     if (items.length === limit) {
       break;
     }
     read++;
+    const current = cursor;
+    cursor = await viewAt(read);
     const cause = step.cause;
     if (cause === null) {
       continue;
     }
-    const before = await viewAt(cause === 'rewind' ? step.rewoundFrom : step.parentId);
-    const after = await viewAt(step.id);
+    let before = cursor;
+    if (cause === 'rewind') {
+      const left = step.rewoundFrom;
+      before =
+        left === null
+          ? new Map<string, Entry>()
+          : entriesAt(await graph.historyEntries(left, left), left);
+    }
     const changes: Array<EntryChange> = [];
-    for (const [nodeId, entry] of after) {
+    for (const [nodeId, entry] of current) {
       const was = before.get(nodeId);
       if (!was) {
         changes.push({ change: 'added', entry });
@@ -138,7 +146,7 @@ export async function readChangelog(
       }
     }
     for (const [nodeId, entry] of before) {
-      if (!after.has(nodeId)) {
+      if (!current.has(nodeId)) {
         changes.push({ change: 'removed', entry });
       }
     }
@@ -189,5 +197,5 @@ export async function readChangelog(
     }
     items.push(item);
   }
-  return { items, more: read < listed.length, present: new Set(now.keys()) };
+  return { items, more: steps.slice(read).some((step) => step.cause !== null), present };
 }
