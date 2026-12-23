@@ -146,7 +146,7 @@ versions:
   `Inject JavaScript`, and `Show developer tools`), and the other 12 are on by default.
   `Disable hot updates` and `Pin last-known-good bundle` are in the `Hot updates` category.
 - NewX enables `NewX: Fix composer account switcher` by default, while `NewX: Custom account order`
-  and `NewX: Example patch` are off by default.
+  is off by default.
 
 ### 🛠️ Building locally
 

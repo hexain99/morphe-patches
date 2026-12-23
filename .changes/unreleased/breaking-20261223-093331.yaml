@@ -1,0 +1,3 @@
+kind: breaking
+body: '**NewX:** Remove the Example patch, which only logged a message when the app started'
+time: 2026-12-23T09:33:31.281887977Z
