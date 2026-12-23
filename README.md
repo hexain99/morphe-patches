@@ -79,7 +79,7 @@ java -jar morphe-cli.jar patch -p piko.mpp -e "NewX: Hide new posts pill" -p hex
 ## 🩹 Patches list
 
 <!-- PATCHES_START EXPANDED -->
-> **[v2026.12.4](https://github.com/hexain99/morphe-patches/releases/tag/v2026.12.4)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;21 patches total
+> **[v2026.12.5](https://github.com/hexain99/morphe-patches/releases/tag/v2026.12.5)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;21 patches total
 <details open>
 <summary>📦 Crack&nbsp;&nbsp;•&nbsp;&nbsp;19 patches</summary>
 <br>
@@ -106,7 +106,7 @@ java -jar morphe-cli.jar patch -p piko.mpp -e "NewX: Hide new posts pill" -p hex
 | [Install plugins from URLs](#install-plugins-from-urls) | Adds "플러그인 관리" to Settings to install auto-updating plugins from URLs. Only install trusted ones. |  |
 | [Lore injector](#lore-injector) | Adds an AI-extracted lorebook injected into chat messages, synced with 에리의 크랙 로어 인젝터. |  |
 | [Pin last-known-good bundle](#pin-last-known-good-bundle) | Pins Crack to the latest verified hot update bundle for its version. | • Last-known-good bundle |
-| [Quality of life](#quality-of-life) | Stops the 홈 tab from switching homes, puts 내 작품 in place of the 쿠지 tab, shows the unsafety badge on story pages, opens story thumbnails, opens the Cracker shop on the web, keeps the default app icon, can bring back the older story page, and can list new works in place of likes in the notifications. Each has a switch in the app's settings. |  |
+| [Quality of life](#quality-of-life) | Stops the 홈 tab from switching homes, puts 내 작품 in place of the 쿠지 tab, shows the unsafety badge on story pages, opens story thumbnails, opens the Cracker shop on the web, keeps the default app icon, can bring back the older story page, can list new works in place of likes in the notifications, and can claim the daily free crackers when you open Crack. Each has a switch in the app's settings. |  |
 | [Show developer tools](#show-developer-tools) | Adds the internal "개발자 도구" menu and Storybook to Settings. |  |
 | [Show reply details](#show-reply-details) | Shows the turn number, letter count, time, and crackers spent under each reply in story chats. On by default, with a switch per chat. |  |
 | [Spending statistics](#spending-statistics) | Adds a page to MY that charts the crackers and money you spent, with your top stories, chat modes, and extras. |  |

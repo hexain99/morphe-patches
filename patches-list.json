@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file. If you are not using semantic release, then on every release regenerate this file by running \"./gradlew generatePatchesList\" and commit patches-list.json with patches-bundle.json",
-  "version": "2026.12.4",
+  "version": "2026.12.5",
   "patches": [
     {
       "name": "Collapsible code blocks",
@@ -563,7 +563,7 @@
     },
     {
       "name": "Quality of life",
-      "description": "Stops the 홈 tab from switching homes, puts 내 작품 in place of the 쿠지 tab, shows the unsafety badge on story pages, opens story thumbnails, opens the Cracker shop on the web, keeps the default app icon, can bring back the older story page, and can list new works in place of likes in the notifications. Each has a switch in the app's settings.",
+      "description": "Stops the 홈 tab from switching homes, puts 내 작품 in place of the 쿠지 tab, shows the unsafety badge on story pages, opens story thumbnails, opens the Cracker shop on the web, keeps the default app icon, can bring back the older story page, can list new works in place of likes in the notifications, and can claim the daily free crackers when you open Crack. Each has a switch in the app's settings.",
       "default": true,
       "category": null,
       "compatiblePackages": [
