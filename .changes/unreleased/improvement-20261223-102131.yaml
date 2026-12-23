@@ -1,0 +1,3 @@
+kind: improvement
+body: '**Crack:** Leave out external images whose host answers 404 from covers, lists, the viewer and counts until the app starts again'
+time: 2026-12-23T10:21:31.883965869Z

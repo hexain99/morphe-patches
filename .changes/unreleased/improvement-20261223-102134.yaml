@@ -1,0 +1,3 @@
+kind: improvement
+body: '**Crack:** Let the external images AI draft probe image hosts named by the story to check its addresses exist, and keep its templates to at most five'
+time: 2026-12-23T10:21:34.895549775Z
