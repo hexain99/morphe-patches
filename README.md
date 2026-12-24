@@ -3,18 +3,14 @@
 Patches for use with [Morphe](https://github.com/MorpheApp/morphe-documentation), targeting
 **Crack** (`com.wrtn.character`) and **NewX** (`com.twitter.android`).
 
-> **Current status:** The latest published release is **[v2026.12.0](https://github.com/hexain99/morphe-patches/releases/tag/v2026.12.0)**,
-> the first CalVer (`YYYY.MM.MICRO` in UTC) release and the first public release containing the
-> **Crack** patches (17 selectable patches plus 3 automatic base patches) alongside the 3 **NewX**
-> patches.
-
 ## ❓ About
 
 ### Crack (`com.wrtn.character`)
 
-Standalone patches for Crack APKM (split APK) builds, targeting version `2.2.12` with experimental
-support for other versions. Most features run as JavaScript plugins on the embedded Palace runtime
-(`globalThis.palace`), backed by a native extension in `extensions/inject`.
+Standalone patches for Crack APKM (split APK) builds, targeting the version in the
+[patches list](#-patches-list) with experimental support for other versions. Most features run as
+JavaScript plugins on the embedded Palace runtime (`globalThis.palace`), backed by a native
+extension in `extensions/inject`.
 
 Every Crack build automatically applies three base patches:
 
@@ -34,11 +30,8 @@ Companion patches applied alongside [Piko](https://github.com/crimera/piko)'s Ne
 run. They target **NewX** (X Lite, the Compose rewrite of X), not old X (`12.19.1-release.0` and
 earlier).
 
-Piko's stable release (`v3.12.0`) includes NewX patches for `12.45.1-prod.01` through
-`12.48.1-prod.01`. The versions this bundle currently targets (`12.50.0-prod.01` and
-`12.53.0-prod.01`) are in Piko's pre-releases (`v3.13.0-dev.*`, from the `dev` branch;
-`12.53.0-prod.01` needs `v3.13.0-dev.3` or later), so enable pre-releases for Piko until a stable
-Piko release includes them.
+Piko must also support the NewX version you patch. If its stable release doesn't support a version
+in the [patches list](#-patches-list) yet, enable pre-releases for Piko.
 
 ### How to use these patches
 
@@ -52,7 +45,8 @@ Add this repository as a patch source in Morphe Manager, or use the URL
 #### Crack
 
 1. Add this repository as a patch source in Morphe Manager (no Piko bundle is required).
-2. Patch the original Crack APKM (`2.2.12`, or another version experimentally).
+2. Patch the original Crack APKM in the version from the [patches list](#-patches-list), or another
+   version experimentally.
 
 With Morphe CLI or [Morphe Desktop](https://github.com/MorpheApp/morphe-desktop), use the `.mpp`
 file from the [latest release](https://github.com/hexain99/morphe-patches/releases/latest) (or build
@@ -65,8 +59,7 @@ java -jar morphe-cli.jar patch -p hexain99.mpp Crack.apkm
 #### NewX
 
 1. Also add [Piko](https://morphe.software/add-source?github=crimera/piko) as a patch source in
-   Morphe Manager, and enable pre-releases for Piko so Manager picks a `v3.13.0-dev.*` build that
-   supports `12.53.0-prod.01`.
+   Morphe Manager, with pre-releases enabled if its stable release doesn't support your NewX version.
 2. Patch the original NewX APKM from APKMirror, selecting patches from both Piko and this bundle.
 
 With Morphe CLI, pass both bundles. Each `-e` enables a patch from the `-p` bundle before it, so
@@ -134,18 +127,6 @@ java -jar morphe-cli.jar patch -p piko.mpp -e "NewX: Hide new posts pill" -p hex
 </details>
 
 <!-- PATCHES_END -->
-
-The block above is generated from `patches-list.json` when a release runs, so it reflects
-**[v2026.12.0](https://github.com/hexain99/morphe-patches/releases/tag/v2026.12.0)**. The
-generated table omits patch defaults, categories, and Crack's experimental target for other
-versions:
-
-- Crack supports `2.2.12` and experimentally supports other versions. Five selectable patches are
-  off by default (`Extract native libraries`, `Fill cut-off footers`, `Hyperthymesia`,
-  `Inject JavaScript`, and `Show developer tools`), and the other 12 are on by default.
-  `Disable hot updates` and `Pin last-known-good bundle` are in the `Hot updates` category.
-- NewX enables `NewX: Fix composer account switcher` by default, while `NewX: Custom account order`
-  is off by default.
 
 ### 🛠️ Building locally
 
