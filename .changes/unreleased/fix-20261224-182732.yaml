@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix the spending breakdown showing as failed after changing the period while it was still reading the chat list'
+time: 2026-12-24T18:27:32.334524902Z
