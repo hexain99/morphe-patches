@@ -9,6 +9,7 @@ import { installNewWorksTab } from './new-works-tab.ts';
 import { installOldStoryPage } from './old-story-page.ts';
 import { installSeasonalIcons } from './seasonal-icons.ts';
 import { openSettings } from './settings.ts';
+import { installSvgParams } from './svg-params.tsx';
 import { installThumbnailPreview } from './thumbnail-preview.tsx';
 import { installSettingsUi } from './ui.tsx';
 import { installUnsafetyBadge } from './unsafety-badge.tsx';
@@ -33,5 +34,6 @@ palace.plugin({
     installCrackerShop(api);
     installDailyAttendance(api);
     installModelStatus(api);
+    installSvgParams(api);
   },
 });

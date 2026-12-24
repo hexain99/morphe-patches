@@ -97,7 +97,7 @@ const AWAITED = 4;
 /** How long a stopped plugin still waits for the stored messages of what went out with blocks. */
 export const RECEIPT_MS = 30_000;
 
-/** The blocks a message went out with, when one of them wants to know that it is stored. */
+/** The blocks a message went out with. */
 interface Attempt {
   composition: NonNullable<Plan['composition']>;
   cleanup: Plan['cleanup'];
@@ -199,16 +199,14 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
       at: 'out',
       text: composition?.text ?? send.original,
       attempt:
-        plan && composition?.blocks.some((placed) => placed.block.stored)
-          ? { composition, cleanup: plan.cleanup }
-          : undefined,
+        plan && composition?.blocks.length ? { composition, cleanup: plan.cleanup } : undefined,
       exchange: guarded('a message going out', () => deps.messages.sending(send.room)),
     };
     const { chatId } = send.room;
     const waiting = out.get(chatId) ?? [];
     out.set(chatId, waiting);
     waiting.push(Object.assign(send, { phase }));
-    while (waiting.length > AWAITED) {
+    if (waiting.length > AWAITED) {
       over(waiting[0], 'unanswered');
     }
     return send.go(phase.text);

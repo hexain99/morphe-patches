@@ -367,6 +367,16 @@ interface DialogOptions {
   backdropDismiss?: boolean;
 }
 
+/** One of a dialog's buttons. */
+interface DialogButton {
+  label: string;
+  /** Does not close the dialog. */
+  onPress(): void;
+  disabled?: boolean;
+  /** Shows a spinner in place of the label and takes no presses. */
+  loading?: boolean;
+}
+
 interface DesignSystem {
   Typo: Component<TypoProps>;
   View: Component<ViewProps>;
@@ -401,6 +411,13 @@ interface DesignSystem {
   /** Resolves to the button pressed, or "dismissed" when the user backs out. */
   showDialog: (options: DialogOptions) => Promise<'primary' | 'secondary' | 'dismissed'>;
   /** Not needed to find the design system, so a Crack without them keeps the rest. */
+  /** The panel showDialog draws, without its window or backdrop. */
+  DialogView?: Component<
+    Pick<DialogOptions, 'title' | 'description' | 'size' | 'children'> & {
+      primaryButton?: DialogButton;
+      secondaryButton?: DialogButton;
+    }
+  >;
   Badge?: Component<BadgeProps>;
   RadioGroup?: Component<RadioGroupProps>;
   RadioItem?: Component<RadioItemProps>;

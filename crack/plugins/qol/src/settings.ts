@@ -22,6 +22,7 @@ export type Feature =
   | 'crackerShop'
   | 'dailyAttendance'
   | 'modelStatus'
+  | 'svgParams'
   | 'seasonalIcons';
 
 const OFF_AT_FIRST: ReadonlySet<Feature> = new Set<Feature>([

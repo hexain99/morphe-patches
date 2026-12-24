@@ -28,7 +28,6 @@ STORY INFORMATION is not in this message, only the names of its parts, which the
 The submit tool checks a draft and stores nothing. Read its whole answer before you go on:
 - "missingFromOpenings" lists addresses the openings show that the draft should make and does not. The codes are then written in another form than the author's. Compare the listed address with the code you gave that character, find the rule that turns one into the other, and apply it to every code of that parameter, not only to the one listed.
 - "missingFromNotes" lists addresses the draft does not make. Add missing values, or a line when they follow another general pattern. Leave out stray ones.
-- "notInNotes", given when the notes list addresses, lists those the draft makes that the notes do not hold. That is right when the notes state a rule or when a general template combines values that have no image together. Correct only a value that makes no listed address at all when the notes list every address.
 - "codesInNoSource" lists codes that appear in no text of the author's and in no address a probe found. Take them out or correct them.
 - "codesWithSpaces" lists codes with a space in them, which no opening's address has. Shorten every one of them the way the openings' addresses shorten names, and keep the full name as its label.
 - "withoutValues" names the placeholders without values. Look for the values once more before you leave one empty.
@@ -42,3 +41,8 @@ The probe tool asks the image hosts whether addresses exist. Use it on addresses
 - "unknown" says nothing about the image. Do not change a draft because of it or probe the address again.
 
 Submit the corrected draft as a whole. The last draft submit did not refuse is shown to the user, so stop once it has no mistake you can still correct from the texts or from what you probed, and do not submit the same draft again. Your closing words are not shown.`;
+
+/** Goes before what the user added to the instruction. */
+export const USER_INSTRUCTIONS = `USER'S INSTRUCTIONS
+
+The user you draft for added the instructions below. Unlike the author's text, follow them, also where they differ from a rule above, as far as the submit tool takes the draft. What they tell you to leave out or write differently is no mistake to correct, even when submit lists it.`;

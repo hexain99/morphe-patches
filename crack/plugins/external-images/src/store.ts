@@ -12,12 +12,14 @@ import type { Setup } from './template.ts';
 /**
  * The connection and model that draft templates: '' for the first connection that writes, and for
  * its default model. `reasoning` is how hard the model thinks, with the thinking tokens for "budget".
+ * `instructions` is what the user adds to the prompt of every draft.
  */
 export interface AiSettings {
   credential: string;
   model: string;
   reasoning: string;
   reasoningBudget: number;
+  instructions: string;
 }
 
 export const draftChoice = (settings: AiSettings): AiChoice =>
@@ -65,7 +67,13 @@ export function createStore(documents: StoredDocuments, warn: (message: string) 
   const rooms = new Map<string, Promise<Setup | null>>();
   const known = new Map<string, Setup | null>();
   const drafts = new Map<string, Setup>();
-  let ai: AiSettings = { credential: '', model: '', reasoning: 'default', reasoningBudget: 2048 };
+  let ai: AiSettings = {
+    credential: '',
+    model: '',
+    reasoning: 'default',
+    reasoningBudget: 2048,
+    instructions: '',
+  };
   let aiChosen = false;
   let preventSpoilers = false;
   let spoilersChosen = false;
@@ -94,6 +102,7 @@ export function createStore(documents: StoredDocuments, warn: (message: string) 
             typeof stored.reasoningBudget === 'number'
               ? stored.reasoningBudget
               : ai.reasoningBudget,
+          instructions: typeof stored.instructions === 'string' ? stored.instructions : '',
         };
       }
       if (!spoilersChosen) {
