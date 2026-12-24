@@ -86,6 +86,7 @@ export function DraftScreen(props: {
   const [, setTick] = useState(0);
   const redraw = () => setTick((tick) => tick + 1);
   useEffect(() => ai.onChange(redraw), []);
+  useEffect(() => store.onSettingsChange(redraw), []);
   // The picker shows the stored choice once it is read, and 만들기 waits for it.
   const [settled, setSettled] = useState(false);
   useEffect(() => {
@@ -265,9 +266,8 @@ export function DraftScreen(props: {
             }}
             labels={{ connection: '사용할 연결', model: '모델', defaultModel: '기본 모델' }}
             consequence="그동안은 템플릿을 직접 입력해야 합니다."
-            onChange={(selection, connection) => {
+            onChange={(selection, connection) =>
               store.setAi({
-                ...settings,
                 credential:
                   selection.connection.kind === 'explicit' && connection
                     ? connection.id
@@ -275,9 +275,8 @@ export function DraftScreen(props: {
                 model: selection.model,
                 reasoning: selection.reasoning ?? settings.reasoning,
                 reasoningBudget: selection.reasoningBudget ?? settings.reasoningBudget,
-              });
-              redraw();
-            }}
+              })
+            }
           />
           <TextRow
             label="덧붙일 지시"
@@ -286,10 +285,7 @@ export function DraftScreen(props: {
             disabled={!settled}
             value={settings.instructions}
             placeholder="예: 캐릭터 이름은 한글로 표시하고 배경 이미지는 빼 줘"
-            onChange={(instructions) => {
-              store.setAi({ ...store.ai(), instructions });
-              redraw();
-            }}
+            onChange={(instructions) => store.setAi({ instructions })}
           />
           <Note
             text={`제작자의 댓글과 답글, 거기서 찾은 주소, 덧붙인 지시를 보냅니다. ${story ? 'AI가 필요하다고 판단하면 스토리 소개·시작 설정·위키도 읽어 보냅니다. ' : ''}AI는 초안을 댓글의 주소와 대조하고, 제작자의 글에 나온 이미지 서버에 일부 주소의 이미지가 있는지 물어본 결과를 보고 고치며, 끝낼 때까지 여러 번 요청할 수 있습니다. 채팅 내용은 보내지 않습니다. 연결은 ${SETTINGS_PLACE}에서 등록합니다.`}

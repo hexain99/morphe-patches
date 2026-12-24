@@ -1,10 +1,13 @@
-// A row in Crack's settings that opens a screen with a switch for each feature.
+// A row in Crack's settings that opens a screen with a switch for each feature, and the settings other
+// plugins added to it.
 import { crack } from '../../lib/crack.ts';
 import { Section } from '../../lib/kit.tsx';
 import { h } from '../../lib/react.ts';
+import type { Component } from '../../lib/react.ts';
 import { defineScreen, ScreenPage } from '../../lib/screen.tsx';
 import type { ScreenProps } from '../../lib/screen.tsx';
 import { registerSettingRow } from '../../lib/setting-list.ts';
+import type { SectionTitle } from './api.ts';
 import { useOn } from './settings.ts';
 import type { Feature } from './settings.ts';
 
@@ -18,7 +21,7 @@ interface FeatureText {
   desc: string;
 }
 
-const GROUPS: Array<{ title: string; features: Array<FeatureText> }> = [
+const GROUPS: Array<{ title: SectionTitle; features: Array<FeatureText> }> = [
   {
     title: '하단 탭',
     features: [
@@ -26,11 +29,6 @@ const GROUPS: Array<{ title: string; features: Array<FeatureText> }> = [
         feature: 'homeSwitch',
         label: '홈 탭 전환 막기',
         desc: '홈 탭을 다시 눌러도 스토리 홈과 캐릭터 홈이 바뀌지 않습니다.',
-      },
-      {
-        feature: 'myContentTab',
-        label: '쿠지 탭 대신 내 작품 탭',
-        desc: '하단의 쿠지 탭 자리에 내 작품 탭을 놓습니다.',
       },
     ],
   },
@@ -73,6 +71,11 @@ const GROUPS: Array<{ title: string; features: Array<FeatureText> }> = [
     title: '앱',
     features: [
       {
+        feature: 'scrolledPress',
+        label: '스크롤한 뒤에도 탭 눌리게 하기',
+        desc: '제작자 프로필의 작품, 시리즈, 피드 탭처럼 스크롤한 뒤에 버튼이 눌리지 않는 문제를 고칩니다.',
+      },
+      {
         feature: 'newWorksTab',
         label: '좋아요 알림 대신 신작 알림',
         desc: '알림의 좋아요 탭 자리에 팔로우한 제작자의 신작 알림을 모은 신작 탭을 놓습니다.',
@@ -96,6 +99,15 @@ const GROUPS: Array<{ title: string; features: Array<FeatureText> }> = [
   },
 ];
 
+/** The settings other plugins added, in the order they came. */
+const added = new Set<{ section: SectionTitle; Setting: Component<object> }>();
+
+export function addSetting(section: SectionTitle, Setting: Component<object>): PalaceUndo {
+  const setting = { section, Setting };
+  added.add(setting);
+  return () => void added.delete(setting);
+}
+
 function FeatureSwitch(props: FeatureText & { setOn: SetOn }) {
   const { Switch } = crack();
   const on = useOn(props.feature);
@@ -118,6 +130,11 @@ export function installSettingsUi(setOn: SetOn, onCleanup: PalacePluginApi['onCl
           {group.features.map((text) => (
             <FeatureSwitch key={text.feature} {...text} setOn={setOn} />
           ))}
+          {[...added]
+            .filter(({ section }) => section === group.title)
+            .map(({ Setting }, at) => (
+              <Setting key={at} />
+            ))}
         </Section>
       ))}
     </ScreenPage>

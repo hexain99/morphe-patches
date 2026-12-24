@@ -5,15 +5,15 @@
 //     changed is a new entry with an ID of its own, and the old entry stays in the list. Both have the
 //     same `crackerModel`, such as "hyperchat_2_0", so that is what names a mode here.
 //   - A chat names its mode by the entry's ID, as `chatModelId`. Crack's chat screens
-//     (modules 7101 and 6968) look the entry up in the list, then the one `replacementChatModelId`
+//     (modules 7092 and 6958) look the entry up in the list, then the one `replacementChatModelId`
 //     names, and else take the first of the list.
 //   - Both are in react-query's cache while the chat is open, under the keys of `chatQueryKeys`
 //     and `characterChatQueryKeys`. Crack reads the chat again before its mode picker closes.
-import type { QueryClient, QueryKey } from '@tanstack/query-core';
+import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import type { Room } from '../../chat/src/api.ts';
-import { crackExport } from '../../lib/chat-screen.ts';
 import type { ChatKind } from '../../lib/chat-screen.ts';
 import type { CrackRequest } from '../../lib/crack-chat.ts';
+import { crackExport } from '../../lib/modules.ts';
 import { isRecord } from '../../lib/util.ts';
 
 export interface Mode {

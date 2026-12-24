@@ -3,6 +3,7 @@
 // screen.
 import { findDesignSystem } from './crack.ts';
 import type { IconProps } from './crack.ts';
+import { crackExport } from './modules.ts';
 import { createContext, Fragment, h, useContext, useEffect, useState } from './react.ts';
 import type { Context } from 'react';
 import type { LayoutChangeEvent } from 'react-native';
@@ -26,7 +27,7 @@ export interface ScreenChat {
  */
 export const CHAT_SETTINGS_FIRST_TITLE = '채팅방 설정';
 
-/** The title of the section of a story chat's settings screen that holds "유저 사칭 방지" (module 7802). */
+/** The title of the section of a story chat's settings screen that holds "유저 사칭 방지" (module 7798). */
 export const STORY_ADVANCED_SETTINGS_TITLE = '스토리 고급 설정';
 
 /** The props of a section title of a chat's settings screen (ChatRoomSettingTitle). */
@@ -42,14 +43,6 @@ export type ChatSettingItemProps = { title: string; Icon?: Component<IconProps> 
   | { type: 'arrow'; onPress(): void }
   | { type: 'toggle'; value: boolean; onPress(): void }
 );
-
-/** What Crack exports under `name` from a module that has loaded, or undefined. `Value` is what Crack exports there. */
-export function crackExport<Value>(name: string): Value | undefined {
-  const [exports] = palace.modules.lookupModule(
-    palace.modules.withProps<Record<string, Value | undefined>>(name),
-  );
-  return exports?.[name] ?? undefined;
-}
 
 const noHook = () => undefined;
 
@@ -125,7 +118,7 @@ export function useChatOfSettingsScreen(): ScreenChat | null {
 
 /**
  * A hook: the stored message the player is editing in a story chat's input, their own or a reply
- * (modules 7101 and 8279), or null. Its fields are as Crack holds them, unchecked.
+ * (modules 7092 and 8275), or null. Its fields are as Crack holds them, unchecked.
  * Crack's hook throws outside a story chat, so call it only there, under an ErrorBoundary.
  */
 export function useEditedMessage(): { id: unknown; role: unknown; content: unknown } | null {
@@ -142,7 +135,7 @@ export function useEditedMessage(): { id: unknown; role: unknown; content: unkno
 
 /**
  * Crack's ChatInput, given as the child, with a bar above it. Crack lets a dragged-up input grow to
- * 20 dp under the safe area's top (module 7188), so the input gets a top that is
+ * 20 dp under the safe area's top (module 7186), so the input gets a top that is
  * larger by the bar's height, which keeps the bar on screen above it.
  */
 export function AboveChatInput(props: { bar: Node; children?: Node }): Node {

@@ -89,6 +89,17 @@ export function staleHead(message: string): Error {
 export const isStaleHead = (error: unknown): boolean =>
   error instanceof Error && error.name === STALE_HEAD;
 
+const CHANGED_MEMORY = 'ChangedMemory';
+
+/** The error of a player's change made from a revision that is no longer what the room holds of its node. */
+export function changedMemory(message: string): Error {
+  return Object.assign(new Error(message), { name: CHANGED_MEMORY });
+}
+
+/** Whether a player's change was refused because the memory itself had changed. Retrying cannot help. */
+export const isChangedMemory = (error: unknown): boolean =>
+  error instanceof Error && error.name === CHANGED_MEMORY;
+
 /** A version of a node, shown from checkpoint `from` of a chain up to, not including, `until`. */
 export interface HistoricalEntry extends Rule {
   predicate: string;

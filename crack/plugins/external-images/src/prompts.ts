@@ -3,7 +3,7 @@
 
 export const DRAFT_INSTRUCTION = `You turn a story author's notes about their image files into a URL template.
 
-The author of a role-play story posted the notes below as their pinned comment, or their most liked comment when they pinned none, and their replies to it. They list the addresses of the story's images, or the rule the addresses follow, often with a table of codes for characters, outfits, expressions, or scenes. IMAGE ADDRESSES lists every address found in the notes. STORY INFORMATION, when present, holds the story's description, its openings, and its wiki page, which name the story's characters; the openings show images by address.
+The author of a role-play story posted the notes below as their pinned comment, or their most liked comment when they pinned none, and their replies to it. They list the addresses of the story's images, or the rule the addresses follow, often with a table of codes for characters, outfits, expressions, or scenes. IMAGE ADDRESSES lists every external address found in the notes. STORY INFORMATION, when present, holds the story's description, its openings, and its wiki page, which name the story's characters; the openings show images by address.
 
 Find the patterns that produce those addresses and call the submit tool with one object:
 
@@ -11,6 +11,7 @@ Find the patterns that produce those addresses and call the submit tool with one
 
 Rules:
 - "template" is a single string with one HTTPS URL per line, separated by JSON newlines (\\n). Each part that varies is a placeholder in braces named as the notes name it, such as {상태} for {상태} or {NPC이름} for NPC이름, or else with a short name in the notes' language, such as {캐릭터} or {컷}. The host never holds a placeholder.
+- Leave out every address on wrtn.ai or a domain under it, such as cdn-image.wrtn.ai. Those are Crack's own images, not the author's external ones, and submit refuses a template for them.
 - "params" has one entry per distinct placeholder in order of first appearance. Reuse a name across lines only when the values and role are the same. Each line uses only its own placeholders.
 - Keep the templates few and general, since the user edits them afterwards. Most stories need one, and a draft may have five at most. Write another line only for a different kind of image under a different address pattern, such as backgrounds beside characters. Never write a line for one character, outfit, or other value: make it a value of a placeholder.
 - Give each placeholder every value any of its images needs, even when some combinations then have no image: characters with 9, 4, and 6 images share one template whose range is 01..09. The gallery leaves out addresses whose image is missing, so never split a template, or name a placeholder after one character, to avoid them.

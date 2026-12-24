@@ -29,6 +29,13 @@ export interface Known extends Candidate {
   roles: ReadonlyArray<StoredRole>;
 }
 
+/** A stored role from one entry to another. */
+export interface Link {
+  from: Entry;
+  to: Entry;
+  name: string;
+}
+
 export interface RoomView extends SearchIndex {
   chatId: string;
   /** In the order the entries were first written. */
@@ -36,9 +43,11 @@ export interface RoomView extends SearchIndex {
   /** What the room learned from its chat and may show, whether or not it is an entry. */
   known: ReadonlyArray<Known>;
   /**
-   * The entries one role away from the entry, in either direction, in the order they were first
-   * written. A role that pins what its target said links the two only while the target still says it.
+   * The roles between entries, in the order of the entries they leave. A role that pins what its
+   * target said links the two only while the target still says it.
    */
+  links: ReadonlyArray<Link>;
+  /** The entries one link away from the entry, in either direction, in the order they were first written. */
   linked(entry: Entry): ReadonlyArray<Entry>;
 }
 
@@ -118,7 +127,8 @@ export function prepareView(
     .filter((candidate) => candidate.origin !== 'authored')
     .map((candidate): Known => ({ ...candidate, roles: rolesOf(candidate) }));
   const byNode = new Map(entries.map((entry) => [entry.nodeId, entry]));
-  const links = new Map<Entry, Set<Entry>>(entries.map((entry) => [entry, new Set()]));
+  const links: Array<Link> = [];
+  const near = new Map<Entry, Set<Entry>>(entries.map((entry) => [entry, new Set()]));
   for (const entry of entries) {
     for (const role of attached.roles.get(entry.revision) || []) {
       const target = byNode.get(role.target);
@@ -129,10 +139,11 @@ export function prepareView(
       ) {
         continue;
       }
-      links.get(entry)?.add(target);
-      links.get(target)?.add(entry);
+      links.push({ from: entry, to: target, name: role.name });
+      near.get(entry)?.add(target);
+      near.get(target)?.add(entry);
     }
   }
-  const linked = (entry: Entry) => entries.filter((other) => links.get(entry)?.has(other));
-  return { chatId, entries, known, linked, ...indexEntries(entries) };
+  const linked = (entry: Entry) => entries.filter((other) => near.get(entry)?.has(other));
+  return { chatId, entries, known, links, linked, ...indexEntries(entries) };
 }
