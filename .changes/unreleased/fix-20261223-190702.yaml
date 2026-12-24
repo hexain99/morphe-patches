@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Fix Hyperthymesia not reading the memories of a story chat opened from Recents or a link, which kept them out of semantic search'
-time: 2026-12-23T19:07:02.731112041Z

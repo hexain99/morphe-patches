@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Fix External image gallery storing the other settings at their defaults when one setting changed before the stored ones were read'
-time: 2026-12-24T10:03:55.6663349Z

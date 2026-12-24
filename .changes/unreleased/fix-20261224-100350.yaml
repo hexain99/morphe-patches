@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Fix an OpenAI-compatible connection with no URL sending its API key to api.openai.com for decisions'
-time: 2026-12-24T10:03:50.63794175Z

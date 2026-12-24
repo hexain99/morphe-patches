@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Fix an early switch of Hide adult story chats in Recents being undone by the stored setting until the next launch'
-time: 2026-12-24T10:03:56.672269733Z

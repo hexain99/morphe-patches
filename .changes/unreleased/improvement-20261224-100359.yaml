@@ -1,3 +1,0 @@
-kind: improvement
-body: '**Crack:** Tell in User note AI when a result or review was cut off by the model''s length limit, since replacing the note may lose its end'
-time: 2026-12-24T10:03:59.689230473Z

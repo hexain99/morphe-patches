@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Fix Show reply details showing labels in every chat and replacing its stored chat list when its settings could not be read at launch'
-time: 2026-12-24T10:03:54.660715972Z
