@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix embeddings and decisions for some OpenAI-compatible URLs going to the wrong address'
+time: 2026-12-24T10:03:51.643620285Z

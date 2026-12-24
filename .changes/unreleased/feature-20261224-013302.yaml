@@ -1,0 +1,3 @@
+kind: feature
+body: '**Crack:** Add Chat mode prompts patch, which sends a prompt you write for each chat mode under 대화 모드별 프롬프트 in the app''s settings before or after your message in chats on that mode'
+time: 2026-12-24T01:33:02.400384303Z

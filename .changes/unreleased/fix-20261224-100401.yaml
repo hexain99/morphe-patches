@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix the 작품, 시리즈, and 피드 tabs of a creator''s page ignoring taps after scrolling, with a switch 스크롤한 뒤에도 탭 눌리게 하기 in the Quality of life patch'
+time: 2026-12-24T10:04:01.700857194Z

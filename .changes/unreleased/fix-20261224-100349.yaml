@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix saving the 기억 수정 page in Hyperthymesia writing over a memory that changed while the page was open, and refuse the save or delete with a notice instead'
+time: 2026-12-24T10:03:49.632340373Z

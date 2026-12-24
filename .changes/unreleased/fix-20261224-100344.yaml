@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix AI calls asking you to sign in again when another call had already renewed the sign-in'
+time: 2026-12-24T10:03:44.602280423Z

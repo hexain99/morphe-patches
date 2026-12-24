@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix Fill cut-off footers replacing every stored chat, model, and threshold with one switch when its settings could not be read at launch'
+time: 2026-12-24T10:03:53.654825088Z

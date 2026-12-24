@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix the lore injector dropping updates to a pack''s entries when you rename the pack during an extraction'
+time: 2026-12-24T10:03:57.677853964Z

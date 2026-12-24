@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix AI connections and custom models being replaced and losing their API keys when the stored ones could not be read at launch'
+time: 2026-12-24T10:03:52.6489634Z
