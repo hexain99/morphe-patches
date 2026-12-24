@@ -18,6 +18,8 @@ import {
 import type { Credential, SignInCredential } from './credentials.ts';
 import type { AiFeatureRef } from './features.ts';
 import type { CustomModel } from './models.ts';
+import { createAppCheck } from './appcheck.ts';
+import type { AppCheck } from './appcheck.ts';
 import { createRenew } from './renew.ts';
 import type { Renew } from './renew.ts';
 import type { AiError, AiGeneration, AiResult } from './result.ts';
@@ -99,7 +101,7 @@ const unsent = (error: AiError): AiResult<AiGeneration> => ({
 /**
  * The requester. `stored` gives the credential with an ID as it is when a call starts, and
  * `renewed` stores the tokens a ChatGPT or Antigravity sign-in was renewed with, unless `renew` is
- * given, which then renews them. `backoffMs` is the
+ * given, which then renews them. `appCheck` gives a Firebase credential's App Check tokens. `backoffMs` is the
  * wait before the first retry, which doubles with each one after it. `warn` is told what a provider
  * said when it refused a request or answered without a text, which the result leaves out.
  */
@@ -109,6 +111,7 @@ export function createGenerate(
   options: {
     renewed?: (id: string, tokens: Partial<SignInCredential>) => void;
     renew?: Renew;
+    appCheck?: AppCheck;
     backoffMs?: number;
     customModels?: () => ReadonlyArray<CustomModel>;
     warn?: (message: string) => void;
@@ -116,6 +119,7 @@ export function createGenerate(
 ): Generate {
   const { renewed = () => {}, backoffMs = 1000, warn = () => {} } = options;
   const renew = options.renew ?? createRenew(fetch, stored, renewed);
+  const appCheck = options.appCheck ?? createAppCheck(fetch);
   /** Per request kind, the ID of the shape a server answered last. */
   const shapeCache = new Map<string, string>();
   const openCodeSessions = new Map<string, string>();
@@ -152,6 +156,7 @@ export function createGenerate(
       reasoningBudget: opts.reasoningBudget,
       openCodeHeaders: () => openCodeHeaders(opts.scope || 'global'),
       renew,
+      appCheck,
       warn,
       resent: () => {
         resent++;

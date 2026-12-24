@@ -4,6 +4,8 @@
 // Antigravity sign-in the way the sign-in's CLI sends them (signin.ts).
 import { isRecord } from '../../lib/util.ts';
 import { wireModel } from './antigravity.ts';
+import { refusedByAppCheck } from './appcheck.ts';
+import type { AppCheck } from './appcheck.ts';
 import { isError, logged, post, refused, unreadable } from './call.ts';
 import { CODEX_INSTRUCTIONS } from './codex.ts';
 import { firebaseApp } from './credentials.ts';
@@ -16,6 +18,7 @@ import type {
 } from './credentials.ts';
 import { defaultModel, reasoningOverride } from './models.ts';
 import type { CustomModel } from './models.ts';
+import { SETTINGS_PLACE } from './place.ts';
 import { PROTOCOLS } from './protocol.ts';
 import type { Answer, Ask, Format, Protocol } from './protocol.ts';
 import { providerReasoning } from './reasoning.ts';
@@ -83,6 +86,8 @@ export function openAIUrl(baseUrl: string, format: OpenAIFormat): string {
 interface ModelCall extends Omit<SignIn<SignInCredential>, 'credential' | 'renew'> {
   credential: Credential;
   renew: Renew;
+  /** Gives a Firebase credential with a debug token its App Check token. */
+  appCheck: AppCheck;
   customModels: ReadonlyArray<CustomModel>;
   /** Default: the provider's fast model. An OpenAI-compatible server has no default. */
   model?: string;
@@ -255,6 +260,10 @@ export function providerModel(call: ModelCall): ProviderModel | AiError {
         credential.firebaseBackend === 'vertexAI'
           ? `${project}/locations/${encodeURIComponent(credential.firebaseLocation || 'global')}/publishers/google`
           : project;
+      const debugToken = credential.firebaseDebugToken;
+      if (debugToken && !app.appId) {
+        return unsigned('App Check 디버그 토큰을 쓰려면 Firebase 설정에 appId가 필요함');
+      }
       return made({
         format: 'gemini',
         url: `${FIREBASE_BASE}/${path}/models/${geminiName(model)}:generateContent`,
@@ -263,7 +272,29 @@ export function providerModel(call: ModelCall): ProviderModel | AiError {
           'x-goog-api-client': 'gl-js/fire-cuai',
           ...(app.appId ? { 'x-firebase-appid': app.appId } : null),
         },
-        send: (request) => plain(firebaseRequest(request)),
+        send: async (request) => {
+          const outgoing = firebaseRequest(request);
+          if (debugToken) {
+            const token = await call.appCheck(app, debugToken, warn);
+            if (typeof token !== 'string') {
+              return token;
+            }
+            outgoing.headers = { ...outgoing.headers, 'x-firebase-appcheck': token };
+          }
+          const response = await plain(outgoing);
+          if (isError(response) || !refusedByAppCheck(response)) {
+            return response;
+          }
+          warn(`App Check refused the request: HTTP ${response.status} ${logged(response.text)}`);
+          return {
+            ...unsigned(
+              debugToken
+                ? `App Check가 요청을 거부함 (HTTP ${response.status}). Firebase 콘솔에서 이 앱의 디버그 토큰 등록을 확인할 것`
+                : `App Check 디버그 토큰 필요 (HTTP ${response.status}). ${SETTINGS_PLACE}에서 발급해 Firebase 콘솔에 등록할 것`,
+            ),
+            status: response.status,
+          };
+        },
         request: (opts) => geminiRequest(opts, credential.id, model, reasoning),
       });
     }
