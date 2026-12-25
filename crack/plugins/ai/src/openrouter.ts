@@ -6,17 +6,11 @@ import { encode } from 'qss';
 import type { AbortSignalLike } from '@azure/abort-controller';
 import { timeoutSignal } from '../../lib/timeout.ts';
 import { base64Url } from './antigravity.ts';
-import type { Crypto } from './antigravity.ts';
+import type { Authorization, Crypto } from './antigravity.ts';
 import { isRecord } from '../../lib/util.ts';
 
-/** The OpenRouter page to open, and the verifier that exchanging its code proves the sign-in with. */
-export interface OpenRouterAuthorization {
-  url: string;
-  verifier: string;
-}
-
 /** The OpenRouter page that creates a key for this app, with a PKCE challenge only this sign-in knows. */
-export async function openRouterAuthorize(crypto: Crypto): Promise<OpenRouterAuthorization> {
+export async function openRouterAuthorize(crypto: Crypto): Promise<Authorization> {
   const verifier = base64Url(await crypto.randomBytes(32));
   const challenge = base64Url(await crypto.sha256(verifier));
   const query = encode({
@@ -30,7 +24,7 @@ export async function openRouterAuthorize(crypto: Crypto): Promise<OpenRouterAut
 /** Exchanges the code the user pasted for an API key. Rejects with a message for the user. */
 export async function exchangeOpenRouterCode(
   fetch: typeof globalThis.fetch,
-  authorization: OpenRouterAuthorization,
+  authorization: Authorization,
   pasted: string,
   signal?: AbortSignalLike | null,
 ): Promise<string> {

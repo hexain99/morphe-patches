@@ -13,6 +13,7 @@
 // step, and never to an entity, whose entry only describes it: who takes part in something does not
 // make everything about them relevant.
 import { isEventMessage, lastOfPlayer } from '../../../lib/crack-chat.ts';
+import type { ChatMemories } from '../../../lib/crack-chat.ts';
 import { fold, terms } from '../store/search.ts';
 import type { Match } from '../store/search.ts';
 import type { Entry, RoomView } from '../store/view.ts';
@@ -27,19 +28,11 @@ export interface Turn {
   kind?: string;
 }
 
-/** Crack's own memory of the chat, by kind, as texts. */
-export interface NativeMemory {
-  goal: ReadonlyArray<string>;
-  shortTerm: ReadonlyArray<string>;
-  longTerm: ReadonlyArray<string>;
-  relationship: ReadonlyArray<string>;
-}
-
 /** What was last read of the chat. A part that is null was not read, or is out of date. */
 export interface ChatContext {
   /** The newest messages, oldest first. */
   recent: ReadonlyArray<Turn> | null;
-  memory: NativeMemory | null;
+  memory: ChatMemories | null;
   /** The texts of the chat's messages that nothing was learned from yet. */
   tail?: ReadonlyArray<string>;
   /** The hashes of the chat's messages as the learner last read them, oldest first. */
@@ -279,9 +272,7 @@ export function recall(
       (found) => view.entries.find((entry) => entry.revision === found.revision) || [],
     );
     const first = close.find(
-      (entry) =>
-        passes(entry) &&
-        !own.some((found) => found.entry === entry || sameClaim(found.entry, entry)),
+      (entry) => passes(entry) && !own.some((found) => sameClaim(found.entry, entry)),
     );
     return first ? own.concat({ entry: first, why: { by: 'reply', words: [] } }) : own;
   }
@@ -290,7 +281,7 @@ export function recall(
   const byReply = heard.flatMap((match): Array<Recalled> =>
     replied.includes(match.entry) &&
     passes(match.entry) &&
-    !own.some((found) => found.entry === match.entry || sameClaim(found.entry, match.entry))
+    !own.some((found) => sameClaim(found.entry, match.entry))
       ? [{ entry: match.entry, why: { by: 'reply', words: wordsGiving(reply, match.terms) } }]
       : [],
   );

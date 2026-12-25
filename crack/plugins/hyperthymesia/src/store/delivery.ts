@@ -112,43 +112,38 @@ export interface DeliveryLog {
   onChange(listener: () => void): () => void;
 }
 
-function parseExcluded(json: string): Array<string> {
+/** A record's JSON list, or an empty one for a text that holds none. */
+function parseList(json: string): Array<unknown> {
   try {
     const list: unknown = JSON.parse(json);
-    return Array.isArray(list)
-      ? list.filter((item): item is string => typeof item === 'string')
-      : [];
+    return Array.isArray(list) ? list : [];
   } catch {
     return [];
   }
 }
 
-function parseReminders(json: string): Array<Reminder> {
-  try {
-    const list: unknown = JSON.parse(json);
-    if (!Array.isArray(list)) {
-      return [];
-    }
-    return list.flatMap((item: unknown): Array<Reminder> => {
-      if (!isRecord(item) || typeof item.title !== 'string') {
-        return [];
-      }
-      const why = parseReason(item.why);
-      return [
-        {
-          ...(typeof item.nodeId === 'string' ? { nodeId: item.nodeId } : null),
-          ...(typeof item.revision === 'number' ? { revision: item.revision } : null),
-          title: item.title,
-          origin: item.origin === 'manual' ? 'manual' : 'auto',
-          ...(typeof item.statement === 'string' ? { statement: item.statement } : null),
-          ...(why ? { why } : null),
-        },
-      ];
-    });
-  } catch {
+function parseReminder(item: unknown): Array<Reminder> {
+  if (!isRecord(item) || typeof item.title !== 'string') {
     return [];
   }
+  const why = parseReason(item.why);
+  return [
+    {
+      ...(typeof item.nodeId === 'string' ? { nodeId: item.nodeId } : null),
+      ...(typeof item.revision === 'number' ? { revision: item.revision } : null),
+      title: item.title,
+      origin: item.origin === 'manual' ? 'manual' : 'auto',
+      ...(typeof item.statement === 'string' ? { statement: item.statement } : null),
+      ...(why ? { why } : null),
+    },
+  ];
 }
+
+const recordOf = (row: typeof delivery.$inferSelect): DeliveryRecord => ({
+  ...row,
+  reminders: parseList(row.reminders).flatMap(parseReminder),
+  excluded: parseList(row.excluded).filter((item): item is string => typeof item === 'string'),
+});
 
 /** `ready` resolves once the database can be used. */
 export function createDeliveryLog(
@@ -163,11 +158,7 @@ export function createDeliveryLog(
   async function of(chatId: string): Promise<Array<DeliveryRecord>> {
     await ready;
     const rows = await orm.select().from(delivery).where(eq(delivery.chatId, chatId));
-    return rows.map((row) => ({
-      ...row,
-      reminders: parseReminders(row.reminders),
-      excluded: parseExcluded(row.excluded),
-    }));
+    return rows.map(recordOf);
   }
 
   async function record(chatId: string, messageId: string): Promise<DeliveryRecord | undefined> {
@@ -176,15 +167,7 @@ export function createDeliveryLog(
       .select()
       .from(delivery)
       .where(and(eq(delivery.chatId, chatId), eq(delivery.messageId, messageId)));
-    if (!rows.length) {
-      return undefined;
-    }
-    const [row] = rows;
-    return {
-      ...row,
-      reminders: parseReminders(row.reminders),
-      excluded: parseExcluded(row.excluded),
-    };
+    return rows.map(recordOf)[0];
   }
 
   return {

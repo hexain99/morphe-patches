@@ -92,7 +92,6 @@ export function TextRow(props: {
   disabled?: boolean;
   multiline?: boolean;
   autoFocus?: boolean;
-  onBlur?: () => void;
 }) {
   const { Input, TextField, View } = crack();
   const [text, setText] = useState(props.value);
@@ -125,7 +124,6 @@ export function TextRow(props: {
             autoCapitalize: 'none',
             autoCorrect: false,
             autoFocus: props.autoFocus,
-            onBlur: props.onBlur,
           }}
           onChangeText={edit}
         />
@@ -137,7 +135,6 @@ export function TextRow(props: {
           placeholder={props.placeholder}
           secureTextEntry={props.secret}
           autoFocus={props.autoFocus}
-          onBlur={props.onBlur}
           autoCapitalize="none"
           autoCorrect={false}
           onChangeText={edit}
@@ -385,7 +382,7 @@ const CHEVRONS = {
 /**
  * A chevron like the one on Crack's own rows, drawn as two sides of a square, turned to point the way.
  */
-function Chevron(props: { direction: keyof typeof CHEVRONS }) {
+export function Chevron(props: { direction: keyof typeof CHEVRONS }) {
   const { View } = crack();
   return (
     <View width={24} height={24} items="center" justify="center">

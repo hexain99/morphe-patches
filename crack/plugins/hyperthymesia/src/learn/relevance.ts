@@ -56,16 +56,8 @@ export function createRanker(
       );
       return near && near.map((match) => match.revision);
     }
-    const index = indexEntries(
-      recent.map(({ revision, nodeId, kind, title, body, source }) => ({
-        revision,
-        nodeId,
-        kind,
-        title,
-        body,
-        source,
-      })),
-    );
-    return index.matches(texts.join('\n')).map((match) => match.entry.revision);
+    return indexEntries(recent)
+      .matches(texts.join('\n'))
+      .map((match) => match.entry.revision);
   };
 }

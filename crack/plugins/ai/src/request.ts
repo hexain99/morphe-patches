@@ -178,10 +178,7 @@ export function deepSeekRequest(
       : undefined,
     shapes: only({
       maxOutputTokens: opts.maxOutputTokens ?? undefined,
-      reasoning: {
-        thinking: reasoning.thinking,
-        ...(reasoning.thinking ? { effort: reasoning.effort } : null),
-      },
+      reasoning,
     }),
     empty: ({ reason, thought }) =>
       reason === 'length'

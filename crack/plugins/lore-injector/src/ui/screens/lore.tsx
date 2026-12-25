@@ -64,7 +64,6 @@ function entryScreen(entryId: number): Screen {
           text={`${entry.packName} · 검색 준비: ${EMBEDDING_LABELS[embeddingState(store, entry, embeddingModel(ui))]}`}
         />
         <Switch
-          accessibilityLabel="앵커"
           label="앵커"
           description="summary/state/detail/call/inject 자동 덮어쓰기 차단, 재주입 우선도 최대"
           value={!!entry.anchor}
@@ -144,7 +143,6 @@ function PackEntries(props: { ui: Ui; packName: string; entries: Array<LoreEntry
       />
       {expanded ? (
         <Switch
-          accessibilityLabel="이 팩의 로어 모두 사용"
           label="이 팩의 로어 모두 사용"
           value={entries.every((entry) => !disabled.includes(entry.id))}
           onValueChange={(enabled) => {

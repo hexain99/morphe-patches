@@ -3,7 +3,7 @@
 // settings screen lists them under the connections they choose, and names them before the user
 // removes a connection. Only running plugins register, so the list says nothing about a plugin
 // that is off. A call names the feature it is made for, and usage.ts counts its answers under it.
-import { isFunction, isRecord } from '../../lib/util.ts';
+import { errorMessage, isFunction, isRecord } from '../../lib/util.ts';
 import type { AiChoice, AiConnection, AiOperation, AiResolution } from './connections.ts';
 import { resolveConnection } from './connections.ts';
 import { isProvider } from './credentials.ts';
@@ -163,9 +163,7 @@ export function createFeatures(warn: (message: string) => void): Features {
             ? given.flatMap((each: unknown) => featureOf(plugin, each) ?? [])
             : [];
         } catch (error) {
-          warn(
-            `Cannot read the features of ${plugin.id}: ${error instanceof Error ? error.message : String(error)}`,
-          );
+          warn(`Cannot read the features of ${plugin.id}: ${errorMessage(error)}`);
           return [];
         }
       });

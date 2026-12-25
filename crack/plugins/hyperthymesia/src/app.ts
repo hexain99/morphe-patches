@@ -328,7 +328,6 @@ export function createApp(
     const head = (await graph.room(chatId))?.head ?? null;
     const candidates = await graph.candidates(chatId);
     return prepareView(
-      chatId,
       candidates,
       await facts.attached(
         candidates.map((candidate) => candidate.revision),
@@ -527,20 +526,18 @@ export function createApp(
   });
   const unwatchSemantic = semantic?.onIndexed((chatId) => composer.refresh(chatId));
   const unwatchLearning = learning.onChange((chatId) => {
-    composer.refresh(chatId);
+    composer.reset(chatId);
     if (chatId === null) {
       return learner.restart();
     }
     learner.close(chatId);
-    if (learning.of(chatId)) {
-      void learner.wake(chatId);
-    }
+    learnAgain(chatId);
   });
-  const unwatchRecallChecks = recallChecks.onChange(() => composer.refresh(null));
-  const unwatchReplyRecalls = replyRecalls.onChange(() => composer.refresh(null));
+  const unwatchRecallChecks = recallChecks.onChange(() => composer.reset(null));
+  const unwatchReplyRecalls = replyRecalls.onChange(() => composer.reset(null));
   const unwatchReplyChecks = replyChecks.onChange(() => continuity?.close(null));
   const unwatchDecider = decider.onChange(() => {
-    composer.refresh(null);
+    composer.reset(null);
     continuity?.close(null);
   });
   const unwatchPrompts = prompts.onChange((name) => {
@@ -549,7 +546,7 @@ export function createApp(
     } else if (name === 'replies') {
       continuity?.close(null);
     } else {
-      composer.refresh(null);
+      composer.reset(null);
     }
   });
   // A room that stopped using the plugin keeps its graph and loses what its composer held.

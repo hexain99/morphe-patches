@@ -86,7 +86,6 @@ export interface DecideRequest {
   /** What the questions are about. */
   state: Record<string, unknown>;
   questions: Record<string, NoulQuestion>;
-  timeoutMs?: number;
   costContext?: CostContext | null;
 }
 
@@ -99,11 +98,10 @@ export type DecideResult =
 export type Decide = (request: DecideRequest) => Promise<DecideResult>;
 
 export function createDecide(ai: Pick<Ai, 'decide'>, costs: CostLog): Decide {
-  return async ({ credential, model, state, questions, timeoutMs, costContext }) => {
+  return async ({ credential, model, state, questions, costContext }) => {
     const answer = await ai.decide(state, questions, {
       credential,
       model,
-      timeoutMs,
       feature: featureRef(costContext, 'refine-decision'),
     });
     let cost: CallCost | null = null;

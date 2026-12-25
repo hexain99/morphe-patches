@@ -6,7 +6,6 @@
 import { SETTINGS_PLACE, SETTINGS_TITLE } from '../../ai/src/api.ts';
 import type { Ai } from '../../ai/src/api.ts';
 import { registerChatSettingRow, STORY_ADVANCED_SETTINGS_TITLE } from '../../lib/chat-screen.ts';
-import type { ScreenChat } from '../../lib/chat-screen.ts';
 import { crackIcon } from '../../lib/crack.ts';
 import { NumberRow, Note, Section } from '../../lib/kit.tsx';
 import { h, useEffect, useState, useSyncExternalStore } from '../../lib/react.ts';
@@ -128,7 +127,7 @@ export function installSettingsUi(
   const unswitch = registerChatSettingRow({
     section: TITLE,
     crackSection: () => STORY_ADVANCED_SETTINGS_TITLE,
-    shows: (chat: ScreenChat) => chat.kind === 'episode',
+    shows: (chat) => chat.kind === 'episode',
     title: SWITCH,
     icon: SwitchIcon,
     value: (chat) => settings.get().chats.includes(chat.chatId),

@@ -18,7 +18,7 @@ import {
   span,
 } from '../schema.ts';
 import type { CheckpointCause, CueKind, NodeKind } from '../schema.ts';
-import { changedMemory, staleHead } from './graph.ts';
+import { changedMemory, historyFrom, ROOM_HEAD, staleHead, text } from './graph.ts';
 import type { RoomHead } from './graph.ts';
 import type { LearnedBatch } from '../learn/history.ts';
 import type { Orm } from '../../../lib/database.ts';
@@ -185,33 +185,15 @@ export interface Facts {
   versions(chatId: string, nodeIds: ReadonlyArray<string>): Promise<Array<Version>>;
 }
 
-const text = (value: PalaceSqlValue | undefined): string =>
-  typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
-
-const LEARNED = `WITH RECURSIVE
-history(cp, distance) AS (
-  SELECT head, 0 FROM room WHERE chat_id = ?
-  UNION ALL
-  SELECT c.parent_id, h.distance + 1 FROM history h JOIN checkpoint c ON c.id = h.cp WHERE c.parent_id IS NOT NULL
-)
+const LEARNED = `${historyFrom(ROOM_HEAD)}
 SELECT c.id, c.through_pos, c.input_hash, c.cause FROM history h JOIN checkpoint c ON c.id = h.cp WHERE c.input_hash != '' ORDER BY h.distance DESC`;
 
 /** Every revision along the room's chain, oldest first, with the hashes of the messages it cites. */
-const CHAIN_REVISIONS = `WITH RECURSIVE
-history(cp, distance) AS (
-  SELECT head, 0 FROM room WHERE chat_id = ?
-  UNION ALL
-  SELECT c.parent_id, h.distance + 1 FROM history h JOIN checkpoint c ON c.id = h.cp WHERE c.parent_id IS NOT NULL
-)
+const CHAIN_REVISIONS = `${historyFrom(ROOM_HEAD)}
 SELECT r.id, r.node_id, r.op, (SELECT group_concat(s.message_hash, ' ') FROM evidence e JOIN span s ON s.id = e.span_id WHERE e.rev = r.id AND s.checkpoint_id IN (SELECT cp FROM history)) AS cites
 FROM history h JOIN revision r ON r.checkpoint_id = h.cp ORDER BY h.distance DESC, r.seq`;
 
-const VERSIONS = `WITH RECURSIVE
-history(cp, distance) AS (
-  SELECT head, 0 FROM room WHERE chat_id = ?
-  UNION ALL
-  SELECT c.parent_id, h.distance + 1 FROM history h JOIN checkpoint c ON c.id = h.cp WHERE c.parent_id IS NOT NULL
-)
+const VERSIONS = `${historyFrom(ROOM_HEAD)}
 SELECT r.id, r.node_id, r.op, r.title, r.body, r.value, r.pos, c.created_at, c.cause
 FROM history h JOIN checkpoint c ON c.id = h.cp JOIN revision r ON r.checkpoint_id = c.id
 WHERE r.node_id IN (SELECT value FROM json_each(?)) ORDER BY h.distance DESC, r.seq`;

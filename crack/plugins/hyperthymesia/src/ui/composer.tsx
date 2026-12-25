@@ -365,13 +365,10 @@ function wrapChatInput(app: App): () => void {
       // A Crack without the hook counts as showing the chat.
       const onTop = useIsFocused() !== false;
       const edited = useEditedMessage();
-      const prepared = useSyncExternalStore(
-        (onChange) => app.sessions.onChange(() => onChange()),
-        () => ours && chatId !== null && app.sessions.view(chatId) !== undefined,
-      );
       const newest = useSyncExternalStore(
         (onChange) => app.sessions.onChange(() => onChange()),
-        () => (ours && chatId !== null ? newestOwn(app, chatId) : null),
+        () =>
+          ours && chatId !== null && app.sessions.view(chatId) ? newestOwn(app, chatId) : null,
       );
       // Only the newest message's picks reach a reply, through a reroll, so only its edit offers them.
       const repicking =
@@ -380,21 +377,12 @@ function wrapChatInput(app: App): () => void {
         edited?.role === 'user' &&
         typeof edited.id === 'string' &&
         edited.id === newest &&
-        prepared &&
         app.delivery.repicks(chatId)
           ? edited.id
           : null;
       // Until the composer has started from what the message's record holds, the edit is Crack's alone.
       const editing = edited !== null && (repicking === null || state?.editing !== repicking);
       const pendingRef = useRef<{ draft: string; cursor: number; cancel(): void } | null>(null);
-
-      useEffect(
-        () => () => {
-          pendingRef.current?.cancel();
-          pendingRef.current = null;
-        },
-        [],
-      );
 
       // A chat stays mounted while another screen covers it, so going back to it opens it again.
       useEffect(() => {

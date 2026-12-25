@@ -235,9 +235,9 @@ export function formatSceneTag(keywords: SceneKeywords | null | undefined): stri
 
 // Timeline events and the entity graph
 
-function clamp(text: string, max: number): string {
+export function clamp(text: string, max: number): string {
   const clean = text.replace(/\s+/g, ' ').trim();
-  if (!max || clean.length <= max) {
+  if (clean.length <= max) {
     return clean;
   }
   return `${clean.slice(0, Math.max(0, max - 1)).trim()}…`;
@@ -460,9 +460,6 @@ export function graphOverlapScore(entry: Entry, activeNames: Array<string>): num
     return 0;
   }
   const entities = inferEntryEntities(entry).map((name) => name.toLowerCase());
-  if (!entities.length) {
-    return 0;
-  }
   const hits = active.filter((a) =>
     entities.some((e) => e === a || e.includes(a) || a.includes(e)),
   ).length;
@@ -628,9 +625,6 @@ const RECALL_CUES = [
 /** How strongly a text asks about the past, 0 to 1. */
 export function temporalRecallCueScore(text: string): number {
   const raw = text.toLowerCase();
-  if (!raw) {
-    return 0;
-  }
   let score = 0;
   for (const cue of RECALL_CUES) {
     const hit = /^[\u0020-\u007e]+$/.test(cue) ? hasAsciiWord(raw, cue) : raw.includes(cue);
@@ -681,9 +675,6 @@ function temporalTermOverlap(
   pool: string,
   poolTokens: Array<string>,
 ): { score: number; matched: Array<string> } {
-  if (!pool) {
-    return { score: 0, matched: [] };
-  }
   const terms = temporalFieldTerms(entry);
   const matched: Array<string> = [];
   for (const raw of terms) {
@@ -720,9 +711,6 @@ function temporalAnchorMatchScore(entry: Entry, pool: string): number {
     entry.relativeTimeHint,
     entry.timeline?.sceneLabel,
   ]);
-  if (!anchors.length || !pool) {
-    return 0;
-  }
   let score = 0;
   for (const anchor of anchors) {
     const lower = anchor.toLowerCase();

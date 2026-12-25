@@ -42,9 +42,7 @@ function toStored(raw: unknown, chatId: string): StoredMessage | null {
     role: text(raw.role),
     content: markdownOf(raw),
     origin: text(raw.chatId) || chatId,
-    turnId: text(raw.turnId),
     parentTurnId: text(raw.parentTurnId),
-    reroll: raw.reroll === true,
     status: text(raw.status),
     ...(event ? { kind } : null),
   };

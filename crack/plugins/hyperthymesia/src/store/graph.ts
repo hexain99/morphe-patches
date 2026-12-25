@@ -211,19 +211,22 @@ export interface Graph {
   chain(checkpointId: number): Promise<Array<Step>>;
 }
 
-/** A chain, newest first from the checkpoint `start` selects, and the newest pin of each collection along it. */
-const chainPins = (start: string) => `WITH RECURSIVE
+/** A chain, newest first from the checkpoint `start` selects. */
+export const historyFrom = (start: string) => `WITH RECURSIVE
 history(cp, distance) AS (
   ${start}
   UNION ALL
   SELECT c.parent_id, h.distance + 1 FROM history h JOIN checkpoint c ON c.id = h.cp WHERE c.parent_id IS NOT NULL
-),
+)`;
+
+/** That chain, and the newest pin of each collection along it. */
+const chainPins = (start: string) => `${historyFrom(start)},
 pins AS (
   SELECT p.collection_id, p.release, row_number() OVER (PARTITION BY p.collection_id ORDER BY h.distance) AS n
   FROM history h JOIN pin p ON p.checkpoint_id = h.cp
 )`;
 
-const ROOM_HEAD = 'SELECT head, 0 FROM room WHERE chat_id = ?';
+export const ROOM_HEAD = 'SELECT head, 0 FROM room WHERE chat_id = ?';
 const CHECKPOINT = 'SELECT ?, 0';
 
 /** The newest pin of each collection along the chain that ends at a checkpoint. */
@@ -265,7 +268,7 @@ ORDER BY ${FIRST_WRITTEN}, r.id`;
  * The newest change of each node along the room's chain and its pinned releases, the room's own
  * first, where a removal hides what is older.
  */
-const candidatesFrom = (start: string) => `${selectedFrom(start)},
+const CANDIDATES = `${selectedFrom(ROOM_HEAD)},
 ranked AS (
   SELECT r.*, row_number() OVER (PARTITION BY r.node_id ORDER BY s.layer, s.distance, r.seq DESC) AS n
   FROM selected s JOIN revision r ON r.checkpoint_id = s.cp
@@ -278,12 +281,7 @@ JOIN checkpoint c ON c.id = r.checkpoint_id LEFT JOIN collection l ON l.id = c.c
 WHERE r.n = 1 AND r.op = 'put'
 ORDER BY ${FIRST_WRITTEN}`;
 
-const CHAIN = `WITH RECURSIVE
-history(cp, distance) AS (
-  SELECT ?, 0
-  UNION ALL
-  SELECT c.parent_id, h.distance + 1 FROM history h JOIN checkpoint c ON c.id = h.cp WHERE c.parent_id IS NOT NULL
-)
+const CHAIN = `${historyFrom(CHECKPOINT)}
 SELECT c.id, c.parent_id, c.created_at, c.cause, c.through_pos, c.input_hash, c.rewound_from, c.summary,
   (SELECT json_group_array(json_object('collectionId', p.collection_id, 'release', p.release)) FROM pin p WHERE p.checkpoint_id = c.id) AS pins
 FROM history h JOIN checkpoint c ON c.id = h.cp ORDER BY h.distance`;
@@ -300,15 +298,10 @@ FROM history h JOIN checkpoint c ON c.id = h.cp
 WHERE EXISTS (SELECT 1 FROM revision r WHERE r.checkpoint_id = c.id)
 GROUP BY h.chat_id ORDER BY at DESC, h.chat_id`;
 
-const RELEASE_RULES = `WITH RECURSIVE
-chain(cp, distance) AS (
-  SELECT ?, 0
-  UNION ALL
-  SELECT c.parent_id, a.distance + 1 FROM chain a JOIN checkpoint c ON c.id = a.cp WHERE c.parent_id IS NOT NULL
-),
+const RELEASE_RULES = `${historyFrom(CHECKPOINT)},
 ranked AS (
-  SELECT r.*, row_number() OVER (PARTITION BY r.node_id ORDER BY a.distance, r.seq DESC) AS n
-  FROM chain a JOIN revision r ON r.checkpoint_id = a.cp
+  SELECT r.*, row_number() OVER (PARTITION BY r.node_id ORDER BY h.distance, r.seq DESC) AS n
+  FROM history h JOIN revision r ON r.checkpoint_id = h.cp
 )
 SELECT r.id, r.node_id, r.title, r.body FROM ranked r WHERE r.n = 1 AND r.op = 'put'
 ORDER BY ${FIRST_WRITTEN}`;
@@ -344,7 +337,7 @@ function pinsOf(json: string): Array<{ collectionId: string; release: number | n
   );
 }
 
-const text = (value: PalaceSqlValue | undefined): string =>
+export const text = (value: PalaceSqlValue | undefined): string =>
   typeof value === 'string' ? value : '';
 const number = (value: PalaceSqlValue | undefined): number =>
   typeof value === 'number' ? value : 0;
@@ -380,25 +373,6 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
    */
   const collectionIds = async (tx: Orm) =>
     new Set((await tx.select({ id: collection.id }).from(collection)).map((row) => row.id));
-
-  async function candidatesOf(sql: string, key: string | number): Promise<Array<Candidate>> {
-    const rows = await db.query(sql, [key]);
-    return rows.map((row) => ({
-      revision: number(row.id),
-      nodeId: text(row.node_id),
-      kind: text(row.kind),
-      predicate: text(row.predicate),
-      origin: text(row.origin),
-      title: text(row.title),
-      body: text(row.body),
-      value: typeof row.value === 'string' ? row.value : null,
-      pos: number(row.pos),
-      source: text(row.source),
-      earlier: number(row.earlier),
-      collectionId: typeof row.collection_id === 'string' ? row.collection_id : null,
-      edited: number(row.edited) === 1,
-    }));
-  }
 
   /** Adds a release that holds the changes, and moves the collection's head to it. */
   function release(from: Collection, changes: ReadonlyArray<RuleChange>): Promise<Collection> {
@@ -656,7 +630,24 @@ export function createGraph(db: PalaceDatabase, orm: Orm): Graph {
       });
     },
 
-    candidates: (chatId) => candidatesOf(candidatesFrom(ROOM_HEAD), chatId),
+    async candidates(chatId) {
+      const rows = await db.query(CANDIDATES, [chatId]);
+      return rows.map((row) => ({
+        revision: number(row.id),
+        nodeId: text(row.node_id),
+        kind: text(row.kind),
+        predicate: text(row.predicate),
+        origin: text(row.origin),
+        title: text(row.title),
+        body: text(row.body),
+        value: typeof row.value === 'string' ? row.value : null,
+        pos: number(row.pos),
+        source: text(row.source),
+        earlier: number(row.earlier),
+        collectionId: typeof row.collection_id === 'string' ? row.collection_id : null,
+        edited: number(row.edited) === 1,
+      }));
+    },
 
     async historyEntries(head, oldest) {
       const rows = await db.query(HISTORY_ENTRIES, [head, oldest]);

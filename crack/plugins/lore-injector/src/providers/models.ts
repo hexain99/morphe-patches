@@ -4,7 +4,7 @@
 // plugin's Firebase AI Logic here.
 import { aiHelpers, getAi } from '../../../ai/src/api.ts';
 import type { AiBudget, AiConnection } from '../../../ai/src/api.ts';
-import type { Option, OptionGroup } from '../../../lib/kit.tsx';
+import type { Option } from '../../../lib/kit.tsx';
 import type { Config, ThinkingFeature } from '../defaults.ts';
 import {
   configuredModel,
@@ -16,8 +16,6 @@ import {
   usesGeminiModels,
 } from './generate.ts';
 import type { ModelSetting } from './generate.ts';
-
-export type { Option, OptionGroup };
 
 export const CUSTOM_MODEL = '_custom';
 

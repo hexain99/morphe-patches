@@ -3,8 +3,10 @@
 // into one preview. Everything here is in memory and reads only the room's prepared view and what
 // was last read of the chat, so typing waits on nothing. In a room that checks links, a reminder the
 // graph links to the draft shows only once a decision model found the draft is about it, which it
-// is asked once the draft has rested longer; until it answers, and when it cannot, none shows. Send
-// waits for what is still pending for the draft, asked at once, for at most SEND_WAIT_MS.
+// is asked once the draft has rested longer; until it answers, and when it cannot, none shows. A
+// reminder that already shows stays until what is pending for the newer draft says whether it still
+// applies, but no message takes it before then. Send waits for what is still pending for the draft,
+// asked at once, for at most SEND_WAIT_MS.
 import type { Entry, RoomView } from '../store/view.ts';
 import { mentionAt, withoutMention } from './mention.ts';
 import type { Mention } from './mention.ts';
@@ -24,7 +26,10 @@ export const SEND_WAIT_MS = 2000;
 export interface ComposerState {
   /** The `@` search the cursor is in, with what it found, or null. */
   search: { query: string; results: ReadonlyArray<Entry> } | null;
-  /** Null until the room's view is prepared. */
+  /**
+   * What shows for the draft, which may hold reminders of an older draft while recall is pending:
+   * only `confirm` and `send` give what a message goes with. Null until the room's view is prepared.
+   */
   preview: Preview | null;
   /** The stored message the player is picking for while they edit it, or null for a draft. */
   editing: string | null;
@@ -102,7 +107,9 @@ export interface Composer {
   /** The message that went out was refused: its picks and removals are the draft's again. */
   refused(chatId: string): void;
   /** The room's view or what was read of the chat changed. */
-  refresh(chatId: string | null): void;
+  refresh(chatId: string): void;
+  /** A setting recall follows changed: recalls again, and shows nothing recalled under the old one meanwhile. */
+  reset(chatId: string | null): void;
   /** Drops everything held for the chat. */
   close(chatId: string): void;
 }
@@ -154,6 +161,8 @@ interface Room {
   /** What the player removed, as the entries read then. */
   excluded: Array<Entry>;
   automatic: Array<Recalled>;
+  /** The automatic reminders on screen: `automatic`, with those of an older draft that wait for an answer about this one. */
+  shown: Array<Recalled>;
   /** The draft `automatic` was worked out for, or null while it follows an older draft. */
   settled: string | null;
   /** What left with the message that is going out, until Crack stores or refuses it. */
@@ -222,6 +231,7 @@ export function createComposer(deps: ComposerDeps): Composer {
         picks: [],
         excluded: [],
         automatic: [],
+        shown: [],
         settled: null,
         leaving: null,
         cancel: null,
@@ -249,13 +259,7 @@ export function createComposer(deps: ComposerDeps): Composer {
     held.state = {
       search: view && found ? { query: found.query, results: view.find(found.query) } : null,
       preview: view
-        ? preview(
-            view,
-            held.draft,
-            held.picks,
-            held.draft.trim() ? held.automatic : [],
-            deps.note(),
-          )
+        ? preview(view, held.draft, held.picks, held.draft.trim() ? held.shown : [], deps.note())
         : null,
       editing: held.editing,
     };
@@ -305,6 +309,46 @@ export function createComposer(deps: ComposerDeps): Composer {
     return found.filter(
       (each) => each.why.by !== 'link' || judged?.relevant.has(each.entry.revision) === true,
     );
+  }
+
+  /**
+   * The reminders on screen while the draft's are worked out: `held.automatic`, and those that
+   * already show and wait for an answer. While the draft's words are searched, everything that shows
+   * waits. After that, a linked reminder waits for the decision model, and one of the reply for the
+   * reply's search. What was recalled by words does not wait for semantic search.
+   */
+  function showing(
+    chatId: string,
+    held: Room,
+    view: RoomView,
+    words: string,
+    recalled: ReadonlyArray<Recalled>,
+  ): Array<Recalled> {
+    const semantic = deps.semantic?.() === true;
+    const skip = skipping(view, held.picks, held.excluded);
+    const waiting = held.shown.filter(
+      ({ entry, why }) =>
+        view.entries.some((each) => each.revision === entry.revision) &&
+        !skip(entry) &&
+        !(semantic && (why.by === 'words' || (why.by === 'reply' && why.words.length))),
+    );
+    if (semantic && held.nearing && held.near?.words !== words) {
+      return waiting;
+    }
+    const waits = (revision: number) => waiting.some((each) => each.entry.revision === revision);
+    const judged = checks(chatId) ? judgedOf(held, words) : null;
+    const shown = recalled.filter(
+      (each) =>
+        held.automatic.includes(each) ||
+        (!judged?.asked.has(each.entry.revision) && waits(each.entry.revision)),
+    );
+    const replied = held.hearing
+      ? waiting.filter(
+          ({ entry, why }) =>
+            why.by === 'reply' && !shown.some((each) => each.entry.revision === entry.revision),
+        )
+      : [];
+    return shown.concat(replied);
   }
 
   function stopChecking(held: Room): void {
@@ -429,10 +473,12 @@ export function createComposer(deps: ComposerDeps): Composer {
       );
       check(chatId, held, words, recalled);
       held.automatic = vetted(chatId, held, words, recalled);
+      held.shown = showing(chatId, held, view, words, recalled);
       held.settled = held.draft;
     } else {
       stopChecking(held);
       held.automatic = [];
+      held.shown = [];
       held.settled = null;
     }
     publish(chatId, held);
@@ -459,13 +505,17 @@ export function createComposer(deps: ComposerDeps): Composer {
         return;
       }
       held.nearing = null;
-      // A draft that moved on meanwhile gets its own answer.
-      if (rooms.get(chatId) !== held || wordsOf(held) !== words) {
+      if (rooms.get(chatId) !== held) {
         return wake(held);
+      }
+      // A draft that moved on meanwhile gets its own answer: after it rests, or now when only the cursor moved.
+      if (wordsOf(held) !== words) {
+        return held.cancel ? wake(held) : settle(chatId, held);
       }
       const before = held.near;
       held.near = found ? { words, found } : null;
-      if (found?.length || before) {
+      const waited = held.shown.some((each) => !held.automatic.includes(each));
+      if (found?.length || before || waited) {
         work(chatId, held);
       } else {
         wake(held);
@@ -507,6 +557,18 @@ export function createComposer(deps: ComposerDeps): Composer {
     );
   }
 
+  function refresh(chatId: string): void {
+    const held = rooms.get(chatId);
+    if (!held) {
+      return;
+    }
+    stopChecking(held);
+    held.judged = null;
+    held.heard = null;
+    held.hearing = null;
+    settle(chatId, held);
+  }
+
   return {
     state: (chatId) => rooms.get(chatId)?.state || IDLE,
 
@@ -524,6 +586,9 @@ export function createComposer(deps: ComposerDeps): Composer {
       held.draft = draft;
       held.cursor = cursor;
       // Crack empties the input as it sends, so what an emptied draft held stays until the send has read it.
+      if (!draft.trim()) {
+        held.shown = [];
+      }
       if (rewritten) {
         stopChecking(held);
         held.cancel?.();
@@ -553,6 +618,7 @@ export function createComposer(deps: ComposerDeps): Composer {
         return;
       }
       held.editing = messageId;
+      held.shown = [];
       const view = deps.view(chatId);
       held.picks = edit ? picksOf(view, edit.picked) : [];
       held.excluded =
@@ -726,16 +792,14 @@ export function createComposer(deps: ComposerDeps): Composer {
       settle(chatId, held);
     },
 
-    refresh(chatId) {
+    refresh,
+
+    reset(chatId) {
       for (const [id, held] of rooms) {
-        if (chatId !== null && id !== chatId) {
-          continue;
+        if (chatId === null || id === chatId) {
+          held.shown = [];
+          refresh(id);
         }
-        stopChecking(held);
-        held.judged = null;
-        held.heard = null;
-        held.hearing = null;
-        settle(id, held);
       }
     },
 

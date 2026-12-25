@@ -85,11 +85,7 @@ const authClaims = (claims: Record<string, unknown>): Record<string, unknown> =>
  * The tokens an answer of the token endpoint holds, with the account and email its ID token names.
  * A refresh may leave any of them out, so each falls back to what the sign-in had before.
  */
-function tokensFrom(
-  answer: Record<string, unknown>,
-  previous?: CodexTokens,
-  now = Date.now(),
-): CodexTokens {
+function tokensFrom(answer: Record<string, unknown>, previous?: CodexTokens): CodexTokens {
   const accessToken = text(answer.access_token) || previous?.accessToken || '';
   const idClaims = claimsOf(text(answer.id_token));
   const accessClaims = claimsOf(accessToken);
@@ -97,7 +93,8 @@ function tokensFrom(
     ? idClaims['https://api.openai.com/profile']
     : {};
   const exp = typeof accessClaims.exp === 'number' ? accessClaims.exp * 1000 : 0;
-  const expiresIn = typeof answer.expires_in === 'number' ? now + answer.expires_in * 1000 : 0;
+  const expiresIn =
+    typeof answer.expires_in === 'number' ? Date.now() + answer.expires_in * 1000 : 0;
   return {
     accessToken,
     refreshToken: text(answer.refresh_token) || previous?.refreshToken || '',
@@ -159,12 +156,10 @@ export async function completeDeviceLogin(
   options: {
     signal?: AbortSignalLike | null;
     wait: (ms: number) => Promise<void>;
-    now?: () => number;
   },
 ): Promise<CodexTokens> {
   const { signal, wait } = options;
-  const now = options.now || Date.now;
-  const started = now();
+  const started = Date.now();
   let grant: Record<string, unknown>;
   for (;;) {
     if (signal?.aborted) {
@@ -184,7 +179,7 @@ export async function completeDeviceLogin(
     if (r.status !== 403 && r.status !== 404) {
       throw new Error(`로그인 실패 (HTTP ${r.status})`);
     }
-    if (now() - started >= CODE_LIFETIME_MS) {
+    if (Date.now() - started >= CODE_LIFETIME_MS) {
       throw new Error('15분 안에 코드를 입력하지 않음');
     }
     await wait(code.intervalMs);
@@ -208,7 +203,7 @@ export async function completeDeviceLogin(
   if (!r.ok) {
     throw new Error(`토큰 교환 실패 (HTTP ${r.status})`);
   }
-  const tokens = tokensFrom(parse(await r.text()), undefined, now());
+  const tokens = tokensFrom(parse(await r.text()));
   if (!tokens.accessToken || !tokens.refreshToken) {
     throw new Error('토큰 교환의 응답에 토큰이 없음');
   }

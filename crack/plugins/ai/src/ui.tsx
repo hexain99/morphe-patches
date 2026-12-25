@@ -30,7 +30,6 @@ import { credentialFields, fieldValue, withField } from './fields.ts';
 import type { CredentialField } from './fields.ts';
 import { customModelLabel, providerModelIds } from './models.ts';
 import type { CustomModel } from './models.ts';
-import type { OpenRouterAuthorization } from './openrouter.ts';
 import { CONNECTIONS_TITLE, SETTINGS_TITLE } from './place.ts';
 import { RunContent, RunsContent } from './runs-ui.tsx';
 import { COVERAGE, RUNS_TITLE, USAGE_TITLE } from './summary.ts';
@@ -97,10 +96,7 @@ function CodexLogin(props: { ai: AiStore; credential: CredentialOf<'codex'>; chi
       if (signal.aborted) {
         return;
       }
-      setResult({
-        text: `로그인 실패: ${error instanceof Error ? error.message : String(error)}`,
-        ok: false,
-      });
+      setResult({ text: `로그인 실패: ${errorMessage(error)}`, ok: false });
     }
     setCode(null);
     setBusy(null);
@@ -356,10 +352,7 @@ function AntigravityLogin(props: {
       setPasted('');
       void Linking.openURL(next.url);
     } catch (error) {
-      setResult({
-        text: `로그인 시작 실패: ${error instanceof Error ? error.message : String(error)}`,
-        ok: false,
-      });
+      setResult({ text: `로그인 시작 실패: ${errorMessage(error)}`, ok: false });
     }
   }
 
@@ -377,10 +370,7 @@ function AntigravityLogin(props: {
       if (signal.aborted) {
         return;
       }
-      setResult({
-        text: `로그인 실패: ${error instanceof Error ? error.message : String(error)}`,
-        ok: false,
-      });
+      setResult({ text: `로그인 실패: ${errorMessage(error)}`, ok: false });
     }
     setBusy(null);
   }
@@ -458,7 +448,7 @@ function OpenRouterLogin(props: {
   const { ai, credential } = props;
   const { Button } = crack();
   const { Linking } = native();
-  const [authorization, setAuthorization] = useState<OpenRouterAuthorization | null>(null);
+  const [authorization, setAuthorization] = useState<Authorization | null>(null);
   const [pasted, setPasted] = useState('');
   const [busy, setBusy] = useState<(() => void) | null>(null);
   const [result, setResult] = useState<{ text: string; ok: boolean } | null>(null);
@@ -476,7 +466,7 @@ function OpenRouterLogin(props: {
     }
   }
 
-  async function finish(started: OpenRouterAuthorization) {
+  async function finish(started: Authorization) {
     const login = new AbortController();
     const { signal } = login;
     setBusy(() => () => login.abort());
@@ -548,7 +538,7 @@ function CredentialSection(props: {
 }) {
   const { ai, credential } = props;
   const { Button } = crack();
-  const missing = missingCredential(credential, credential.provider);
+  const missing = missingCredential(credential);
 
   async function remove() {
     // Asked again as the dialog opens: what the features choose may have changed since the row was drawn.
@@ -1095,29 +1085,23 @@ export function installSettingsUi(ai: AiStore): {
       openRuns={() => runsScreen.open()}
     />
   ));
-  const unregisterModels = modelsScreen.register();
-  const unregisterExport = exportScreen.register();
-  const unregisterBattery = batteryScreen.register();
-  const unregisterUsage = usageScreen.register();
-  const unregisterRuns = runsScreen.register();
-  const unregisterRun = runScreen.register();
-  const unregisterFeatures = featuresScreen.register();
-  const unregisterCredentials = credentialsScreen.register();
-  const unregister = screen.register();
+  const undos = [
+    modelsScreen,
+    exportScreen,
+    batteryScreen,
+    usageScreen,
+    runsScreen,
+    runScreen,
+    featuresScreen,
+    credentialsScreen,
+    screen,
+  ].map((each) => each.register());
   const unwrap = registerSettingRow(SETTINGS_TITLE, () => screen.open());
   return {
     openConnections: () => credentialsScreen.open(),
     remove() {
       unwrap();
-      unregister();
-      unregisterModels();
-      unregisterExport();
-      unregisterBattery();
-      unregisterUsage();
-      unregisterRuns();
-      unregisterRun();
-      unregisterFeatures();
-      unregisterCredentials();
+      undos.forEach((undo) => undo());
     },
   };
 }

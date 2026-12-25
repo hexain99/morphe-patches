@@ -22,6 +22,7 @@
 import type { AbortSignalLike } from '@azure/abort-controller';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { and, eq, inArray, like, sql } from 'drizzle-orm/sql';
+import { storeSettings } from '../room/consent.ts';
 import { revision, setting, sharedVector, vectorRef } from '../schema.ts';
 import type { Entry } from '../store/view.ts';
 import { isRateLimited } from './cloud.ts';
@@ -364,9 +365,6 @@ export function createSemantic(deps: SemanticDeps): Semantic {
       : {};
 
   async function installed(pack: Pack): Promise<boolean> {
-    if (pack.cloud) {
-      return !missing(pack);
-    }
     const files = await host.files(pack.id);
     return pack.files.every((file) => files[file.name] === file.bytes);
   }
@@ -382,7 +380,7 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     connections = new Map(stored.map((row) => [row.name.slice(CONNECTION.length), row.value]));
     const present = await Promise.all(
       offered.map((pack) =>
-        available || pack.cloud ? installed(pack).catch(() => false) : Promise.resolve(false),
+        available && !pack.cloud ? installed(pack).catch(() => false) : Promise.resolve(false),
       ),
     );
     const encoder = await orm.select().from(setting).where(eq(setting.name, ENCODER));
@@ -526,9 +524,6 @@ export function createSemantic(deps: SemanticDeps): Semantic {
           const share = async (
             found: ReadonlyArray<readonly [key: string, data: string, vector: Float32Array]>,
           ) => {
-            if (!found.length) {
-              return;
-            }
             const writes = found.flatMap(([key, data]): Array<BatchItem<'sqlite'>> => {
               const same = texts.get(key);
               if (!same) {
@@ -738,10 +733,7 @@ export function createSemantic(deps: SemanticDeps): Semantic {
 
   /** Stores the pack every room finds by, puts it in force, and tells the open rooms. */
   async function chose(chosen: string): Promise<void> {
-    await orm
-      .insert(setting)
-      .values({ name: ENCODER, value: chosen })
-      .onConflictDoUpdate({ target: setting.name, set: { value: chosen } });
+    await storeSettings(orm, { [ENCODER]: chosen });
     drafts.dropWaiting();
     publish({ chosen });
     release();
@@ -886,11 +878,7 @@ export function createSemantic(deps: SemanticDeps): Semantic {
       if (!pack?.cloud) {
         return;
       }
-      const name = CONNECTION + pack.id;
-      await orm
-        .insert(setting)
-        .values({ name, value: credential })
-        .onConflictDoUpdate({ target: setting.name, set: { value: credential } });
+      await storeSettings(orm, { [CONNECTION + pack.id]: credential });
       connections.set(pack.id, credential);
       failed.delete(pack.id);
       patch(pack.id, { ...reach(pack), error: undefined });

@@ -77,16 +77,8 @@ export function isCrackAddress(text: string): boolean {
 }
 
 /** The distinct placeholder names of a template, in the order they first appear. */
-function placeholdersOf(template: string): Array<string> {
-  const names: Array<string> = [];
-  template.replace(PLACEHOLDER, (whole, name: string) => {
-    if (!names.includes(name)) {
-      names.push(name);
-    }
-    return whole;
-  });
-  return names;
-}
+const placeholdersOf = (template: string): Array<string> =>
+  Array.from(new Set(Array.from(template.matchAll(PLACEHOLDER), ([, name]) => name)));
 
 /** One parameter per placeholder of the template, in its order: those the setup has, and new lists of images for the rest. */
 export function syncParams(template: string, params: ReadonlyArray<Param>): Array<Param> {

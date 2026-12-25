@@ -21,13 +21,7 @@ import { featuresOf, PLUGIN, readSettings } from './ai.ts';
 import { UserNoteAiPanel } from './panel.tsx';
 import type { NoteField, SettingsStore } from './panel.tsx';
 
-interface NoteProps {
-  value: string;
-  onChangeText: (text: string) => void;
-  maxLength?: number;
-}
-
-function isNoteArea(node: unknown): node is ReactElement<NoteProps> {
+function isNoteArea(node: unknown): node is ReactElement<NoteField> {
   return (
     isElement(node) &&
     typeof node.props.value === 'string' &&
@@ -45,8 +39,8 @@ function isNoteArea(node: unknown): node is ReactElement<NoteProps> {
  */
 function withAfterNote(
   node: Node,
-  after: (area: NoteProps) => Node,
-): { node: Node; area?: NoteProps } {
+  after: (area: NoteField) => Node,
+): { node: Node; area?: NoteField } {
   if (!isElement(node)) {
     return { node };
   }
@@ -152,12 +146,7 @@ palace.plugin({
           return screen;
         }
         const { node } = withAfterNote(screen, (area) => {
-          const note: NoteField = {
-            value: area.value,
-            maxLength: area.maxLength,
-            set: (text) => area.onChangeText(text),
-          };
-          return <UserNoteAiPanel store={store} ai={ai} note={note} />;
+          return <UserNoteAiPanel store={store} ai={ai} note={area} />;
         });
         return node;
       };

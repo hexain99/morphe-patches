@@ -198,11 +198,7 @@ palace.plugin({
                 label="기본 상태"
                 value={mode}
                 options={CHOICES.map((choice) => [choice.label, choice.value])}
-                onChange={(value) => {
-                  if (isDefaultMode(value)) {
-                    choose(value);
-                  }
-                }}
+                onChange={choose}
               />
             )}
           </Section>

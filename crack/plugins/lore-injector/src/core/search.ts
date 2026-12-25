@@ -17,10 +17,10 @@ import {
   detectActiveCharacters,
   graphOverlapScore,
   isRelatedToActive,
-  isTimelineEvent,
   maintenanceRecallScore,
   relationshipGraphScore,
   resolveTemporalRecall,
+  summaryAt,
   temporalRecencyScore,
   unresolvedPriorityScore,
 } from './memory.ts';
@@ -35,10 +35,8 @@ export interface ScanConfig {
 
 export interface SearchConfig extends ScanConfig, DecayConfig {
   turnCounter?: number | null;
-  maxEntries?: number;
   embeddingEnabled?: boolean;
   embeddingWeight?: number;
-  embeddingThreshold?: number;
   decayEnabled?: boolean;
   temporalGraphEnabled?: boolean;
   temporalWeight?: number;
@@ -68,15 +66,13 @@ export interface SearchSources {
   warn?: (message: string) => void;
 }
 
-export type ScoreComponents = RankComponents;
-
 export interface Scored {
   entry: LoreEntry;
   score: number;
   tScore?: number;
   eSim?: number;
   matchedTrigger?: string;
-  components?: ScoreComponents;
+  components?: RankComponents;
   temporalRecall?: TemporalRecallCandidate;
   temporalJudge?: TemporalDecision;
   origScore?: number;
@@ -294,7 +290,7 @@ export function triggerScan(
 
 /** Best embedding similarity per entry ID, from stored embeddings that still match their entry. */
 /** Whether a stored vector was made from the entry as it is now. */
-function isCurrent(row: EmbeddingRow, entry: LoreEntry): boolean {
+export function isCurrent(row: EmbeddingRow, entry: LoreEntry): boolean {
   return (
     (!row.packName || row.packName === entry.packName) &&
     (row.sourceHash || row.hash) === embeddingSourceHash(entry, row.field)
@@ -337,10 +333,6 @@ function hasCurrentEmbedding(entries: Array<LoreEntry>, rows: Array<EmbeddingRow
   });
 }
 
-function setting(value: number | undefined | null, fallback: number): number {
-  return value ?? fallback;
-}
-
 export async function hybridSearch(
   userInput: string,
   recentMsgs: Array<ChatMessage>,
@@ -349,35 +341,28 @@ export async function hybridSearch(
   sources: SearchSources = {},
 ): Promise<SearchResult> {
   const embeddingEnabled = !!config.embeddingEnabled;
-  const embeddingWeight = embeddingEnabled ? setting(config.embeddingWeight, 0.4) : 0;
+  const embeddingWeight = embeddingEnabled ? (config.embeddingWeight ?? 0.4) : 0;
   const triggerWeight = 1 - embeddingWeight;
-  const threshold = setting(config.embeddingThreshold, CORE_DEFAULTS.embeddingThreshold);
   const turnCounter = config.turnCounter ?? null;
-  const activeBoost = setting(config.activeCharBoost, 1.0);
-  const inactivePenalty = setting(config.inactiveCharPenalty, 1.0);
+  const activeBoost = config.activeCharBoost ?? 1.0;
+  const inactivePenalty = config.inactiveCharPenalty ?? 1.0;
   const decayEnabled = config.decayEnabled !== false;
   const temporalEnabled = config.temporalGraphEnabled !== false;
-  const activeEntityWeight = setting(config.activeEntityWeight, CORE_DEFAULTS.activeEntityWeight);
-  const relationshipGraphWeight = setting(
-    config.relationshipGraphWeight,
-    CORE_DEFAULTS.relationshipGraphWeight,
-  );
-  const temporalWeight = setting(config.temporalWeight, CORE_DEFAULTS.temporalWeight);
-  const unresolvedWeight = setting(config.unresolvedWeight, CORE_DEFAULTS.unresolvedWeight);
+  const activeEntityWeight = config.activeEntityWeight ?? CORE_DEFAULTS.activeEntityWeight;
+  const relationshipGraphWeight =
+    config.relationshipGraphWeight ?? CORE_DEFAULTS.relationshipGraphWeight;
+  const temporalWeight = config.temporalWeight ?? CORE_DEFAULTS.temporalWeight;
+  const unresolvedWeight = config.unresolvedWeight ?? CORE_DEFAULTS.unresolvedWeight;
   const periodicRecallEnabled = config.periodicRecallEnabled !== false;
   const maintenanceWeight = periodicRecallEnabled
-    ? setting(config.maintenanceWeight, CORE_DEFAULTS.maintenanceWeight)
+    ? (config.maintenanceWeight ?? CORE_DEFAULTS.maintenanceWeight)
     : 0;
   const timelineRetrievalEnabled = config.timelineRetrievalEnabled !== false;
-  const timelineRecallWeight = setting(
-    config.timelineRecallWeight,
-    CORE_DEFAULTS.timelineRecallWeight,
-  );
+  const timelineRecallWeight = config.timelineRecallWeight ?? CORE_DEFAULTS.timelineRecallWeight;
   const timelineNoCuePenalty = periodicRecallEnabled
-    ? setting(config.timelineNoCuePenalty, CORE_DEFAULTS.timelineNoCuePenalty)
+    ? (config.timelineNoCuePenalty ?? CORE_DEFAULTS.timelineNoCuePenalty)
     : 0;
-  const timelineRecallLimit =
-    config.timelineRecallPoolLimit || Math.max(8, (config.maxEntries || 4) * 3);
+  const timelineRecallLimit = config.timelineRecallPoolLimit || 12;
   const lastMention = decayEnabled ? sources.lastMention || null : null;
   const warn = sources.warn || (() => {});
 
@@ -447,7 +432,7 @@ export async function hybridSearch(
     const hit = triggerHits.get(entry.id);
     const tScore = hit ? hit.triggerScore : 0;
     const eSim = similarities.get(entry.id) || 0;
-    const eScore = eSim > threshold ? eSim : 0;
+    const eScore = eSim > CORE_DEFAULTS.embeddingThreshold ? eSim : 0;
     if (tScore > 0 && eScore > 0) {
       both++;
     } else if (tScore > 0) {
@@ -482,7 +467,7 @@ export async function hybridSearch(
       score *= isRelatedToActive(entry, activeNames) ? activeBoost : inactivePenalty;
     }
 
-    const components: ScoreComponents = {};
+    const components: RankComponents = {};
     if (temporalEnabled) {
       const activeEntity = graphOverlapScore(entry, activeNames);
       const relationshipGraph = relationshipGraphScore(entry, activeNames);
@@ -497,8 +482,7 @@ export async function hybridSearch(
       score += temporal * temporalWeight;
       score += unresolved * unresolvedWeight;
       score += maintenance * maintenanceWeight;
-      const recall =
-        timelineRetrievalEnabled && isTimelineEvent(entry) ? recalled.get(entry.id) : undefined;
+      const recall = recalled.get(entry.id);
       const timelineRecall = recall ? recall.score : 0;
       if (recall) {
         if (!matchedTrigger && recall.matchedTriggers.length) {
@@ -555,14 +539,6 @@ export interface RerankConfig {
   rerankPrompt?: string;
 }
 
-function summaryOf(entry: LoreEntry): string {
-  const summary = entry.summary;
-  if (typeof summary === 'object') {
-    return summary.compact || summary.full || summary.micro || '';
-  }
-  return summary || '';
-}
-
 /** The scores in a model's reply: {"scores":[5,4,...]} or [{"i":1,"s":5},...]. Null when it is neither. */
 function readRerankScores(reply: string, count: number): Array<unknown> | null {
   const data: unknown = JSON.parse(
@@ -608,14 +584,14 @@ export async function smartRerank(
     return candidates;
   }
   const maxCandidates = config.rerankMaxCandidates || 8;
-  const blendWeight = setting(config.rerankBlendWeight, 0.5);
-  const minLlmScore = setting(config.rerankMinLlmScore, 2);
-  const anchorBoost = setting(config.rerankAnchorBoost, 1.0);
+  const blendWeight = config.rerankBlendWeight ?? 0.5;
+  const minLlmScore = config.rerankMinLlmScore ?? 2;
+  const anchorBoost = config.rerankAnchorBoost ?? 1.0;
   const top = candidates.slice(0, maxCandidates);
   const list = top
     .map(
       (row, i) =>
-        `${i + 1}. [${row.entry.type}] ${row.entry.name}: ${summaryOf(row.entry).slice(0, 100)}`,
+        `${i + 1}. [${row.entry.type}] ${row.entry.name}: ${summaryAt(row.entry.summary, 'compact').slice(0, 100)}`,
     )
     .join('\n');
   const template = config.rerankPrompt || CORE_DEFAULTS.rerankPrompt;

@@ -171,7 +171,6 @@ function readOff(stored: unknown): { off: ReadonlyArray<string> } {
   return { off: off.filter((id): id is string => typeof id === 'string') };
 }
 
-/** The costs a chat's stored document holds, by reply ID. */
 function errorText(error: unknown): string {
   const stack: unknown =
     typeof error === 'object' && error !== null ? (error as { stack?: unknown }).stack : undefined;
@@ -347,12 +346,6 @@ palace.plugin({
 
       void next(undefined)
         .then(() => {
-          if (!chat.synced && fresh.length) {
-            const oldest = fresh[fresh.length - 1];
-            logger.log(
-              `Chat ${chatId}: oldest message is ${oldest.role}, fields ${Object.keys(oldest).join(',')}`,
-            );
-          }
           chat.messages = fresh.concat(chat.messages);
           fresh.forEach((message) => chat.ids.add(message._id));
           chat.synced = true;

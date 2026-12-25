@@ -64,19 +64,7 @@ export interface SocketDeps {
   send(draft: Draft): Plan | Promise<Plan>;
   /** The plan as it may leave now. Must not throw. */
   confirm(plan: Plan): Plan;
-  messages: Pick<
-    Messages,
-    | 'sending'
-    | 'refused'
-    | 'turn'
-    | 'stored'
-    | 'chunk'
-    | 'replied'
-    | 'stopped'
-    | 'entered'
-    | 'reroll'
-    | 'rerolled'
-  >;
+  messages: Messages;
   warn(message: string): void;
 }
 

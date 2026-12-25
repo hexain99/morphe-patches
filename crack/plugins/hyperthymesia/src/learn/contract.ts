@@ -7,9 +7,9 @@
 // Whether a line establishes something stored again is the model's to say, with a match: the checks
 // only see that the match names a row the request told, of the observation's kind, with the same
 // links, and that its excerpt is in the line. Such a line becomes one more source of that row.
+import { CUE_KINDS, NODE_KINDS } from '../schema.ts';
 import type { CueKind, NodeKind } from '../schema.ts';
 import type { Change, Confirmation, RoleDraft } from '../store/facts.ts';
-import { CLOSED_PHASES } from '../store/view.ts';
 import type { Known } from '../store/view.ts';
 import type { Line } from './history.ts';
 import { UNEDITED } from '../prompts.ts';
@@ -29,15 +29,7 @@ const VALUE_LIMIT = 40;
 const CUE_LIMIT = 40;
 const SUMMARY_LIMIT = 160;
 const CUES = 4;
-const CUE_KINDS: ReadonlySet<string> = new Set([
-  'alias',
-  'phrase',
-  'question',
-  'action',
-  'condition',
-]);
-
-const isCueKind = (value: string): value is CueKind => CUE_KINDS.has(value);
+const isCueKind = (value: string): value is CueKind => CUE_KINDS.some((kind) => kind === value);
 
 interface RoleRule {
   kinds: ReadonlyArray<NodeKind>;
@@ -48,9 +40,8 @@ interface RoleRule {
 }
 
 const ENTITY: ReadonlyArray<NodeKind> = ['entity'];
-const ANY: ReadonlyArray<NodeKind> = ['entity', 'scene', 'rule', 'state', 'promise', 'report'];
 
-const isNodeKind = (value: string): value is NodeKind => ANY.some((kind) => kind === value);
+const isNodeKind = (value: string): value is NodeKind => NODE_KINDS.some((kind) => kind === value);
 
 const ROLES: Record<string, Record<string, RoleRule>> = {
   entity: {},
@@ -67,7 +58,7 @@ const ROLES: Record<string, Record<string, RoleRule>> = {
     item: { kinds: ENTITY },
     condition: { kinds: ENTITY },
   },
-  report: { speaker: { kinds: ENTITY, required: true }, about: { kinds: ANY, exact: true } },
+  report: { speaker: { kinds: ENTITY, required: true }, about: { kinds: NODE_KINDS, exact: true } },
   'state:held_by': {
     subject: { kinds: ENTITY, required: true },
     holder: { kinds: ENTITY, required: true },
@@ -598,7 +589,6 @@ export function readObservations(
           return drop('the promise has no phase to move from');
         }
         if (
-          CLOSED_PHASES.includes(before.value || '') ||
           !((NEXT_PHASES[before.value || ''] as ReadonlyArray<string> | undefined) || []).includes(
             value,
           )

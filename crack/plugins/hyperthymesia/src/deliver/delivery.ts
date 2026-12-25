@@ -22,11 +22,12 @@
 // Sending reads only what is in memory and waits on nothing. Taking the block out can fail or come
 // late: a refused edit, or a reply written while the player is away, leaves the reminder in the
 // stored message for a while, and the player is told when the edit fails.
+import type { Composer } from '../compose/composer.ts';
 import { PROBLEMS, render } from '../compose/preview.ts';
 import type { Chip, Preview } from '../compose/preview.ts';
 import type { Turn } from '../compose/recall.ts';
 import { reasonOf } from '../store/delivery.ts';
-import type { DeliveryRecord, Reminder } from '../store/delivery.ts';
+import type { DeliveryLog, Reminder } from '../store/delivery.ts';
 import type {
   Block,
   Chip as ChatChip,
@@ -104,32 +105,8 @@ export interface DeliveryDeps {
   consented(chatId: string): boolean;
   /** Whether the chat's rerolls get reminders too. */
   rerolls(chatId: string): boolean;
-  composer: {
-    /** What the chat's input holds now: its preview, and the stored message being edited in it, if any. */
-    state(chatId: string): { preview: Preview | null; editing: string | null };
-    send(chatId: string, message: string): Preview | null;
-    delivered(chatId: string): void;
-    refused(chatId: string): void;
-    remind(
-      chatId: string,
-      text: string,
-      picked: ReadonlyArray<{ nodeId: string; title: string }>,
-      recent: ReadonlyArray<Turn>,
-      excluded: ReadonlyArray<string>,
-      repaired?: ReadonlyArray<string>,
-    ): Promise<Preview | null>;
-  };
-  log: {
-    sent(chatId: string, messageId: string, reminders: ReadonlyArray<Reminder>): Promise<void>;
-    edited(
-      chatId: string,
-      messageId: string,
-      reminders: ReadonlyArray<Reminder>,
-      excluded: ReadonlyArray<string>,
-    ): Promise<void>;
-    forget(chatId: string, messageId: string): Promise<void>;
-    record(chatId: string, messageId: string): Promise<DeliveryRecord | undefined>;
-  };
+  composer: Pick<Composer, 'state' | 'send' | 'delivered' | 'refused' | 'remind'>;
+  log: Pick<DeliveryLog, 'sent' | 'edited' | 'forget' | 'record'>;
   /** The note a message's reminders start with. */
   note(): string;
   /** Whether the chat's messages in memory end with a reply. False when they are not in memory. */

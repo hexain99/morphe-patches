@@ -21,7 +21,7 @@ export interface Entry {
   /** Whether later turns can change what the entry says: a state, or a promise still open. */
   mutable?: boolean;
   /** The collection a rule is from. */
-  collectionId?: string;
+  collectionId?: string | null;
 }
 
 /** A row the room may show, with what it links to, for the learner to tell a model what is known. */
@@ -37,7 +37,6 @@ export interface Link {
 }
 
 export interface RoomView extends SearchIndex {
-  chatId: string;
   /** In the order the entries were first written. */
   entries: ReadonlyArray<Entry>;
   /** Every row the room may show, whether or not it is an entry: the rules of its collections, and `known`. */
@@ -55,9 +54,7 @@ export interface RoomView extends SearchIndex {
 
 export const LEARNED_SOURCE = '대화에서 배움';
 /** The phases in which a promise no longer binds. */
-export const CLOSED_PHASES: ReadonlyArray<string> = ['fulfilled', 'abandoned'];
-
-const NOTHING: Attached = { roles: new Map(), cues: new Map() };
+const CLOSED_PHASES = new Set(['fulfilled', 'abandoned']);
 
 /** The rows that pass, and those of them that are entries, by the rules `prepareView` describes. */
 export function visibleRows<T extends Pick<Candidate, 'nodeId' | 'predicate' | 'value'>>(
@@ -70,7 +67,7 @@ export function visibleRows<T extends Pick<Candidate, 'nodeId' | 'predicate' | '
   );
   const closed = new Set(
     visible.flatMap((candidate) =>
-      candidate.predicate === 'phase' && CLOSED_PHASES.includes(candidate.value || '')
+      candidate.predicate === 'phase' && CLOSED_PHASES.has(candidate.value || '')
         ? rolesOf(candidate)
             .filter((role) => role.name === 'subject')
             .map((role) => role.target)
@@ -92,11 +89,7 @@ export function visibleRows<T extends Pick<Candidate, 'nodeId' | 'predicate' | '
  * that only says something about another: a promise's phase, or who is who. The index and the links
  * between entries are built from what passed.
  */
-export function prepareView(
-  chatId: string,
-  candidates: ReadonlyArray<Candidate>,
-  attached: Attached = NOTHING,
-): RoomView {
+export function prepareView(candidates: ReadonlyArray<Candidate>, attached: Attached): RoomView {
   const rolesOf = (candidate: Candidate) => attached.roles.get(candidate.revision) || [];
   const { visible, entries: rows } = visibleRows(candidates, rolesOf);
   const entries = rows.map((candidate): Entry => {
@@ -146,5 +139,5 @@ export function prepareView(
     }
   }
   const linked = (entry: Entry) => entries.filter((other) => near.get(entry)?.has(other));
-  return { chatId, entries, rows: everyRow, known, links, linked, ...indexEntries(entries) };
+  return { entries, rows: everyRow, known, links, linked, ...indexEntries(entries) };
 }

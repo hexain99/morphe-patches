@@ -15,35 +15,24 @@ import { Fragment, h } from '../../../../lib/react.ts';
 import { errorMessage } from '../../../../lib/util.ts';
 import type { Screen, Ui } from '../ui.ts';
 
-export interface StatusChip {
-  label: string;
-  value: string;
-  ok: boolean;
-}
-
 /** The overview at the top, of what the chat uses. */
-function homeStatus(app: App, chat: ChatRef): Array<StatusChip> {
+function homeStatus(app: App, chat: ChatRef) {
   const { settings, db } = app.store;
   const config = settings.config;
-  const chips: Array<StatusChip> = [];
   const apiReady = !apiMissingReason(config, app.ai.resolve, 'generate');
-  chips.push({ label: 'API', value: apiReady ? '설정됨' : '미설정', ok: apiReady });
-
   const interval = Math.max(1, config.autoExtTurns || 8);
   const chatKey = chatKeyOf(chat.chatId);
   const active = app.state.activePacks(chatKey);
   const usable = db.entries.filter((entry) => active.includes(entry.packName)).length;
-  chips.push(
+  const remaining = interval - (app.state.turn(chatKey) % interval);
+  return [
+    { label: 'API', value: apiReady ? '설정됨' : '미설정', ok: apiReady },
     {
       label: '활성 로어팩',
       value: active.length ? active.join(', ') : '없음',
       ok: active.length > 0,
     },
     { label: '사용 가능한 로어', value: `${usable}개`, ok: usable > 0 },
-  );
-  const remainder = ((app.state.turn(chatKey) % interval) + interval) % interval;
-  const remaining = remainder === 0 ? interval : interval - remainder;
-  chips.push(
     {
       label: '자동 로어 추출',
       value: config.autoExtEnabled ? `${interval}턴마다 · ${remaining}턴 남음` : '꺼짐',
@@ -59,8 +48,7 @@ function homeStatus(app: App, chat: ChatRef): Array<StatusChip> {
       value: config.embeddingEnabled ? (config.autoEmbedOnExtract ? '켜짐' : '수동 준비') : '꺼짐',
       ok: config.embeddingEnabled,
     },
-  );
-  return chips;
+  ];
 }
 
 function homeSections(config: Config): Array<FieldSection> {

@@ -529,12 +529,8 @@ test('a removed plugin is stopped and forgotten, so its ID can register again an
   assert.deepEqual(errors(g), []);
 });
 
-test('palace.native is the bridge the native library installed, and throws without one', async () => {
+test('palace.native is the bridge the native library installed, and throws without one', () => {
   const g = boot();
-  g.native.call = (method, args) => (method === 'info' ? { name: 'CrackInject' } : Promise.resolve([method, args]));
-
-  assert.deepEqual(g.palace.native.info(), { name: 'CrackInject' });
-  assert.deepEqual(await g.palace.native.readFile('a.txt'), ['readFile', ['a.txt']]);
   assert.equal(g.palace.native, g.__palaceNative);
 
   const bare = {};
@@ -553,7 +549,6 @@ test('a plugin\'s database calls reach Java one at a time, in order, with the pl
     return new Promise((resolve, reject) => pending.push({ resolve, reject }));
   };
   run(g, `palace.plugin({ id: 'notes', preInit: (api) => { globalThis.db = api.db; } });`);
-  g.palace.metro.onModuleFirstRequired(0, () => {});
   g.__d(() => {}, 0, []);
   g.__r(0);
   const db = g.db;

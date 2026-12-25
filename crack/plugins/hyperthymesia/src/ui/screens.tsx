@@ -19,7 +19,7 @@ import { RELEVANCE } from '../compose/relevance.ts';
 import { LEARN_TEXT } from '../learn/prompt.ts';
 import { criteriaText, PROMPTS } from '../prompts.ts';
 import type { PromptEdit, PromptName } from '../prompts.ts';
-import { decidable } from '../room/destinations.ts';
+import { decidable, KINDS as SENT } from '../room/destinations.ts';
 import type { Destination, Destinations, Feature, FeatureWords } from '../room/destinations.ts';
 import { isChangedMemory, isStaleHead } from '../store/graph.ts';
 import type { Collection, Rule } from '../store/graph.ts';
@@ -249,7 +249,7 @@ function fail(error: unknown): void {
 }
 
 /** Runs what a press asks for, then `after`. A failure is shown and `after` does not run. */
-function act(action: () => Promise<unknown>, after: () => void): void {
+function act(action: () => Promise<unknown>, after?: () => void): void {
   action().then(after, fail);
 }
 
@@ -351,7 +351,6 @@ function OwnRow(props: {
   return (
     <Fragment>
       <Toggle
-        accessibilityLabel={props.label}
         label={props.label}
         description={
           own === undefined
@@ -396,16 +395,14 @@ function Learning(props: RoomParams) {
   const [ran, setRan] = useState('');
   const learnNow = () => {
     setRan('');
-    act(
-      () =>
-        app.learner
-          .all(chatId)
-          .then((done) =>
-            setRan(
-              `${done.stopped ? '멈췄습니다. ' : ''}이번에 ${done.batches}묶음을 배워 ${done.stored}개를 저장했습니다 (${done.seconds}초).`,
-            ),
+    act(() =>
+      app.learner
+        .all(chatId)
+        .then((done) =>
+          setRan(
+            `${done.stopped ? '멈췄습니다. ' : ''}이번에 ${done.batches}묶음을 배워 ${done.stored}개를 저장했습니다 (${done.seconds}초).`,
           ),
-      () => {},
+        ),
     );
   };
   const run = status.run;
@@ -530,15 +527,7 @@ function DevicePack(props: { app: App; state: PackState; used: boolean; source: 
     downloading !== null
       ? [`${pack.title} 받기 취소`, CancelIcon, () => semantic.cancel(pack.id)]
       : installed
-        ? [
-            `${pack.title} 삭제`,
-            RemoveIcon,
-            () =>
-              act(
-                () => semantic.remove(pack.id),
-                () => {},
-              ),
-          ]
+        ? [`${pack.title} 삭제`, RemoveIcon, () => act(() => semantic.remove(pack.id))]
         : [`${pack.title} 내려받기`, DownloadIcon, () => void semantic.download(pack.id)];
   const disabled = !installed && downloading === null && !props.source;
   return (
@@ -620,10 +609,7 @@ function CloudPack(props: { app: App; state: PackState; used: boolean }) {
           label={`${pack.title} AI 연결`}
           onChange={(_choice, connection) => {
             if (connection) {
-              act(
-                () => semantic.connect(pack.id, connection.id),
-                () => {},
-              );
+              act(() => semantic.connect(pack.id, connection.id));
             }
           }}
         />
@@ -722,12 +708,7 @@ function SemanticChoice(props: { app: App; chatId?: string }) {
           itemVariant="plain"
           gap={16}
           value={chosen}
-          onChangeItem={(value) =>
-            act(
-              () => semantic.choose(value || null),
-              () => {},
-            )
-          }
+          onChangeItem={(value) => act(() => semantic.choose(value || null))}
         >
           <RadioItem item={{ value: '', label: '사용 안 함' }} />
           {usable.map(({ pack }) => (
@@ -792,15 +773,12 @@ function Room(props: RoomParams & { visits: number }) {
   const learnOwn = useStored(app.learning, () => app.learning.own(chatId));
   const learnCommon = useStored(app.learning, () => app.learning.common());
   const setLearnOwn = (on: boolean | null) =>
-    act(
-      async () => {
-        if (on && !app.learning.model() && credentials.length) {
-          await app.learning.setModel({ credential: credentials[0].id, model: '' });
-        }
-        await app.learning.setOwn(chatId, on);
-      },
-      () => {},
-    );
+    act(async () => {
+      if (on && !app.learning.model() && credentials.length) {
+        await app.learning.setModel({ credential: credentials[0].id, model: '' });
+      }
+      await app.learning.setOwn(chatId, on);
+    });
   const [state, reload] = useLoaded(async (): Promise<RoomState> => {
     await app.ready;
     const pins = await app.graph.pins(chatId);
@@ -872,7 +850,6 @@ function Room(props: RoomParams & { visits: number }) {
       <Section>
         {app.choices.everyRoom ? null : (
           <Switch
-            accessibilityLabel={OPT_IN_LABEL}
             label={OPT_IN_LABEL}
             disabled={owned === undefined}
             value={!!owned}
@@ -887,12 +864,7 @@ function Room(props: RoomParams & { visits: number }) {
           own={consentOwn}
           common={consentCommon}
           disabled={!owned}
-          onChange={(on) =>
-            act(
-              () => app.consents.setOwn(chatId, on),
-              () => {},
-            )
-          }
+          onChange={(on) => act(() => app.consents.setOwn(chatId, on))}
         />
         <OwnRow
           label={LEARN_LABEL}
@@ -1106,7 +1078,6 @@ function Collections(props: RoomParams & { wiki: boolean }) {
           return (
             <View key={collection.id} gap={8}>
               <Switch
-                accessibilityLabel={collection.title}
                 label={collection.title}
                 description={`규칙 ${rules}개${outdated ? ' · 새 버전 있음' : ''}`}
                 value={pinned !== null}
@@ -1583,12 +1554,7 @@ interface MemoryEditParams extends RoomParams {
   revision: number;
 }
 
-const PHASE_OPTIONS: Array<Option> = [
-  ['아직 지키지 않음', 'open'],
-  ['지킬 때가 됨', 'due'],
-  ['지킴', 'fulfilled'],
-  ['그만둠', 'abandoned'],
-];
+const PHASE_OPTIONS = Object.entries(PHASES).map(([value, label]): Option => [label, value]);
 
 /** A learned entry's text, cues, and the promise's phase or the state's holder or place, as the player corrects them. */
 function MemoryEditor(
@@ -1738,7 +1704,6 @@ function MemoryEditor(
 
 function MemoryEditPage(props: MemoryEditParams & { back: () => void }) {
   const [state] = useLoaded(async () => {
-    await props.app.ready;
     const view = await props.app.view(props.chatId);
     return {
       view,
@@ -1791,10 +1756,7 @@ function Graph(props: GraphParams & { navigation: Navigation }) {
   const Layout = keyboardScreenLayout();
   const { through } = useLearning(app, chatId).status;
   const visits = useVisits(navigation);
-  const [view, reload] = useLoaded(async () => {
-    await app.ready;
-    return app.view(chatId);
-  });
+  const [view, reload] = useLoaded(() => app.view(chatId));
   useEffect(() => {
     if (through || visits) {
       reload();
@@ -2591,7 +2553,6 @@ function Wiki(props: RoomParams & { back: () => void }) {
         {read.pages.length ? null : <Note text="위키에 가져올 글이 없습니다." />}
         {open.length > 1 ? (
           <Switch
-            accessibilityLabel="모두 고르기"
             label="모두 고르기"
             value={all}
             onValueChange={(on) => setPicked(new Set(on ? open.map((page) => page.id) : []))}
@@ -2600,7 +2561,6 @@ function Wiki(props: RoomParams & { back: () => void }) {
         {read.pages.map((page) => (
           <Switch
             key={page.id}
-            accessibilityLabel={page.title}
             label={page.title}
             description={
               page.rules.length ? `규칙 ${page.rules.length}개` : '이미 모두 가져왔습니다.'
@@ -2638,9 +2598,6 @@ const SENT_LABELS: FeatureWords['data'] = {
   replies: '답변',
   questions: '기억에 대한 질문',
 };
-const SENT = (['turns', 'drafts', 'memories', 'replies', 'questions'] as const).map(
-  (what) => [what, SENT_LABELS[what]] as const,
-);
 const FEATURES: Record<Feature, string> = {
   learn: LEARN_LABEL,
   ask: ASK_TITLE,
@@ -2676,10 +2633,10 @@ function Sent(props: { sent: Destinations }) {
   const { Typo, View } = crack();
   return (
     <View bg="secondary" rounded={12} ph={14} pv={12} gap={10}>
-      {SENT.map(([what, label]) => (
+      {SENT.map((what) => (
         <View key={what} row gap={14}>
           <Typo size="xs" fontColor="mutedForeground" style={{ width: 84 }}>
-            {label}
+            {SENT_LABELS[what]}
           </Typo>
           <View flex gap={6}>
             {props.sent[what].length ? (
@@ -2759,25 +2716,16 @@ function Shared(props: SharedParams & { visits: number }) {
   const toggle =
     (store: Pick<App['rerolls'], 'setCommon'>) =>
     (on: boolean): void =>
-      act(
-        () => store.setCommon(on),
-        () => {},
-      );
+      act(() => store.setCommon(on));
   const learnEvery = (on: boolean) =>
-    act(
-      async () => {
-        if (on && !chosen && credentials.length) {
-          await app.learning.setModel({ credential: credentials[0].id, model: '' });
-        }
-        await app.learning.setCommon(on);
-      },
-      () => {},
-    );
+    act(async () => {
+      if (on && !chosen && credentials.length) {
+        await app.learning.setModel({ credential: credentials[0].id, model: '' });
+      }
+      await app.learning.setCommon(on);
+    });
   const learnHow = (next: Parameters<App['learning']['setSettings']>[0]) =>
-    act(
-      () => app.learning.setSettings(next),
-      () => {},
-    );
+    act(() => app.learning.setSettings(next));
   const sent = app.destinations();
   const installed = semantic ? semantic.packs.filter((each) => each.installed) : [];
   const packs = [
@@ -2805,36 +2753,27 @@ function Shared(props: SharedParams & { visits: number }) {
       {app.choices.everyRoom ? null : (
         <Section title="새 채팅">
           <Switch
-            accessibilityLabel={NEW_CHATS_LABEL}
             label={NEW_CHATS_LABEL}
             description={NEW_CHATS_NOTE}
             value={byDefault}
-            onValueChange={(on) =>
-              act(
-                () => app.choices.setDefault(on),
-                () => {},
-              )
-            }
+            onValueChange={(on) => act(() => app.choices.setDefault(on))}
           />
         </Section>
       )}
       <Section title="메시지에 기억 사용">
         <Switch
-          accessibilityLabel={CONSENT_LABEL}
           label={CONSENT_LABEL}
           description={CONSENT_NOTE + OWN_NOTE}
           value={consented}
           onValueChange={toggle(app.consents)}
         />
         <Switch
-          accessibilityLabel={REROLL_LABEL}
           label={REROLL_LABEL}
           description={REROLL_NOTE}
           value={rerolling}
           onValueChange={toggle(app.rerolls)}
         />
         <Switch
-          accessibilityLabel={CHECK_LABEL}
           label={CHECK_LABEL}
           description={CHECK_NOTE}
           disabled={!canDecide}
@@ -2842,7 +2781,6 @@ function Shared(props: SharedParams & { visits: number }) {
           onValueChange={toggle(app.recallChecks)}
         />
         <Switch
-          accessibilityLabel={REPLY_RECALL_LABEL}
           label={REPLY_RECALL_LABEL}
           description={REPLY_RECALL_NOTE}
           value={replyRecalling}
@@ -2852,7 +2790,6 @@ function Shared(props: SharedParams & { visits: number }) {
       </Section>
       <Section title="답변 확인">
         <Switch
-          accessibilityLabel={REPLY_CHECK_LABEL}
           label={REPLY_CHECK_LABEL}
           description={REPLY_CHECK_NOTE}
           disabled={lacks !== null}
@@ -2864,7 +2801,6 @@ function Shared(props: SharedParams & { visits: number }) {
       </Section>
       <Section title="AI 학습">
         <Switch
-          accessibilityLabel={LEARN_LABEL}
           label={LEARN_LABEL}
           description={LEARN_NOTE + OWN_NOTE}
           disabled={!credentials.length}
@@ -2890,15 +2826,13 @@ function Shared(props: SharedParams & { visits: number }) {
             }}
             onChange={(selection, connection) => {
               if (connection) {
-                act(
-                  () =>
-                    app.learning.setModel({
-                      credential: connection.id,
-                      model: selection.model,
-                      reasoning: selection.reasoning ?? 'default',
-                      reasoningBudget: selection.reasoningBudget ?? 2048,
-                    }),
-                  () => {},
+                act(() =>
+                  app.learning.setModel({
+                    credential: connection.id,
+                    model: selection.model,
+                    reasoning: selection.reasoning ?? 'default',
+                    reasoningBudget: selection.reasoningBudget ?? 2048,
+                  }),
                 );
               }
             }}
@@ -2908,7 +2842,6 @@ function Shared(props: SharedParams & { visits: number }) {
         )}
         {app.agentic ? (
           <Switch
-            accessibilityLabel={AGENT_LABEL}
             label={AGENT_LABEL}
             description={AGENT_NOTE}
             value={how.agent}
@@ -2916,7 +2849,6 @@ function Shared(props: SharedParams & { visits: number }) {
           />
         ) : null}
         <Switch
-          accessibilityLabel={AUTO_LABEL}
           label={AUTO_LABEL}
           description={
             how.auto
@@ -2963,17 +2895,14 @@ function Shared(props: SharedParams & { visits: number }) {
             onChange={(selection) => {
               const credential =
                 selection.connection.kind === 'explicit' ? selection.connection.id : '';
-              act(
-                async () => {
-                  if (credential !== decider) {
-                    await app.decider.set(credential);
-                  }
-                  if (selection.model !== decisionModel) {
-                    await app.decider.setModel(selection.model);
-                  }
-                },
-                () => {},
-              );
+              act(async () => {
+                if (credential !== decider) {
+                  await app.decider.set(credential);
+                }
+                if (selection.model !== decisionModel) {
+                  await app.decider.setModel(selection.model);
+                }
+              });
             }}
           />
         </Section>

@@ -68,12 +68,5 @@ export function parseJsonLoose(text: string | null | undefined): unknown {
       return parsed;
     }
   }
-  const first = t.search(/[[{]/);
-  if (first >= 0) {
-    const lastClose = t.lastIndexOf(t[first] === '[' ? ']' : '}');
-    if (lastClose > first) {
-      return tryParse(t.slice(first, lastClose + 1));
-    }
-  }
   return null;
 }

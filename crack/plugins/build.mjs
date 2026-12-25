@@ -272,7 +272,7 @@ function pureEntityKinds(code) {
  *
  * Rolldown drops unused code afterwards: SWC marks a lowered class as free of side effects, though
  * not the static fields it sets after the class (see pureEntityKinds).
- * `resolve.alias` and `transform.define` in BUNDLER do the rest of what a package written for
+ * `resolve.alias` and `transform.define` in bundle() do the rest of what a package written for
  * Node.js needs.
  */
 function hermesPackages() {
@@ -307,28 +307,6 @@ function hermesPackages() {
   };
 }
 
-/**
- * What Rolldown does for every bundle here. JSX follows tsconfig.json, as the type check does.
- *
- * `node:crypto` and `node:buffer` are replaced with lib/node/, which holds only what the packages'
- * bundled modules use; any other `node:` import fails the build. `process.platform` and
- * `process.arch`, which Hermes lacks, are a Mac's, and `process.env` is empty: a package that reads
- * them at all is one written for a desktop.
- */
-const BUNDLER = {
-  tsconfig: join(root, 'tsconfig.json'),
-  logLevel: 'warn',
-  resolve: {
-    alias: {
-      'node:crypto': join(root, 'lib/node/crypto.ts'),
-      'node:buffer': join(root, 'lib/node/buffer.ts'),
-    },
-  },
-  transform: {
-    define: { 'process.platform': '"darwin"', 'process.arch': '"arm64"', 'process.env': '{}' },
-  },
-};
-
 /** The ID the module `palace:notices` has in the bundle, and the global that stands for its notices there. */
 const NOTICES_MODULE = '\0palace:notices';
 const NOTICES_GLOBAL = '__PALACE_NOTICES__';
@@ -355,15 +333,31 @@ function noticesModule() {
 /**
  * Bundles the entry points, by name, and lowers what Hermes rejects (ES2016 turns async functions
  * into generators, and ?. and ?? into plain checks). Returns Rolldown's output: one chunk for each
- * entry and, when `split`, one for each set of modules that several entries share.
+ * entry and, when `split`, one for each set of modules that several entries share. JSX follows
+ * tsconfig.json, as the type check does.
+ *
+ * `node:crypto` and `node:buffer` are replaced with lib/node/, which holds only what the packages'
+ * bundled modules use; any other `node:` import fails the build. `process.platform` and
+ * `process.arch`, which Hermes lacks, are a Mac's, and `process.env` is empty: a package that reads
+ * them at all is one written for a desktop.
  */
 async function bundle(input, split) {
   const { output } = await build({
-    ...BUNDLER,
     input,
+    tsconfig: join(root, 'tsconfig.json'),
+    logLevel: 'warn',
+    resolve: {
+      alias: {
+        'node:crypto': join(root, 'lib/node/crypto.ts'),
+        'node:buffer': join(root, 'lib/node/buffer.ts'),
+      },
+    },
     write: false,
     plugins: [noticesModule(), hermesPackages(), tempura.transform()],
-    transform: { ...BUNDLER.transform, target: 'es2016' },
+    transform: {
+      target: 'es2016',
+      define: { 'process.platform': '"darwin"', 'process.arch': '"arm64"', 'process.env': '{}' },
+    },
     output: {
       format: split ? 'cjs' : 'iife',
       codeSplitting: split,

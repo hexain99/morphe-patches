@@ -38,7 +38,6 @@ import type { AiResult } from './result.ts';
 import { createUsageSummary } from './usage.ts';
 import type { UsageRow } from './usage.ts';
 import { exchangeOpenRouterCode, openRouterAuthorize } from './openrouter.ts';
-import type { OpenRouterAuthorization } from './openrouter.ts';
 import { decrypt, encrypt, isAgeArmor } from '../../lib/age.ts';
 import type { AgeBinary } from '../../lib/age.ts';
 import { fromBytes, toBytes } from '../../lib/binary.ts';
@@ -164,14 +163,14 @@ export interface AiStore extends Omit<Ai, keyof AiHelpers | keyof AiPicker> {
    */
   antigravityQuota(id: string, signal: AbortSignalLike): Promise<Array<QuotaReading>>;
   /** Starts an OpenRouter sign-in: the page to open, and the verifier finishing it proves the sign-in with. */
-  openRouterAuthorize(): Promise<OpenRouterAuthorization>;
+  openRouterAuthorize(): Promise<Authorization>;
   /**
    * Finishes an OpenRouter sign-in with the code the page showed, as pasted, and stores the API key it
    * gives as the credential's key. Rejects with a message for the user, or "aborted".
    */
   openRouterLogin(
     id: string,
-    authorization: OpenRouterAuthorization,
+    authorization: Authorization,
     pasted: string,
     signal: AbortSignalLike,
   ): Promise<void>;
@@ -353,15 +352,7 @@ export function createAi(platform: AiPlatform): AiStore {
       save((current) => current.filter((credential) => credential.id !== id));
     },
     async issueFirebaseDebugToken(id) {
-      const firebaseDebugToken = debugTokenOf(await crypto.randomBytes(16));
-      // The credential as it is now: the user may have edited it while the bytes were made.
-      save((current) =>
-        current.map((credential) =>
-          credential.id === id && credential.provider === 'firebase'
-            ? { ...credential, firebaseDebugToken }
-            : credential,
-        ),
-      );
+      signedIn(id, { firebaseDebugToken: debugTokenOf(await crypto.randomBytes(16)) });
     },
     canExport: !!platform.files,
     async exportRun(run) {

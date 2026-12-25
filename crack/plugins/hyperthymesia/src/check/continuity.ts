@@ -29,7 +29,6 @@ export interface Flag {
   reply: string;
   passage: string;
   entry: Entry;
-  probability: number;
 }
 
 export interface Continuity {
@@ -200,10 +199,10 @@ export function createContinuity(deps: ContinuityDeps): Continuity {
     if (!scored.length) {
       return;
     }
-    const { pair, probability } = scored.reduce((surest, each) =>
+    const { pair } = scored.reduce((surest, each) =>
       each.probability > surest.probability ? each : surest,
     );
-    held.flag = { messageId, reply, passage: pair.passage, entry: pair.entry, probability };
+    held.flag = { messageId, reply, passage: pair.passage, entry: pair.entry };
     notify();
   }
 

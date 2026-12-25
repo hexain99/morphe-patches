@@ -99,7 +99,6 @@ export function antigravityBody(
   /** `model` is the route, from wireModel. */
   call: { model: string; projectId: string },
   session: AntigravitySession,
-  now = Date.now(),
 ): string {
   const claude = call.model.startsWith('claude-');
   const generationConfig: Record<string, unknown> = isRecord(generateContent.generationConfig)
@@ -124,7 +123,7 @@ export function antigravityBody(
   }
   normalizeGeminiTools(request);
   placeToolResults(request.contents, claude);
-  const metadata = buildAgyAgentRequestMetadata(session, request, call.model, now);
+  const metadata = buildAgyAgentRequestMetadata(session, request, call.model, Date.now());
   request.labels = metadata.labels;
   request.sessionId = metadata.sessionId;
   orderAgyRequestPayloadInPlace(request);

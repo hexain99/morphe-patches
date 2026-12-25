@@ -96,7 +96,7 @@ function availabilityOf(credential: Credential): Record<AiOperation, string> {
       : credential.key
         ? ''
         : KEY_NEEDED[credential.provider];
-  return { generate: missingCredential(credential, credential.provider), decide, embed };
+  return { generate: missingCredential(credential), decide, embed };
 }
 
 /** A credential as other plugins see it. */

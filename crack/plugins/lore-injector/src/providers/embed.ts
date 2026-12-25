@@ -16,15 +16,12 @@ export interface EmbeddingOpts {
   /** The ID of the ai plugin's Gemini connection to ask. */
   credential?: string;
   model?: string;
-  dimensions?: number;
   taskType?: string;
   maxRetries?: number;
   timeoutMs?: number;
   costContext?: CostContext | null;
   /** Run now instead of after the calls already waiting. */
   skipEmbeddingQueue?: boolean;
-  embeddingBatchSize?: number;
-  embeddingBatchGapMs?: number;
 }
 
 /** Resolves to one unit-length vector per text. Rejects when the API fails. */
@@ -67,7 +64,7 @@ export function createEmbedTexts(ai: Pick<Ai, 'embed'>, costs: CostLog): EmbedTe
     const result = await ai.embed(texts, {
       credential: opts.credential,
       model,
-      dimensions: opts.dimensions || CORE_DEFAULTS.embeddingDimensions,
+      dimensions: CORE_DEFAULTS.embeddingDimensions,
       task: opts.taskType || CORE_DEFAULTS.embeddingTaskType,
       timeoutMs: opts.timeoutMs || 45_000,
       retries: opts.maxRetries ?? 4,
@@ -288,8 +285,8 @@ export function createEmbeddings(
         }
         onProgress?.(completed.size, total);
       };
-      const batchSize = Math.max(1, opts.embeddingBatchSize || 5);
-      const batchGapMs = Math.max(0, opts.embeddingBatchGapMs ?? 1200);
+      const batchSize = 5;
+      const batchGapMs = 1200;
 
       for (const field of FIELDS) {
         const pending = pendingOf(field).filter((entry) => !failedIds.has(entry.id));
@@ -327,7 +324,7 @@ export function createEmbeddings(
               }
             }
           }
-          if (batchGapMs > 0 && i + batchSize < pending.length) {
+          if (i + batchSize < pending.length) {
             await wait(batchGapMs);
           }
         }

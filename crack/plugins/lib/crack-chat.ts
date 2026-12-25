@@ -150,14 +150,6 @@ export function statusOf(error: unknown): number {
 
 type Json = Record<string, unknown>;
 
-/** A chat. Which of these it has depends on the chat product. */
-interface Room extends Json {
-  title?: unknown;
-  story?: unknown;
-  character?: unknown;
-  chatProfile?: unknown;
-}
-
 interface MessagePage extends Json {
   messages: Array<unknown>;
   nextCursor?: unknown;
@@ -171,7 +163,8 @@ interface ChatProfiles extends Json {
   chatProfiles: Array<unknown>;
 }
 
-const isRoom = (value: Json): value is Room =>
+/** Whether it is a chat. Which of these it has depends on the chat product. */
+const isRoom = (value: Json): value is Json =>
   value._id != null || value.title != null || value.story != null || value.character != null;
 const isMessagePage = (value: Json): value is MessagePage => Array.isArray(value.messages);
 const isIdentified = (value: Json): value is Identified =>
@@ -292,7 +285,7 @@ export function createCrackChat(
     throw lastError;
   }
 
-  async function room(chatId: string): Promise<Room | null> {
+  async function room(chatId: string): Promise<Json | null> {
     return payload(await chatRequest('get', chatId, ''), isRoom);
   }
 

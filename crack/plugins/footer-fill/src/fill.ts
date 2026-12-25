@@ -157,7 +157,6 @@ export interface FillerDeps {
   warn: (message: string) => void;
   /** Tells the user a reply was filled in. */
   notify: (message: string) => void;
-  now?: () => number;
   wait?: (ms: number) => Promise<void>;
 }
 
@@ -175,7 +174,6 @@ const NOT_LISTED_RETRY_MS = 3000;
 
 export function createFiller(deps: FillerDeps): Filler {
   const { ai, chat, warn } = deps;
-  const now = deps.now || (() => Date.now());
   const wait = deps.wait || sleep;
   const seen = new Set<string>();
   const listeners = new Set<() => void>();
@@ -311,7 +309,7 @@ export function createFiller(deps: FillerDeps): Filler {
       }
       seen.add(reply.id);
       const report = (text: string, tone: Tone = 'plain') => {
-        last = { at: now(), text, tone };
+        last = { at: Date.now(), text, tone };
         listeners.forEach((listener) => listener());
       };
       queue = queue.then(() =>

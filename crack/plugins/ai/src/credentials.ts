@@ -4,7 +4,6 @@
 // are that feature's own settings as well.
 import * as v from 'valibot';
 import { isRecord } from '../../lib/util.ts';
-import { SETTINGS_PLACE } from './place.ts';
 import { lineField, listById, record, textField } from './util.ts';
 
 export const PROVIDERS = [
@@ -219,15 +218,7 @@ export function parseFirebaseConfig(input: string): Record<string, unknown> {
     // Not JSON: read the keys one by one below.
   }
   const config: Record<string, string> = {};
-  for (const key of [
-    'apiKey',
-    'authDomain',
-    'projectId',
-    'storageBucket',
-    'messagingSenderId',
-    'appId',
-    'measurementId',
-  ]) {
+  for (const key of ['apiKey', 'projectId', 'appId']) {
     // [\s\S] and not the `s` flag, which Hermes need not support.
     const match = raw.match(new RegExp(`["']?${key}["']?\\s*:\\s*(["'])([\\s\\S]*?)\\1`));
     if (match) {
@@ -263,14 +254,8 @@ export function openAIBase(baseUrl: string): string {
   return /^https?:\/\/api\.openai\.com$/i.test(base) ? `${base}/v1` : base;
 }
 
-/**
- * Why a provider cannot be asked to write with a credential, for the user to read, or '' when it
- * can. Without a credential, where to add one.
- */
-export function missingCredential(credential: Credential | undefined, provider: Provider): string {
-  if (!credential) {
-    return `${providerLabel(provider)} 연결 없음. ${SETTINGS_PLACE}에서 추가할 것.`;
-  }
+/** Why a provider cannot be asked to write with a credential, for the user to read, or '' when it can. */
+export function missingCredential(credential: Credential): string {
   switch (credential.provider) {
     case 'gemini':
       return credential.key ? '' : 'Gemini API 키 필요.';

@@ -65,6 +65,7 @@ object ScriptLoader {
     @JvmStatic
     fun onApplicationCreate(appContext: Context) {
         context = appContext.applicationContext ?: appContext
+        BackgroundFrames.install()
         val url = bundleUrl()
         if (url.isEmpty()) return
 

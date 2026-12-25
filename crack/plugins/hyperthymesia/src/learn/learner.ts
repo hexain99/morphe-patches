@@ -78,8 +78,6 @@ export interface LearnStatus {
   through: number;
   /** How many completed turns wait. */
   waiting: number;
-  /** How many requests this room made since the app started. */
-  requests: number;
   /** Why the room is paused, for the player. */
   note: string;
   /**
@@ -194,7 +192,7 @@ export interface LearnerDeps {
   notice?: ChatNotice;
 }
 
-const OFF: LearnStatus = { state: 'off', through: 0, waiting: 0, requests: 0, note: '', run: null };
+const OFF: LearnStatus = { state: 'off', through: 0, waiting: 0, note: '', run: null };
 
 /** What a caller wants of a room's worker: a wake's whole batches, or everything that waits. */
 type Demand = 'wake' | 'everything';
@@ -660,7 +658,6 @@ export function createLearner(deps: LearnerDeps): Learner {
       state: 'working',
       through: covered.through,
       waiting: turns.length,
-      requests: held.status.requests + 1,
     });
     const failed = (why: string, unusable = false): boolean => {
       held.failures++;

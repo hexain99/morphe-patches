@@ -1,5 +1,4 @@
-// The lore injector, assembled. Everything it needs from outside comes in as a Platform, so the
-// same assembly runs on the device (index.ts) and on fakes in tests.
+// The lore injector, assembled. Everything it needs from outside comes in as a Platform.
 import { createCloudSave } from './cloud/cloud-save.ts';
 import type { CloudSave } from './cloud/cloud-save.ts';
 import type { Contributor, Fit } from '../../chat/src/api.ts';
@@ -14,7 +13,6 @@ import type { Converter } from './lore/convert.ts';
 import { createExtractor } from './lore/extract.ts';
 import type { Extractor } from './lore/extract.ts';
 import { createChatHistory } from './lore/history.ts';
-import type { ChatHistory } from './lore/history.ts';
 import { createInjector, historyCount } from './lore/inject.ts';
 import { createRefiner } from './lore/refine.ts';
 import type { NoticeTone, Refiner } from './lore/refine.ts';
@@ -29,7 +27,7 @@ import type { BackgroundHold } from '../../lib/background.ts';
 import { createCostLog } from './providers/cost.ts';
 import type { CostLog } from './providers/cost.ts';
 import { createEmbeddings, createEmbedTexts } from './providers/embed.ts';
-import type { Embeddings, EmbedTexts } from './providers/embed.ts';
+import type { Embeddings } from './providers/embed.ts';
 import { createDecide } from './providers/decide.ts';
 import { createGenerate } from './providers/generate.ts';
 import type { Generate } from './providers/generate.ts';
@@ -86,10 +84,8 @@ export interface App {
   userFiles?: UserFiles;
   state: ChatState;
   chat: CrackChat;
-  history: ChatHistory;
   costs: CostLog;
   generate: Generate;
-  embedTexts: EmbedTexts;
   embeddings: Embeddings;
   cleanup: Cleanup;
   extractor: Extractor;
@@ -253,10 +249,8 @@ export function createApp(platform: Platform): App {
     userFiles: platform.userFiles,
     state,
     chat,
-    history,
     costs,
     generate,
-    embedTexts,
     embeddings,
     cleanup,
     extractor,

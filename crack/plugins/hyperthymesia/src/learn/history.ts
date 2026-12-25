@@ -24,9 +24,7 @@ export interface StoredMessage {
   content: string;
   /** The chat the message was first written in, which differs from the open one for a message a fork copied. */
   origin: string;
-  turnId: string;
   parentTurnId: string;
-  reroll: boolean;
   /** Crack's status of the message, '' when it names none. */
   status: string;
   /** Names a story event's own message. */

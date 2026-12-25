@@ -67,7 +67,6 @@ function PackCard(props: { ui: Ui; pack: Pack; onChanged(): void }) {
   return (
     <Section title={`${pack.name} (${pack.entryCount}개)`}>
       <Switch
-        accessibilityLabel="이 채팅에서 사용"
         label="이 채팅에서 사용"
         value={state.activePacks(chatKey).includes(pack.name)}
         onValueChange={(enabled) => {

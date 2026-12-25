@@ -108,7 +108,6 @@ function FeatureSwitch(props: FeatureText & { setOn: SetOn }) {
   const on = useOn(props.feature);
   return (
     <Switch
-      accessibilityLabel={props.label}
       label={props.label}
       description={props.desc}
       value={on}

@@ -49,14 +49,9 @@ export type Color =
   | 'whiteAllMode'
   | 'yellowStroke';
 
-/** Margins, paddings, and the gap between children, in pixels. */
+/** Paddings, and the gap between children, in pixels. */
 interface Spacing {
   gap?: number;
-  m?: number;
-  mt?: number;
-  mb?: number;
-  mh?: number;
-  mv?: number;
   p?: number;
   pt?: number;
   pb?: number;
@@ -156,6 +151,7 @@ interface ChipProps extends Accessibility, Pick<AccessibilityProps, 'accessibili
 interface SwitchProps extends Accessibility {
   value: boolean;
   onValueChange(value: boolean): void;
+  /** Also the accessibility label, unless `accessibilityLabel` gives another. */
   label?: string;
   description?: string;
   disabled?: boolean;

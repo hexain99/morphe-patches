@@ -5,9 +5,9 @@
 import type { AbortSignalLike } from '@azure/abort-controller';
 import { errorMessage, isRecord } from '../../lib/util.ts';
 import {
-  AGY_USER_AGENT,
   ANTIGRAVITY_ENDPOINTS,
   ANTIGRAVITY_MODELS,
+  bootstrapHeaders,
   modelUnavailable,
 } from './antigravity.ts';
 import { isError, logged, post } from './call.ts';
@@ -189,11 +189,7 @@ export function antigravitySend(
         { model, projectId: signedIn.projectId },
         session,
       );
-      const headers = {
-        'User-Agent': AGY_USER_AGENT,
-        Authorization: `Bearer ${signedIn.accessToken}`,
-        'Content-Type': 'application/json',
-      };
+      const headers = bootstrapHeaders(signedIn.accessToken);
       const at = (endpoint: string) =>
         post(
           signIn.fetch,
