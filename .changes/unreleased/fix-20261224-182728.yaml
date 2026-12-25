@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Take the blocks out of messages when a reply is stopped, fails, or finishes while the player is away, and count a turn once instead of every piece of a reply'
-time: 2026-12-24T18:27:28.314502121Z
