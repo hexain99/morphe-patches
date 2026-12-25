@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Measure messages with blocks in UTF-16 units, so a message with many emoji can no longer be sent with blocks that an edit cannot take out'
+time: 2026-12-24T18:27:27.309463612Z

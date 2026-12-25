@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Make a reroll, autoPlay, or continuation wait until the server has answered a held message, so Crack no longer refuses the message'
+time: 2026-12-24T18:27:29.319561606Z
