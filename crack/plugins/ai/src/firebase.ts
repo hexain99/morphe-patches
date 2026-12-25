@@ -1,10 +1,13 @@
-// Firebase App Check for a Firebase AI Logic credential: the App Check token its requests carry,
-// which Firebase gives in exchange for a debug token. The plugin issues the debug token, as
-// Firebase's own debug provider does, and the user registers it for the app in the Firebase console.
+// How requests go out for a Firebase AI Logic credential. provider.ts writes a request of the Gemini
+// format; here it is sent as Firebase takes it, with the App Check token that Firebase gives in
+// exchange for a debug token. The plugin issues the debug token, as Firebase's own debug provider
+// does, and the user registers it for the app in the Firebase console.
 import { isRecord } from '../../lib/util.ts';
 import { isError, logged, post, refused } from './call.ts';
 import type { Answered } from './call.ts';
+import { SETTINGS_PLACE } from './place.ts';
 import type { AiError } from './result.ts';
+import type { Outgoing, Send } from './signin.ts';
 
 const APP_CHECK_BASE = 'https://firebaseappcheck.googleapis.com/v1';
 const EXCHANGE_TIMEOUT_MS = 30_000;
@@ -33,11 +36,11 @@ export function debugTokenOf(randomBase64: string): string {
  * Whether Firebase AI Logic turned a request away for its App Check token, missing or not taken. It
  * says "Firebase App Check token is invalid." either way, and a 401 for another reason says otherwise.
  */
-export const refusedByAppCheck = ({ status, text }: Answered): boolean =>
+const refusedByAppCheck = ({ status, text }: Answered): boolean =>
   status === 401 && /app check/i.test(text);
 
 /** The app a debug token is registered for, from the credential's firebaseConfig. */
-export interface AppCheckApp {
+interface AppCheckApp {
   apiKey: string;
   projectId: string;
   appId: string;
@@ -47,7 +50,7 @@ export interface AppCheckApp {
  * The App Check token of an app's debug token, or why there is none. Never rejects. `warn` is told
  * what Firebase wrote when it refused the debug token.
  */
-export type AppCheck = (
+type AppCheck = (
   app: AppCheckApp,
   debugToken: string,
   warn: (message: string) => void,
@@ -58,7 +61,7 @@ export type AppCheck = (
  * expire, and the calls that need one while an exchange is under way share it. A caller's abort
  * does not end an exchange, which others may wait for.
  */
-export function createAppCheck(fetch: typeof globalThis.fetch): AppCheck {
+function createAppCheck(fetch: typeof globalThis.fetch): AppCheck {
   const tokens = new Map<string, { token: string; expiresAt: number }>();
   const exchanging = new Map<string, Promise<string | AiError>>();
 
@@ -129,5 +132,68 @@ export function createAppCheck(fetch: typeof globalThis.fetch): AppCheck {
       pending.then(forget, forget);
     }
     return pending;
+  };
+}
+
+/** One store of App Check tokens for every call made through the same fetch, whichever kind of call it is. */
+const appChecks = new WeakMap<typeof globalThis.fetch, AppCheck>();
+
+function appCheckOf(fetch: typeof globalThis.fetch): AppCheck {
+  let appCheck = appChecks.get(fetch);
+  if (!appCheck) {
+    appCheck = createAppCheck(fetch);
+    appChecks.set(fetch, appCheck);
+  }
+  return appCheck;
+}
+
+/** Firebase AI Logic takes the thinking level in upper case. */
+function firebaseRequest(request: Outgoing): Outgoing {
+  const body: unknown = JSON.parse(request.body);
+  const config = isRecord(body) && isRecord(body.generationConfig) ? body.generationConfig : {};
+  const thinking = config.thinkingConfig;
+  if (!isRecord(thinking) || typeof thinking.thinkingLevel !== 'string') {
+    return request;
+  }
+  thinking.thinkingLevel = thinking.thinkingLevel.toUpperCase();
+  return { ...request, body: JSON.stringify(body) };
+}
+
+/**
+ * Sends through `send` with the App Check token of the credential's debug token. Without a debug
+ * token the request carries none, which Firebase may turn away.
+ */
+export function firebaseSend(
+  {
+    fetch,
+    warn,
+    send,
+  }: { fetch: typeof globalThis.fetch; warn: (message: string) => void; send: Send },
+  app: AppCheckApp,
+  debugToken: string,
+): Send {
+  return async (request) => {
+    const outgoing = firebaseRequest(request);
+    if (debugToken) {
+      const token = await appCheckOf(fetch)(app, debugToken, warn);
+      if (typeof token !== 'string') {
+        return token;
+      }
+      outgoing.headers = { ...outgoing.headers, 'x-firebase-appcheck': token };
+    }
+    const response = await send(outgoing);
+    if (isError(response) || !refusedByAppCheck(response)) {
+      return response;
+    }
+    const { status } = response;
+    warn(`App Check refused the request: HTTP ${status} ${logged(response.text)}`);
+    return {
+      code: 'authentication',
+      message: debugToken
+        ? `App Check가 요청을 거부함 (HTTP ${status}). Firebase 콘솔에서 이 앱의 디버그 토큰 등록을 확인할 것`
+        : `App Check 디버그 토큰 필요 (HTTP ${status}). ${SETTINGS_PLACE}에서 발급해 Firebase 콘솔에 등록할 것`,
+      status,
+      retryable: false,
+    };
   };
 }

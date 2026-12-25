@@ -20,8 +20,6 @@ import type { Usage } from './generate.ts';
 import type { CustomModel } from './models.ts';
 import { textOf } from './protocol.ts';
 import type { Answer, Said, ToolOutcome } from './protocol.ts';
-import { createAppCheck } from './appcheck.ts';
-import type { AppCheck } from './appcheck.ts';
 import { providerModel } from './provider.ts';
 import type { Renew } from './renew.ts';
 import type { Shape } from './request.ts';
@@ -125,8 +123,7 @@ const acted = async (_shared: unknown, _prepared: unknown, action: string) => ac
 
 /**
  * `stored` gives the credential with an ID as it is when a call starts, and `renew` a ChatGPT or
- * Antigravity sign-in a new access token. `appCheck` gives a Firebase credential's App Check
- * tokens. `backoffMs` is the wait before a request is first sent
+ * Antigravity sign-in a new access token. `backoffMs` is the wait before a request is first sent
  * again, which doubles with each time after it. `warn` is told what a provider said when it refused
  * a request, which the result leaves out. `record` gets each run's transcript as the run starts,
  * and `changed` is called each time one has grown or its run has ended.
@@ -136,7 +133,6 @@ export function createAgent(
   stored: (id: string) => Credential | undefined,
   renew: Renew,
   options: {
-    appCheck?: AppCheck;
     backoffMs?: number;
     customModels?: () => ReadonlyArray<CustomModel>;
     warn?: (message: string) => void;
@@ -145,7 +141,6 @@ export function createAgent(
   } = {},
 ): Agent {
   const { backoffMs = 2000, warn = () => {}, record = () => {}, changed = () => {} } = options;
-  const appCheck = options.appCheck ?? createAppCheck(fetch);
   let runs = 0;
   return async (prompt, opts) => {
     const entries: Array<TranscriptEntry> = [];
@@ -186,7 +181,6 @@ export function createAgent(
       reasoning: opts.reasoning,
       reasoningBudget: opts.reasoningBudget,
       renew,
-      appCheck,
       warn,
       resent: () => {
         retries++;

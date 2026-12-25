@@ -1,11 +1,10 @@
 // A connection as a model to ask, for everything that asks a model to write (generate.ts) or to
 // call tools (agent.ts): the format its provider speaks (protocol.ts), the address and headers of
 // its requests, and the plugin's own sending and errors (call.ts), those of a ChatGPT or
-// Antigravity sign-in the way the sign-in's CLI sends them (signin.ts).
+// Antigravity sign-in the way the sign-in's CLI sends them (signin.ts), and those of Firebase with
+// its App Check token (firebase.ts).
 import { isRecord } from '../../lib/util.ts';
 import { wireModel } from './antigravity.ts';
-import { refusedByAppCheck } from './appcheck.ts';
-import type { AppCheck } from './appcheck.ts';
 import { isError, logged, post, refused, unreadable } from './call.ts';
 import { CODEX_INSTRUCTIONS } from './codex.ts';
 import { firebaseApp } from './credentials.ts';
@@ -16,9 +15,9 @@ import type {
   Provider,
   SignInCredential,
 } from './credentials.ts';
+import { firebaseSend } from './firebase.ts';
 import { defaultModel, reasoningOverride } from './models.ts';
 import type { CustomModel } from './models.ts';
-import { SETTINGS_PLACE } from './place.ts';
 import { PROTOCOLS } from './protocol.ts';
 import type { Answer, Ask, Format, Protocol } from './protocol.ts';
 import { providerReasoning } from './reasoning.ts';
@@ -39,7 +38,7 @@ import {
 import type { ProviderRequest, RequestOptions } from './request.ts';
 import type { AiError } from './result.ts';
 import { antigravitySend, codexSend } from './signin.ts';
-import type { Outgoing, Send, SignIn } from './signin.ts';
+import type { Send, SignIn } from './signin.ts';
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const FIREBASE_BASE = 'https://firebasevertexai.googleapis.com/v1beta';
@@ -86,8 +85,6 @@ export function openAIUrl(baseUrl: string, format: OpenAIFormat): string {
 interface ModelCall extends Omit<SignIn<SignInCredential>, 'credential' | 'renew'> {
   credential: Credential;
   renew: Renew;
-  /** Gives a Firebase credential with a debug token its App Check token. */
-  appCheck: AppCheck;
   customModels: ReadonlyArray<CustomModel>;
   /** Default: the provider's fast model. An OpenAI-compatible server has no default. */
   model?: string;
@@ -105,18 +102,6 @@ function geminiName(model: string): string {
     .split('/')
     .map(encodeURIComponent)
     .join('/');
-}
-
-/** Firebase AI Logic takes the thinking level in upper case. */
-function firebaseRequest(request: Outgoing): Outgoing {
-  const body: unknown = JSON.parse(request.body);
-  const config = isRecord(body) && isRecord(body.generationConfig) ? body.generationConfig : {};
-  const thinking = config.thinkingConfig;
-  if (!isRecord(thinking) || typeof thinking.thinkingLevel !== 'string') {
-    return request;
-  }
-  thinking.thinkingLevel = thinking.thinkingLevel.toUpperCase();
-  return { ...request, body: JSON.stringify(body) };
 }
 
 /** A credential with the reasoning of the same provider, which `provider` tells apart. */
@@ -272,29 +257,7 @@ export function providerModel(call: ModelCall): ProviderModel | AiError {
           'x-goog-api-client': 'gl-js/fire-cuai',
           ...(app.appId ? { 'x-firebase-appid': app.appId } : null),
         },
-        send: async (request) => {
-          const outgoing = firebaseRequest(request);
-          if (debugToken) {
-            const token = await call.appCheck(app, debugToken, warn);
-            if (typeof token !== 'string') {
-              return token;
-            }
-            outgoing.headers = { ...outgoing.headers, 'x-firebase-appcheck': token };
-          }
-          const response = await plain(outgoing);
-          if (isError(response) || !refusedByAppCheck(response)) {
-            return response;
-          }
-          warn(`App Check refused the request: HTTP ${response.status} ${logged(response.text)}`);
-          return {
-            ...unsigned(
-              debugToken
-                ? `App Check가 요청을 거부함 (HTTP ${response.status}). Firebase 콘솔에서 이 앱의 디버그 토큰 등록을 확인할 것`
-                : `App Check 디버그 토큰 필요 (HTTP ${response.status}). ${SETTINGS_PLACE}에서 발급해 Firebase 콘솔에 등록할 것`,
-            ),
-            status: response.status,
-          };
-        },
+        send: firebaseSend({ fetch: call.fetch, warn, send: plain }, app, debugToken),
         request: (opts) => geminiRequest(opts, credential.id, model, reasoning),
       });
     }

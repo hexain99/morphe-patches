@@ -103,7 +103,7 @@ const CREDENTIAL_SCHEMAS = {
     /**
      * The App Check debug token the plugin issued for this credential, which the user registers for
      * the firebaseConfig's app in the Firebase console and the requests' App Check tokens are
-     * exchanged for (appcheck.ts). Empty sends none.
+     * exchanged for (firebase.ts). Empty sends none.
      */
     firebaseDebugToken: lineField,
   }),

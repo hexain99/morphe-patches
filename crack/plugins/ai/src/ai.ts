@@ -19,6 +19,7 @@ import { createDecide } from './decide.ts';
 import { createEmbed } from './embed.ts';
 import { createFeatures } from './features.ts';
 import type { AiFeatureRef, RegisteredFeature } from './features.ts';
+import { debugTokenOf } from './firebase.ts';
 import { completeDeviceLogin, requestDeviceCode } from './codex.ts';
 import type { DeviceCode } from './codex.ts';
 import {
@@ -32,7 +33,6 @@ import type { Credential, CredentialOf, Provider } from './credentials.ts';
 import { createGenerate } from './generate.ts';
 import { customModelOf, CUSTOM_MODELS_DOCUMENT, readCustomModels } from './models.ts';
 import type { CustomModel } from './models.ts';
-import { createAppCheck, debugTokenOf } from './appcheck.ts';
 import { createRenew, needsRenewal } from './renew.ts';
 import type { AiResult } from './result.ts';
 import { createUsageSummary } from './usage.ts';
@@ -259,8 +259,6 @@ export function createAi(platform: AiPlatform): AiStore {
 
   /** One renewal for every call with a sign-in, whichever kind of call it is. */
   const renewSignIn = createRenew(fetch, stored, signedIn);
-  /** One store of App Check tokens for every call with a Firebase credential. */
-  const appCheck = createAppCheck(fetch);
 
   /** An ID not used by any item in `existing`. */
   function uniqueId(existing: ReadonlyArray<{ id: string }>): string {
@@ -531,7 +529,6 @@ export function createAi(platform: AiPlatform): AiStore {
     generate: counted(
       createGenerate(fetch, stored, {
         renew: renewSignIn,
-        appCheck,
         backoffMs: platform.backoffMs,
         customModels: () => customModels,
         warn,
@@ -548,7 +545,6 @@ export function createAi(platform: AiPlatform): AiStore {
     ),
     agent: counted(
       createAgent(fetch, stored, renewSignIn, {
-        appCheck,
         customModels: () => customModels,
         warn,
         record(transcript) {
