@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Fix timers and fetch stopping while the screen is off or the app is in the background on phones that send no frames, so a model''s answer reaches its caller at once'
-time: 2026-12-25T18:47:54.208639516Z

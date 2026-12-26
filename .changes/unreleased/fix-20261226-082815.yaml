@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack - Hyperthymesia:** Fix semantic search staying at "working" after a run that found nothing to encode, which left later memories unencoded'
-time: 2026-12-26T08:28:15.051444826Z
