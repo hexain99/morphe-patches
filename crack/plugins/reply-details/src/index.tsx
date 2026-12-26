@@ -51,13 +51,14 @@ import {
   STORY_ADVANCED_SETTINGS_TITLE,
 } from '../../lib/chat-screen.ts';
 import { crackIcon, findDesignSystem } from '../../lib/crack.ts';
-import { createCrackChat, isReply, nativeCrackRequest } from '../../lib/crack-chat.ts';
+import { createCrackChat, isReply, nativeCrackRequest, storyTurns } from '../../lib/crack-chat.ts';
 import type { GetChatMessageList, StoryMessage as Message } from '../../lib/crack-chat.ts';
 import { openDatabase } from '../../lib/database.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
 import { createSettingsStore } from '../../lib/settings.ts';
 import { cursorTrail, errorMessage, formatCount, isFunction, isRecord } from '../../lib/util.ts';
-import { costFinder, pricedReplies, startedAt, usageHistory } from './costs.ts';
+import { startedAt } from '../../lib/usage-history.ts';
+import { costFinder, pricedReplies, usageHistory } from './costs.ts';
 import { migrations } from './migrations.ts';
 import { replyCost } from './schema.ts';
 import { eq } from 'drizzle-orm/sql';
@@ -249,21 +250,22 @@ palace.plugin({
     }
 
     function renumber(chatId: string, chat: ChatState) {
-      let turn = 0;
+      const messages = chat.messages.slice().reverse();
+      const turns = storyTurns(messages);
+      let count = 0;
       let changed = false;
-      const seen = new Set<string>();
-      for (const message of chat.messages.slice().reverse()) {
-        if (!isReply(message) || seen.has(message.parentTurnId)) {
+      for (const [index, message] of messages.entries()) {
+        if (!isReply(message)) {
           continue;
         }
-        seen.add(message.parentTurnId);
-        turn++;
+        const turn = turns[index];
+        count = Math.max(count, turn);
         if (turnNumbers.get(message.parentTurnId) !== turn) {
           turnNumbers.set(message.parentTurnId, turn);
           changed = true;
         }
       }
-      logger.log(`Chat ${chatId}: ${chat.messages.length} messages, ${turn} turns`);
+      logger.log(`Chat ${chatId}: ${chat.messages.length} messages, ${count} turns`);
       if (changed) {
         notify();
       }

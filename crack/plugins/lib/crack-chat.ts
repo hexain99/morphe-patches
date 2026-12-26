@@ -40,6 +40,25 @@ export const isReply = <M extends { role: string; kind?: string; parentTurnId?: 
 ): message is M & { parentTurnId: string } =>
   message?.role === 'assistant' && !!message.parentTurnId && !isEventMessage(message);
 
+/**
+ * The turn of each of a story chat's messages, all of them from the chat's start, oldest first. Turn N
+ * is the Nth reply. Regenerated replies share their parentTurnId, and so their turn. A message that is
+ * not a reply leads up to the next one.
+ */
+export function storyTurns(
+  messages: ReadonlyArray<{ role: string; kind?: string; parentTurnId?: string }>,
+): Array<number> {
+  const turnOfReply = new Map<string, number>();
+  return messages.map((message) => {
+    if (!isReply(message)) {
+      return turnOfReply.size + 1;
+    }
+    const turn = turnOfReply.get(message.parentTurnId) ?? turnOfReply.size + 1;
+    turnOfReply.set(message.parentTurnId, turn);
+    return turn;
+  });
+}
+
 /** Crack's request for a page of a story chat's messages (module 4986). */
 export type GetChatMessageList = (params: {
   chatId: string;
@@ -49,11 +68,6 @@ export type GetChatMessageList = (params: {
 }) => Promise<
   { messages?: Array<StoryMessage | null>; nextCursor?: string | null } | null | undefined
 >;
-
-/** How long after its start a reply can be charged for. */
-export const CHARGE_WINDOW_MS = 3 * 60 * 1000;
-/** A reply's start is rounded down to the second: the reply started less than this after it. */
-export const START_PRECISION_MS = 1000;
 
 /** Where the player's newest message is among messages oldest first, or -1. */
 export const lastOfPlayer = (messages: ReadonlyArray<{ role: string; kind?: string }>): number =>

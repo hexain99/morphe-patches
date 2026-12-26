@@ -1,11 +1,11 @@
 import { eq } from 'drizzle-orm/sql';
 import type { Orm } from '../../lib/database.ts';
-import { PAGE_SIZE } from './api.ts';
+import { USAGE_PAGE_SIZE } from '../../lib/usage-history.ts';
 import type { HistoryRow, SpendingApi } from './api.ts';
 import { charge, historyRead } from './schema.ts';
 
 const PAGES_PER_BATCH = 4;
-const ROWS_PER_WRITE = PAGES_PER_BATCH * PAGE_SIZE;
+const ROWS_PER_WRITE = PAGES_PER_BATCH * USAGE_PAGE_SIZE;
 
 export async function openHistory(orm: Orm, account: string) {
   const [rows, marker] = await Promise.all([
@@ -40,7 +40,7 @@ export async function openHistory(orm: Orm, account: string) {
     for (let page = 1; current(); page++) {
       const batch = await api.history(page);
       fresh.push(...batch.filter(({ at }) => at > newest));
-      if (batch.length < PAGE_SIZE || batch[batch.length - 1].at <= newest) {
+      if (batch.length < USAGE_PAGE_SIZE || batch[batch.length - 1].at <= newest) {
         for (let end = fresh.length; end > 0 && current(); end -= ROWS_PER_WRITE) {
           await keep(fresh.slice(Math.max(0, end - ROWS_PER_WRITE), end));
         }
@@ -50,7 +50,7 @@ export async function openHistory(orm: Orm, account: string) {
   }
 
   async function readOlder(api: SpendingApi, current: () => boolean) {
-    const first = Math.floor(charges.size / PAGE_SIZE) + 1;
+    const first = Math.floor(charges.size / USAGE_PAGE_SIZE) + 1;
     const batch: Array<HistoryRow> = [];
     let atEnd = false;
     for (let i = 0; i < PAGES_PER_BATCH && !atEnd; i++) {
@@ -59,7 +59,7 @@ export async function openHistory(orm: Orm, account: string) {
         return;
       }
       batch.push(...page);
-      atEnd = page.length < PAGE_SIZE;
+      atEnd = page.length < USAGE_PAGE_SIZE;
     }
     await keep(batch);
     if (atEnd) {

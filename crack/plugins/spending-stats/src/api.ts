@@ -1,10 +1,11 @@
 // What the plugin reads with Crack's API client: the account, its usage and payment history, the chat
 // modes with their prices, and its story chats with their messages.
 import type { CrackRequest } from '../../lib/crack-chat.ts';
+import { requestUsagePage, startedAt } from '../../lib/usage-history.ts';
 import { isRecord, text as textOf } from '../../lib/util.ts';
 import type { Charge, Mode, Reply } from './breakdown.ts';
 
-/** The most rows a page of any of these lists may have. */
+/** The most rows a page of the payments, the chats, or a chat's messages may have. */
 export const PAGE_SIZE = 20;
 
 export interface HistoryRow extends Charge {
@@ -80,9 +81,9 @@ function infoOf(row: Record<string, unknown>, type: string): number {
   return (isRecord(info) && Number.parseInt(textOf(info.body), 10)) || 0;
 }
 
-/** When a message was started, which its ID, a MongoDB ObjectId, holds to the second. */
+/** When a stored message was started, or NaN for an ID that does not say. */
 function startOf(id: string): number {
-  return Number.parseInt(id.slice(0, 8), 16) * 1000;
+  return startedAt(id) ?? Number.NaN;
 }
 
 function toMode(model: Record<string, unknown>): Mode {
@@ -117,8 +118,7 @@ export function spendingApi(request: CrackRequest) {
 
     /** A page of what the account spent, from 1, newest first. A page past the end is empty. */
     async history(page: number): Promise<Array<HistoryRow>> {
-      const params = { limit: PAGE_SIZE, page, type: 'consumed' };
-      return listOf(await request('CrackCash', 'get', '/cash/history', params)).map((row) => ({
+      return listOf(await requestUsagePage(request, page)).map((row) => ({
         at: timeOf(row.date),
         kind: textOf(row.kind),
         title: textOf(row.title),

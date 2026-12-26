@@ -46,7 +46,7 @@ import {
 } from '../../lib/react.ts';
 import type { ScrollView } from 'react-native';
 import type { Component, Element, Node } from '../../lib/react.ts';
-import { isReply, markdownOf } from '../../lib/crack-chat.ts';
+import { isReply, markdownOf, storyTurns } from '../../lib/crack-chat.ts';
 import type { GetChatMessageList, StoryMessage as Message } from '../../lib/crack-chat.ts';
 import { crack, findDesignSystem } from '../../lib/crack.ts';
 import { crackExport } from '../../lib/modules.ts';
@@ -152,20 +152,6 @@ function stopIfCancelled(job: Job): void {
   }
 }
 
-/** The turn of each message, for messages oldest first. */
-function turnsOf(messages: Array<Message>): Array<number> {
-  const turnOfReply = new Map<string | undefined, number>();
-  return messages.map((message) => {
-    // A message that is not a reply leads up to the next one.
-    if (!isReply(message)) {
-      return turnOfReply.size + 1;
-    }
-    const turn = turnOfReply.get(message.parentTurnId) ?? turnOfReply.size + 1;
-    turnOfReply.set(message.parentTurnId, turn);
-    return turn;
-  });
-}
-
 /** Where the newest `turns` turns end in messages newest first, or -1 while they hold no older turn. */
 function endOfNewestTurns(messages: Array<Message>, turns: number): number {
   const replies = new Set<string | undefined>();
@@ -265,7 +251,7 @@ async function collect(
     }
     job.log('전체 대화를 불러오는 중... (턴 구간 모드)');
     const all = (await fetchMessages(fetchPage, chatId, job)).reverse();
-    const turns = turnsOf(all);
+    const turns = storyTurns(all);
     const total = turns.length ? turns[turns.length - 1] : 0;
     job.log(`전체 ${total}턴(${all.length}개 메시지) 중 ${start}~${end}턴 추출`);
     if (start > total) {
