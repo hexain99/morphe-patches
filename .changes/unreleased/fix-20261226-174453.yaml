@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - External image gallery:** Fix image addresses with parentheses or an apostrophe, such as idle(1).webp, being cut so that images stayed blurred with `스포일러 방지` on'
+time: 2026-12-26T17:44:53.938080251Z

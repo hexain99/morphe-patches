@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - Lore injector:** Close only the lore injector''s own screen when a cloud merge or an entry version restore ends, not the screen on top'
+time: 2026-12-26T17:45:03.973145267Z

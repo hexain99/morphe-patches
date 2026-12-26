@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix leftover background notifications after a crash and SQL starting with a comment that holds a word such as "end" being refused'
+time: 2026-12-26T17:44:52.93421562Z

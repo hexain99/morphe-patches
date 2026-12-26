@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - Chat mode prompts:** Keep the stored mode prompts when they cannot be read at start, so choosing `붙일 위치` or typing a prompt no longer replaces them'
+time: 2026-12-26T17:44:57.952554757Z

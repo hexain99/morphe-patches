@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - External image gallery:** Fix false draft warnings for percent-encoded addresses, a variable name staying refused after its variable is removed, and a new variable not joining the last template, and stop the viewer rebuilding the gallery for every image when dragging its strip'
+time: 2026-12-26T17:44:55.945209778Z

@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Save the limit when a number typed in a setting is above it, and show the saved value again when an empty or too small box loses focus'
+time: 2026-12-26T17:44:51.92992473Z

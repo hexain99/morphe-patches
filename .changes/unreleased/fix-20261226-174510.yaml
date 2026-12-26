@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - Hyperthymesia:** Ask again, without counting a failure, when memories change while a learning request is out, so automatic learning is no longer paused and `지금 배우기` no longer ends early'
+time: 2026-12-26T17:45:10.998536716Z

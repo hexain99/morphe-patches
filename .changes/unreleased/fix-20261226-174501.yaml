@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - Lore injector:** Use DeepSeek''s default model for the rerank, scene judge, and refiner when switching to DeepSeek, instead of a model name typed for another provider'
+time: 2026-12-26T17:45:01.966470924Z

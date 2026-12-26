@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - Spending statistics:** Fix opening the statistics page twice with two quick presses, where closing one emptied the other'
+time: 2026-12-26T17:45:18.02222248Z
