@@ -175,9 +175,9 @@ export interface Semantic {
   focus(chatId: string): void;
   /** Stores the AI connection a cloud pack is sent on, by its ID, for every room. Rejects when it cannot be stored. */
   connect(packId: string, credential: string): Promise<void>;
-  /** Clears the pack's error and gives vectors again to the rooms that chose it. */
+  /** Tries again what the pack failed at: downloads it when it is not here, or gives vectors to the rooms that chose it. */
   retry(packId: string): void;
-  /** Forgets the room's entries. Its choice stays. */
+  /** The room stopped using the plugin: forgets its entries, and encodes no more of them. */
   close(chatId: string): void;
   /**
    * Whether rooms find memories by semantic search, and never by their words: a pack is chosen, or
@@ -495,11 +495,11 @@ export function createSemantic(deps: SemanticDeps): Semantic {
           let done = total - left.length;
           /**
            * Whether the room still finds by this pack on the same connection and has not shown other
-           * entries since, closed or not, and the player did not open a room that waits for vectors:
-           * otherwise the rest is worked out for nothing, or after that room.
+           * entries since or stopped using the plugin, and the player did not open a room that waits
+           * for vectors: otherwise the rest is worked out for nothing, or after that room.
            */
           const current = () =>
-            (rooms.get(chatId) ?? entries) === entries &&
+            rooms.get(chatId) === entries &&
             packOf() === pack &&
             connections.get(pack.id) === credential &&
             !yields();
@@ -635,13 +635,14 @@ export function createSemantic(deps: SemanticDeps): Semantic {
             indexed.forEach((listener) => listener(chatId));
           }
         } catch (error) {
+          deps.warn(`Cannot encode memories with ${pack.id}: ${errorMessage(error)}`);
+          // A failure on a connection the player replaced meanwhile says nothing of the new one.
+          if (connections.get(pack.id) !== credential || asked.has(chatId)) {
+            continue;
+          }
           // The room the player opened meanwhile gets a try of its own, as when it is opened after the failure.
           if (!yields() && !asked.size) {
             failed.add(pack.id);
-          }
-          deps.warn(`Cannot encode memories with ${pack.id}: ${errorMessage(error)}`);
-          if (asked.has(chatId)) {
-            continue;
           }
           patch(pack.id, { error: errorMessage(error).split('\n')[0] });
           deps.alert(`${pack.title} — ${errorMessage(error).split('\n')[0]}`);
@@ -738,7 +739,7 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     void work();
   }
 
-  return {
+  const semantic: Semantic = {
     state() {
       if (state.available === null) {
         return state;
@@ -793,6 +794,10 @@ export function createSemantic(deps: SemanticDeps): Semantic {
         const have = await host.files(packId);
         for (file of pack.files) {
           if (have[file.name] !== file.bytes) {
+            // The host stops only a file on its way.
+            if (download.stopped) {
+              throw new Error('The download was stopped');
+            }
             await host.download(
               `${deps.packsUrl}/${packId}/${file.name}`,
               packId,
@@ -904,6 +909,12 @@ export function createSemantic(deps: SemanticDeps): Semantic {
     },
 
     retry(packId) {
+      if (
+        state.packs.some(({ pack, installed }) => pack.id === packId && !pack.cloud && !installed)
+      ) {
+        void semantic.download(packId);
+        return;
+      }
       failed.delete(packId);
       patch(packId, { error: undefined });
       void started.then(() => work());
@@ -940,12 +951,17 @@ export function createSemantic(deps: SemanticDeps): Semantic {
         return null;
       }
       try {
-        const encoded = await encode(
-          pack,
-          texts.map((text) => pack.queryPrefix + text),
-        );
-        if (packOf() !== pack) {
-          return null;
+        const encoded: Array<Array<number>> = [];
+        for (let at = 0; at < texts.length; at += CLOUD_BATCH) {
+          encoded.push(
+            ...(await encode(
+              pack,
+              texts.slice(at, at + CLOUD_BATCH).map((text) => pack.queryPrefix + text),
+            )),
+          );
+          if (packOf() !== pack) {
+            return null;
+          }
         }
         return encoded.map((vector) => {
           const asked = unit(vector);
@@ -1009,4 +1025,5 @@ export function createSemantic(deps: SemanticDeps): Semantic {
       return () => indexed.delete(listener);
     },
   };
+  return semantic;
 }

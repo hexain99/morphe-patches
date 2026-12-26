@@ -25,6 +25,7 @@ import { isChangedMemory, isStaleHead } from '../store/graph.ts';
 import type { Collection, Rule } from '../store/graph.ts';
 import type { Amendment, Cited } from '../store/facts.ts';
 import { MEMORY_FORMAT } from '../store/backup.ts';
+import type { ReviewReport } from '../learn/learner.ts';
 import type { Changelog, EntryChange, LogItem } from '../store/changelog.ts';
 import { wikiRules } from '../wiki-rules.ts';
 import type { PageRules } from '../wiki-rules.ts';
@@ -122,6 +123,12 @@ const AGENT_NOTE =
 const TURNS_LABEL = '몇 턴마다 배울지(턴)';
 const MODEL_TITLE = '모든 채팅 공통';
 const LEARN_NOW_TITLE = '지금 배우기';
+const REVIEW_TITLE = '기존 기억 다시 살펴보기';
+const REVIEW_ACTION = '다시 살펴보기';
+const REVIEW_NOTE =
+  '이 채팅에서 배운 기억을 AI가 처음부터 모두 읽고, 이야기가 바꾼 인물의 문장과 늘 붙는 기억을 정리합니다. 대화 메시지를 다시 배우지는 않아, 기억에 없는 일은 되살리지 못합니다. 직접 고친 문장과 직접 정한 목록은 그대로 둡니다.';
+const REVIEW_COST =
+  '기억 100개마다 한 번 요청합니다. 에이전트 학습을 켰다면 AI가 끝낼 때까지 요청이 더 늘 수 있습니다.';
 const HOLD_BACK_LABEL = '지금 배우기에서 최근 제외(턴)';
 const DECIDER_LABEL = '판단 모델 연결';
 const DECIDER_NOTE =
@@ -375,7 +382,23 @@ function useLearning(app: App, chatId: string) {
   return { choice, status };
 }
 
-/** How far the room has learned, and learning what waits now. Whether and how it learns are on the room's and the shared screen. */
+/** What a review did, for the player. */
+function reviewedText(done: ReviewReport): string {
+  if (done.state === 'stopped') {
+    return '멈췄습니다. 기억은 그대로입니다.';
+  }
+  if (done.state === 'failed') {
+    return done.why;
+  }
+  const did = [
+    done.characters && `인물 문장 ${done.characters}개를 고쳐 썼습니다.`,
+    done.added && `늘 붙는 기억에 ${done.added}개를 넣었습니다.`,
+    done.removed && `늘 붙는 기억에서 ${done.removed}개를 뺐습니다.`,
+  ].filter(Boolean);
+  return `기억 ${done.read}개를 살펴봤습니다. ${did.length ? did.join(' ') : '바꿀 것이 없었습니다.'}`;
+}
+
+/** How far the room has learned, learning what waits now, and reviewing what it remembers. Whether and how it learns are on the room's and the shared screen. */
 function Learning(props: RoomParams) {
   const { app, chatId } = props;
   const { Button, Progress, View } = crack();
@@ -383,6 +406,7 @@ function Learning(props: RoomParams) {
   const { choice, status } = useLearning(app, chatId);
   const { loaded, credentials } = useCredentials(app);
   const [ran, setRan] = useState('');
+  const [reviewed, setReviewed] = useState<ReviewReport | null>(null);
   const learnNow = () => {
     setRan('');
     act(() =>
@@ -395,8 +419,12 @@ function Learning(props: RoomParams) {
         ),
     );
   };
-  const run = status.run;
-  const learning = !!run || status.state === 'working';
+  const review = () => {
+    setReviewed(null);
+    act(() => app.learner.review(chatId).then(setReviewed));
+  };
+  const { run, review: reviewing } = status;
+  const learning = !reviewing && (!!run || status.state === 'working');
   const progress = learning
     ? '배우는 중입니다.'
     : status.state === 'idle'
@@ -414,7 +442,7 @@ function Learning(props: RoomParams) {
         ) : null}
         {choice ? (
           <Fragment>
-            {run ? (
+            {learning && run ? (
               <View gap={6}>
                 <Progress value={run.total ? (100 * run.learned) / run.total : 0} />
                 <Note
@@ -425,7 +453,7 @@ function Learning(props: RoomParams) {
                   }
                 />
               </View>
-            ) : progress ? (
+            ) : progress && !reviewing ? (
               <Note
                 text={progress}
                 tone={learning || status.state === 'idle' ? undefined : 'error'}
@@ -436,7 +464,7 @@ function Learning(props: RoomParams) {
               size="default"
               fullWidth
               label={
-                run
+                learning && run
                   ? run.stopped
                     ? '멈추는 중...'
                     : '멈추기'
@@ -444,13 +472,46 @@ function Learning(props: RoomParams) {
                     ? '배우는 중...'
                     : LEARN_NOW_TITLE
               }
-              disabled={!owned || (run ? run.stopped : learning)}
+              disabled={!owned || !!reviewing || (run ? run.stopped : learning)}
               onPress={run ? () => app.learner.stop(chatId) : learnNow}
             />
             {ran && !learning ? <Note text={ran} tone="ok" /> : null}
           </Fragment>
         ) : null}
       </Section>
+      {choice ? (
+        <Section title={REVIEW_TITLE}>
+          <Note text={REVIEW_NOTE} />
+          {reviewing ? (
+            <View gap={6}>
+              <Progress value={reviewing.total ? (100 * reviewing.done) / reviewing.total : 0} />
+              <Note
+                text={
+                  reviewing.total
+                    ? `${reviewing.total}번 중 ${reviewing.done}번 살펴봤습니다. 끝까지 살펴본 뒤 한꺼번에 저장합니다.`
+                    : '살펴볼 기억을 세는 중입니다.'
+                }
+              />
+            </View>
+          ) : (
+            <Note text={REVIEW_COST} />
+          )}
+          <Button
+            variant="outline"
+            size="default"
+            fullWidth
+            label={reviewing ? (reviewing.stopped ? '멈추는 중...' : '멈추기') : REVIEW_ACTION}
+            disabled={!owned || learning || !!reviewing?.stopped}
+            onPress={reviewing ? () => app.learner.stop(chatId) : review}
+          />
+          {reviewed && !reviewing ? (
+            <Note
+              text={reviewedText(reviewed)}
+              tone={reviewed.state === 'failed' ? 'error' : 'ok'}
+            />
+          ) : null}
+        </Section>
+      ) : null}
       <Section title={MODEL_TITLE}>
         <LinkRow
           label={SHARED_ROW}
@@ -937,7 +998,7 @@ function Backup(props: SharedParams) {
     );
     work()
       .then(
-        (text) => text && setResult({ text, ok: true }),
+        (text) => setResult(text ? { text, ok: true } : null),
         (error: unknown) => setResult({ text: errorMessage(error), ok: false }),
       )
       .finally(() => setBusy(false));
@@ -1533,6 +1594,12 @@ function MemoryEditor(
   const [body, setBody] = useState(known?.body || '');
   const [phaseValue, setPhaseValue] = useState(phase?.value || '');
   const [value, setValue] = useState(known?.value || '');
+  /** The text as the last choice of a holder or place left it, and the text it was made from. */
+  const [renamed, setRenamed] = useState<{
+    title: string;
+    body: string;
+    from: { value: string; title: string; body: string };
+  } | null>(null);
   const [cues, setCues] = useState(props.cited?.cues || []);
   const [typed, setTyped] = useState('');
   if (!known) {
@@ -1554,11 +1621,16 @@ function MemoryEditor(
     setTyped('');
   };
   const changeValue = (next: string) => {
-    const [before, after] = [titleOf(value), titleOf(next)];
-    if (before && after) {
-      setBody(body.split(before).join(after));
-      setTitle(title.split(before).join(after));
-    }
+    // A second choice starts from the text before the first, unless the player wrote in it since.
+    const from =
+      renamed?.title === title && renamed.body === body ? renamed.from : { value, title, body };
+    const [before, after] = [titleOf(from.value), titleOf(next)];
+    const rename = (text: string) =>
+      before && after && from.value !== next ? text.split(before).join(after) : text;
+    const to = { title: rename(from.title), body: rename(from.body) };
+    setTitle(to.title);
+    setBody(to.body);
+    setRenamed({ from, ...to });
     setValue(next);
   };
   const unnamed =
@@ -1776,6 +1848,7 @@ const graphScreen = defineScreen<GraphParams>('hyperthymesia/graph', (props) => 
 const CAUSES: Record<LogItem['cause'], string> = {
   learn: '자동 학습',
   learn_now: '지금 배우기',
+  review: REVIEW_TITLE,
   edit: EDITED,
   delete: '삭제',
   restore: '되돌리기',
@@ -2388,13 +2461,15 @@ function RulePage(props: RuleParams & { back: () => void }) {
   if (!state) {
     return null;
   }
-  return (
-    <RuleEditor
-      {...props}
-      collection={state.collection}
-      rule={state.rules.find((rule) => rule.nodeId === props.nodeId)}
-    />
-  );
+  const rule = state.rules.find((each) => each.nodeId === props.nodeId);
+  if (props.nodeId && !rule) {
+    return (
+      <Section>
+        <Note text="이 규칙은 모음의 새 버전에서 삭제되어 고칠 수 없습니다." />
+      </Section>
+    );
+  }
+  return <RuleEditor {...props} collection={state.collection} rule={rule} />;
 }
 
 const ruleScreen = defineScreen<RuleParams>('hyperthymesia/rule', (props) => (

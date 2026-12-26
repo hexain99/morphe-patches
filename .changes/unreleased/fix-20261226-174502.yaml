@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - Lore injector:** Leave the refiner''s own prompt empty when it is emptied, instead of filling it with the built-in prompt'
+time: 2026-12-26T17:45:02.969812114Z

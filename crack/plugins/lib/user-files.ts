@@ -6,7 +6,7 @@ import { isRecord, text } from './util.ts';
 import { native } from './react.ts';
 
 export interface UserFiles {
-  /** Lets the user pick a file, and resolves to its name and text, or to null when they back out. */
+  /** Lets the user pick a file, and resolves to its name and text without a byte order mark, or to null when they back out. */
   openText(): Promise<{ name: string; text: string } | null>;
   /** Saves text to the Download folder, and resolves to where it is, which has another name when `name` was taken. */
   saveText(name: string, text: string, mimeType: string): Promise<string>;
@@ -82,7 +82,7 @@ export function nativeUserFiles(): UserFiles {
       }
       const path = decodeURIComponent(text(copy.localUri).slice('file://'.length));
       try {
-        return { name, text: await palace.native.readFile(path) };
+        return { name, text: (await palace.native.readFile(path)).replace(/^\uFEFF/, '') };
       } finally {
         await palace.native.deleteFile(path).catch(() => false);
       }

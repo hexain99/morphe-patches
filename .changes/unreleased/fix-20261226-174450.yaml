@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix blocks staying in messages after an edit whose answer never arrived or when edits overlap'
+time: 2026-12-26T17:44:50.926570557Z

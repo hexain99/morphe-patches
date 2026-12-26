@@ -4,7 +4,7 @@
 // Turn N is the story's Nth reply since the chat started. A reply answers the turn named by its
 // parentTurnId: regenerated replies share it, so they keep the number of the reply they replace, and a
 // pull-to-continue reply has a new one, so it is a new turn. The opening message has no parentTurnId
-// and is not a turn. Neither are a Plot event's direction and entry messages, which are no replies.
+// and is not a turn. A turn the player deletes no longer counts. Neither are a Plot event's direction and entry messages, which are no replies.
 // Character chats are left alone.
 //
 // In Crack:
@@ -51,13 +51,20 @@ import {
   STORY_ADVANCED_SETTINGS_TITLE,
 } from '../../lib/chat-screen.ts';
 import { crackIcon, findDesignSystem } from '../../lib/crack.ts';
-import { createCrackChat, isReply, nativeCrackRequest } from '../../lib/crack-chat.ts';
+import {
+  createCrackChat,
+  isReply,
+  nativeCrackRequest,
+  storyTurns,
+  watchDeletions,
+} from '../../lib/crack-chat.ts';
 import type { GetChatMessageList, StoryMessage as Message } from '../../lib/crack-chat.ts';
 import { openDatabase } from '../../lib/database.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
 import { createSettingsStore } from '../../lib/settings.ts';
 import { cursorTrail, errorMessage, formatCount, isFunction, isRecord } from '../../lib/util.ts';
-import { costFinder, pricedReplies, startedAt, usageHistory } from './costs.ts';
+import { startedAt } from '../../lib/usage-history.ts';
+import { costFinder, pricedReplies, usageHistory } from './costs.ts';
 import { migrations } from './migrations.ts';
 import { replyCost } from './schema.ts';
 import { eq } from 'drizzle-orm/sql';
@@ -88,6 +95,8 @@ interface ChatState {
   /** Newest first. */
   messages: Array<Message>;
   ids: Set<string>;
+  /** The messages the player deleted, which count as no turn. */
+  deleted: Set<string>;
   synced: boolean;
   syncing: boolean;
   failedAt: number;
@@ -231,6 +240,7 @@ palace.plugin({
         chat = {
           messages: [],
           ids: new Set(),
+          deleted: new Set(),
           synced: false,
           syncing: false,
           failedAt: 0,
@@ -249,21 +259,22 @@ palace.plugin({
     }
 
     function renumber(chatId: string, chat: ChatState) {
-      let turn = 0;
+      const messages = chat.messages.filter(({ _id }) => !chat.deleted.has(_id)).reverse();
+      const turns = storyTurns(messages);
+      let count = 0;
       let changed = false;
-      const seen = new Set<string>();
-      for (const message of chat.messages.slice().reverse()) {
-        if (!isReply(message) || seen.has(message.parentTurnId)) {
+      for (const [index, message] of messages.entries()) {
+        if (!isReply(message)) {
           continue;
         }
-        seen.add(message.parentTurnId);
-        turn++;
+        const turn = turns[index];
+        count = Math.max(count, turn);
         if (turnNumbers.get(message.parentTurnId) !== turn) {
           turnNumbers.set(message.parentTurnId, turn);
           changed = true;
         }
       }
-      logger.log(`Chat ${chatId}: ${chat.messages.length} messages, ${turn} turns`);
+      logger.log(`Chat ${chatId}: ${chat.messages.length} messages, ${count} turns`);
       if (changed) {
         notify();
       }
@@ -456,6 +467,22 @@ palace.plugin({
         }
       }
     }
+
+    onCleanup(
+      watchDeletions(
+        (message) => logger.warn(message),
+        (chatId, messageId) => {
+          const chat = chats.get(chatId);
+          if (!chat) {
+            return;
+          }
+          chat.deleted.add(messageId);
+          if (chat.synced) {
+            renumber(chatId, chat);
+          }
+        },
+      ),
+    );
 
     hookFunction<{ useGetEpisodeChatMessageList: UseMessageList }>(
       { onCleanup },

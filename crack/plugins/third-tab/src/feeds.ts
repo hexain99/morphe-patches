@@ -44,10 +44,13 @@ interface Creator {
 
 /**
  * A page of the merged list. `feeds` is named as in Crack's own pages, since Crack's likes and polls
- * change the posts they find there.
+ * change the posts they find there: the first copy of a post in the list's pages. So it holds the
+ * posts of `rest` too, after the page's own, and a post shows as its first copy (shownFeeds).
  */
 export interface MergedPage {
   feeds: ReadonlyArray<Feed>;
+  /** How many of `feeds`, from the start, are the page's own. */
+  shown: number;
   /** How many posts the creators have in all. */
   totalCount: number;
   /** How many creators' feeds could not be read. */
@@ -101,19 +104,30 @@ const readFeed = (
   params: { userId: string; sort: Sort; limit: number; cursor?: string },
 ): Promise<FeedPage> => api.get('/feeds', { params });
 
-/** The page that starts with the first of the creators' next posts. */
+/**
+ * The page that starts with the first of the creators' next posts. A creator whose feed cannot be
+ * read on ends with the posts read so far, unless `onError` throws. It is not called for one who left.
+ */
 async function merge(
   api: CrackApi,
   sort: Sort,
   creators: ReadonlyArray<Creator>,
-): Promise<Pick<MergedPage, 'feeds' | 'rest'>> {
+  onError: (error: unknown) => void,
+): Promise<Pick<MergedPage, 'feeds' | 'shown' | 'rest'>> {
   const readOn = async (creator: Creator): Promise<Creator> => {
     const { userId, posts, cursor } = creator;
     if (posts.length || cursor === null) {
       return creator;
     }
-    const page = await readFeed(api, { userId, sort, limit: PAGE, cursor });
-    return { userId, posts: page.feeds, cursor: page.nextCursor };
+    try {
+      const page = await readFeed(api, { userId, sort, limit: PAGE, cursor });
+      return { userId, posts: page.feeds, cursor: page.nextCursor };
+    } catch (error) {
+      if (!isNotFound(error)) {
+        onError(error);
+      }
+      return { userId, posts, cursor: null };
+    }
   };
 
   const feeds: Array<Feed> = [];
@@ -127,7 +141,24 @@ async function merge(
     const left = await readOn({ ...next, posts: next.posts.slice(1) });
     rest = rest.flatMap((each) => (each !== next ? [each] : left.posts.length ? [left] : []));
   }
-  return { feeds, rest };
+  return {
+    feeds: [...feeds, ...rest.flatMap(({ posts }) => posts)],
+    shown: feeds.length,
+    rest,
+  };
+}
+
+/** The posts to show of the list's pages, as Crack last changed them. */
+export function shownFeeds(pages: ReadonlyArray<MergedPage>): Array<Feed> {
+  const first = new Map<string, Feed>();
+  for (const feed of pages.flatMap(({ feeds }) => feeds)) {
+    if (!first.has(feed._id)) {
+      first.set(feed._id, feed);
+    }
+  }
+  return pages.flatMap(({ feeds, shown }) =>
+    feeds.slice(0, shown).map((feed) => first.get(feed._id) ?? feed),
+  );
 }
 
 /**
@@ -167,14 +198,18 @@ export async function firstPage(
   if (errors.length && !creators.length) {
     throw errors[0];
   }
-  return { ...(await merge(api, sort, creators)), totalCount, failed: errors.length };
+  const page = await merge(api, sort, creators, (error) => errors.push(error));
+  return { ...page, totalCount, failed: errors.length };
 }
 
-/** The page after `page`. */
+/** The page after `page`. Rejects when a creator's feed cannot be read on, so that it can be tried again. */
 export async function pageAfter(
   api: CrackApi,
   { rest, totalCount, failed }: MergedPage,
   sort: Sort,
 ): Promise<MergedPage> {
-  return { ...(await merge(api, sort, rest)), totalCount, failed };
+  const page = await merge(api, sort, rest, (error) => {
+    throw error;
+  });
+  return { ...page, totalCount, failed };
 }

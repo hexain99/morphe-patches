@@ -62,7 +62,7 @@ Because a link is followed regardless of whether the draft touches its target, t
 - Once the draft has rested 600 ms past the usual 150 ms (750 ms total), the draft and the linked reminders go in one request, one yes-or-no question each, by criteria the player may change ([Prompts](settings.md#prompts)).
 - The request uses the chosen "판단 모델" when valid for that provider, or else the connection's default decision model.
 - Only reminders scored at least 0.5 show. Until the answer arrives, no linked reminder shows that did not [already show](#while-recall-is-pending), and when it fails, none shows; directly recalled reminders show as before.
-- Typing again cancels the request. Answers are cached for that exact draft and reused by a reroll of the same text.
+- Typing again cancels the request. The last answers are kept for that exact text, also of a suggested reply, and a reroll reuses them until a setting of the check changes.
 - This check sends the draft off the device (cloud encoder packs also send drafts off the device; see [Data sent to cloud models](data-sent.md)).
 
 ### Recalling by the AI's last reply

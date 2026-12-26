@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix a reroll or autoPlay sent right after a stop leaving a block in the player''s message for good'
+time: 2026-12-26T17:44:49.923291115Z

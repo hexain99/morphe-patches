@@ -3,7 +3,7 @@
 // which adds the login token and refreshes it, so no plugin handles the token.
 import type { QueryClient } from '@tanstack/react-query';
 import type { ChatKind } from './chat-screen.ts';
-import { crackExport } from './modules.ts';
+import { crackExport, watchCrackCall } from './modules.ts';
 import { cursorTrail, errorMessage, isRecord, sleep } from './util.ts';
 
 /** A stored message as Crack's API gives it. */
@@ -40,6 +40,25 @@ export const isReply = <M extends { role: string; kind?: string; parentTurnId?: 
 ): message is M & { parentTurnId: string } =>
   message?.role === 'assistant' && !!message.parentTurnId && !isEventMessage(message);
 
+/**
+ * The turn of each of a story chat's messages, all of them from the chat's start, oldest first. Turn N
+ * is the Nth reply. Regenerated replies share their parentTurnId, and so their turn. A message that is
+ * not a reply leads up to the next one.
+ */
+export function storyTurns(
+  messages: ReadonlyArray<{ role: string; kind?: string; parentTurnId?: string }>,
+): Array<number> {
+  const turnOfReply = new Map<string, number>();
+  return messages.map((message) => {
+    if (!isReply(message)) {
+      return turnOfReply.size + 1;
+    }
+    const turn = turnOfReply.get(message.parentTurnId) ?? turnOfReply.size + 1;
+    turnOfReply.set(message.parentTurnId, turn);
+    return turn;
+  });
+}
+
 /** Crack's request for a page of a story chat's messages (module 4986). */
 export type GetChatMessageList = (params: {
   chatId: string;
@@ -49,11 +68,6 @@ export type GetChatMessageList = (params: {
 }) => Promise<
   { messages?: Array<StoryMessage | null>; nextCursor?: string | null } | null | undefined
 >;
-
-/** How long after its start a reply can be charged for. */
-export const CHARGE_WINDOW_MS = 3 * 60 * 1000;
-/** A reply's start is rounded down to the second: the reply started less than this after it. */
-export const START_PRECISION_MS = 1000;
 
 /** Where the player's newest message is among messages oldest first, or -1. */
 export const lastOfPlayer = (messages: ReadonlyArray<{ role: string; kind?: string }>): number =>
@@ -207,15 +221,12 @@ const isIdentified = (value: Json): value is Identified =>
   typeof value._id === 'string' || typeof value._id === 'number';
 const isChatProfiles = (value: Json): value is ChatProfiles => Array.isArray(value.chatProfiles);
 
-/** The memory items of a response: its `data`, or the `summaries` in it. Empty unless the request succeeded. */
+/** The memory items of a response, which is a list or holds `summaries`, also inside a wrapper (payload). */
 function summariesOf(body: unknown): Array<unknown> {
-  if (!isRecord(body) || body.result !== 'SUCCESS') {
-    return [];
+  if (Array.isArray(body)) {
+    return body;
   }
-  if (Array.isArray(body.data)) {
-    return body.data;
-  }
-  return isRecord(body.data) && Array.isArray(body.data.summaries) ? body.data.summaries : [];
+  return isRecord(body) ? summariesOf(body.summaries ?? body.data) : [];
 }
 
 /**
@@ -289,15 +300,15 @@ export function createCrackChat(
 ): CrackChat {
   const kinds = new Map<string, ChatKind>();
 
-  /** Calls the chat's API, trying the other chat product when the first does not know the chat. */
+  /** Calls the chat's API. While its kind is not known, tries the other chat product when the first does not know the chat. */
   async function chatRequest(
     method: 'get' | 'patch',
     chatId: string,
     suffix: string,
     data?: Record<string, unknown>,
   ): Promise<unknown> {
-    const first = kinds.get(chatId) || 'episode';
-    const order: Array<ChatKind> = [first, first === 'episode' ? 'character' : 'episode'];
+    const known = kinds.get(chatId);
+    const order: Array<ChatKind> = known ? [known] : ['episode', 'character'];
     let lastError: unknown = new Error('채팅방 API 후보가 없습니다.');
     for (const kind of order) {
       try {
@@ -594,6 +605,33 @@ export function nativeShowMessage(): ShowMessage {
     }
     return shown;
   };
+}
+
+/**
+ * Watches the player's deletions of a story chat's stored messages. Crack sends one with
+ * deleteChatMessage({ chatId, messageId }), a DELETE of /v3/chats/<chatId>/messages/<messageId>
+ * (modules 8152 and 8153). It can take other messages with it, such as those of a story event, and
+ * then resolves to their IDs as `cascadeDeletedMessageIds`. `deleted` is called once for each message
+ * the server deleted. Returns the undo.
+ */
+export function watchDeletions(
+  warn: (message: string) => void,
+  deleted: (chatId: string, messageId: string) => void,
+): () => void {
+  return watchCrackCall('deleteChatMessage', warn, ({ chatId, messageId }, answer) => {
+    if (typeof chatId !== 'string' || typeof messageId !== 'string') {
+      return;
+    }
+    const cascaded: Array<unknown> =
+      isRecord(answer) && Array.isArray(answer.cascadeDeletedMessageIds)
+        ? answer.cascadeDeletedMessageIds
+        : [];
+    for (const id of new Set([messageId, ...cascaded])) {
+      if (typeof id === 'string') {
+        deleted(chatId, id);
+      }
+    }
+  });
 }
 
 /** Crack's API client on the device: the `ApiInstance` export of its API module, one client per backend. */

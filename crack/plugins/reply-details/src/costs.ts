@@ -1,12 +1,8 @@
 // What a reply cost, from the account's usage history (크래커 이용 내역).
 //
-// GET /cash/history?type=consumed&limit=20&page=N on Crack's CrackCash API lists every charge of the
-// account, newest first, at most 20 a page: { kind: "chat", date, title, balance: { total } }, where
-// title is the story's name. A charge does not name its chat or message. It is made when a reply is
-// finished, while the reply's ID holds when it was started, and a chat writes one reply at a time, so
-// a reply's charge is the first one of its story after its start. In 895 replies of one account, all
-// charges but one came within 90 seconds. Chats of the same story written to at the same time can be
-// mistaken for each other.
+// A charge names its story, but not its chat or message (lib/usage-history.ts). A chat writes one reply
+// at a time, so a reply's charge is the first one of its story after its start. Chats of the same story
+// written to at the same time can be mistaken for each other.
 //
 // The ID holds the start rounded down to the second, so a charge from that second can be the reply's
 // or the one before's. It goes to the one before, unless that one has an earlier charge or is too old.
@@ -14,11 +10,15 @@
 // An account can have thousands of charges a month, so the page of a reply's time is searched for by
 // halving instead of reading all pages before it. New charges only push older ones to later pages, so
 // a later search for an older reply goes on from the page an earlier one ended at.
-import { CHARGE_WINDOW_MS, START_PRECISION_MS } from '../../lib/crack-chat.ts';
 import type { CrackRequest } from '../../lib/crack-chat.ts';
+import {
+  CHARGE_WINDOW_MS,
+  requestUsagePage,
+  START_PRECISION_MS,
+  startedAt,
+  USAGE_PAGE_SIZE,
+} from '../../lib/usage-history.ts';
 import { isRecord } from '../../lib/util.ts';
-
-const PAGE_SIZE = 20;
 
 interface Charge {
   at: number;
@@ -37,11 +37,6 @@ export interface PricedReply {
   end: number;
   /** The chat's reply before this one, which a charge from this one's first second can belong to. */
   previous?: PricedReply;
-}
-
-/** When a message was started: its ID is a MongoDB ObjectId. Undefined for a temporary ID. */
-export function startedAt(id: string): number | undefined {
-  return /^[0-9a-f]{24}$/i.test(id) ? Number.parseInt(id.slice(0, 8), 16) * 1000 : undefined;
 }
 
 /** The replies of one chat that Crack has stored, newest first. */
@@ -74,11 +69,7 @@ function toCharge(row: unknown): Charge {
 
 export function usageHistory(request: CrackRequest): ReadPage {
   return async (page) => {
-    const body = await request('CrackCash', 'get', '/cash/history', {
-      limit: PAGE_SIZE,
-      page,
-      type: 'consumed',
-    });
+    const body = await requestUsagePage(request, page);
     // Crack's client may already have unwrapped {result, data}.
     const rows = isRecord(body) ? body.data : body;
     if (!Array.isArray(rows)) {
@@ -115,7 +106,7 @@ async function findCosts(
   /** Whether the pages up to this one hold every charge since `time`. */
   const reaches = async (number: number, time: number) => {
     const page = await read(number);
-    return page.length < PAGE_SIZE || page[page.length - 1].at < time;
+    return page.length < USAGE_PAGE_SIZE || page[page.length - 1].at < time;
   };
 
   // A page that reaches the last start looked for. Older charges are on it or further on.

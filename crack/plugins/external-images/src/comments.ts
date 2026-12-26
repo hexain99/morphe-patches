@@ -66,13 +66,17 @@ function commentsIn(body: unknown): { comments: Array<Comment>; nextCursor: unkn
   return null;
 }
 
-const URL_IN_TEXT = /https?:\/\/[^\s<>"'`()[\]|\\^]+/g;
+/** An address, with closed parentheses, and with apostrophes inside a word, since one may also quote it. */
+const URL_IN_TEXT =
+  /https?:\/\/(?:[^\s<>"'`()[\]|\\^]|'(?=[A-Za-z0-9])|\([^\s<>"'`()[\]|\\^]*\))+/g;
 
-/** The addresses in a text, each once, without the punctuation a sentence puts after one. */
+/** The addresses in a text, each once, without the punctuation or the note in parentheses that a text puts after one. */
 export function urlsIn(text: string): Array<string> {
   const urls: Array<string> = [];
   for (const found of text.match(URL_IN_TEXT) ?? []) {
-    const url = found.replace(/[.,;:!?~*_]+$/, '');
+    const url = found
+      .replace(/(\.[a-z]+)\([^()]*\)[.,;:!?~*_]*$/i, '$1')
+      .replace(/[.,;:!?~*_]+$/, '');
     if (!/[{}]/.test(url) && !urls.includes(url)) {
       urls.push(url);
     }

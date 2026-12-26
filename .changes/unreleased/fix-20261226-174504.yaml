@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - Lore injector:** Fix failed saves not being retried, the Gemini model being asked of an OpenAI-compatible server, replies rated exactly 29, 57, or 58 percent, and several status texts'
+time: 2026-12-26T17:45:04.976573039Z

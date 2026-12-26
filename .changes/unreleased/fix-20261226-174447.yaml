@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Use the new connection''s default model, not the old model''s name, when the connection a feature used is removed and another is chosen'
+time: 2026-12-26T17:44:47.916203621Z

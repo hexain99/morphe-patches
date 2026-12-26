@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix AI sign-in renewal races, endpoint addresses with a query such as Azure''s api-version, Gemini 2.5 thinking budgets, reasoning kept when typing a model name, and the quota shown one percent too low'
+time: 2026-12-26T17:44:48.919685034Z

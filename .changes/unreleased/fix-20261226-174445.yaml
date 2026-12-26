@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Stop asking for a new sign-in when the ChatGPT or Google sign-in server cannot be reached, and retry the call instead'
+time: 2026-12-26T17:44:45.908817305Z

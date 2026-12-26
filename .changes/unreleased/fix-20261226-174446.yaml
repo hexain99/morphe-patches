@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Read the error OpenRouter sends with HTTP 200, retry when that may help, and log what OpenRouter said'
+time: 2026-12-26T17:44:46.912520326Z

@@ -464,7 +464,10 @@ export function createApp(
       near: semantic && ((entries, texts) => semantic.passages(entries, texts)),
       semantic: semantic && (() => semantic.on()),
       view: sessions.view,
-      tail: (chatId) => learner.tail(chatId),
+      tail: (chatId, turnId) =>
+        learner
+          .tail(chatId)
+          .flatMap((line) => (turnId && line.turnId === turnId ? [] : [line.text])),
       warn,
       log: platform.log || (() => {}),
     });
