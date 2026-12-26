@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - Hyperthymesia:** Encode every memory a chat learned, even when its screen was not open, and encode any memory still missing a vector when you return to the chat or the app'
+time: 2026-12-26T08:28:14.046637453Z
