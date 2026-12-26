@@ -6,15 +6,7 @@
 import type { AbortSignalLike } from '@azure/abort-controller';
 import { uid } from 'uid/single';
 import { isRecord } from '../../lib/util.ts';
-import {
-  cancelled,
-  isError,
-  logged,
-  missingConnection,
-  reasonWord,
-  retrying,
-  unusable,
-} from './call.ts';
+import { isError, logged, missingConnection, reasonWord, retrying, unusable } from './call.ts';
 import type { Credential } from './credentials.ts';
 import type { AiFeatureRef } from './features.ts';
 import type { CustomModel } from './models.ts';
@@ -128,9 +120,6 @@ export function createGenerate(
       return { ok: false, error: missingConnection(), usage: [], retries: 0 };
     }
     const { signal } = opts;
-    if (signal?.aborted) {
-      return { ok: false, error: cancelled(), usage: [], retries: 0 };
-    }
     let resent = 0;
     const made = providerModel({
       credential,

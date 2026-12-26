@@ -385,10 +385,7 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
       const loading = deps.loading?.();
       return loading ? loading.then(plan, plan) : plan();
     },
-    reroll(draft, base, asked) {
-      const plan = () => planned(draft, base, asked);
-      return Promise.resolve(deps.loading?.()).then(plan, plan);
-    },
+    reroll: async (draft, base, asked) => planned(draft, base, asked),
     rerolling: (room, by) =>
       supporting(room).flatMap(({ id, contributor }) => {
         try {

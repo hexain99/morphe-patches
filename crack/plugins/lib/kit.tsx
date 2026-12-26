@@ -2,9 +2,9 @@
 // the way its own settings screens put them together, so a screen reads as rows and sections.
 import { crack, findStepSlider } from './crack.ts';
 import type { GestureResponderEvent } from 'react-native';
-import type { Color } from './crack.ts';
+import type { Color, IconProps } from './crack.ts';
 import { Fragment, h, native, useEffect, useRef, useState } from './react.ts';
-import type { Node } from './react.ts';
+import type { Component, Node } from './react.ts';
 
 /** A choice as [label, value]. */
 export type Option<Value extends string = string> = [label: string, value: Value];
@@ -14,23 +14,29 @@ export type OptionGroup<Value extends string = string> = [
   options: Array<Option<Value>>,
 ];
 
+/** The heading of a section, as in Crack's settings. */
+export function SectionTitle(props: { text: string }) {
+  const { Typo } = crack();
+  return (
+    <Typo
+      accessibilityRole="header"
+      size="sm"
+      weight="semibold"
+      fontColor="lineGray2"
+      leading="none"
+    >
+      {props.text}
+    </Typo>
+  );
+}
+
 /** A block of related rows with a heading, closed by a divider as in Crack's settings. */
 export function Section(props: { title?: string; children?: Node }) {
-  const { Divider, Typo, View } = crack();
+  const { Divider, View } = crack();
   return (
     <Fragment>
       <View ph={20} pt={20} pb={16} gap={12}>
-        {props.title ? (
-          <Typo
-            accessibilityRole="header"
-            size="sm"
-            weight="semibold"
-            fontColor="lineGray2"
-            leading="none"
-          >
-            {props.title}
-          </Typo>
-        ) : null}
+        {props.title ? <SectionTitle text={props.title} /> : null}
         {props.children}
       </View>
       <Divider />
@@ -74,6 +80,31 @@ export function ButtonRow(props: { children?: Node }) {
     <View row gap={8} style={{ flexWrap: 'wrap' }}>
       {props.children}
     </View>
+  );
+}
+
+/** An icon button. The label is what a screen reader says. */
+export function IconAction(props: {
+  icon: Component<IconProps>;
+  label: string;
+  variant?: 'primary' | 'plain';
+  size?: 'large' | 'medium';
+  iconColor?: Color;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const { IconButton, ThemedIcon } = crack();
+  const { icon, label, variant = 'plain', size = 'medium', iconColor, disabled, onPress } = props;
+  return (
+    <IconButton
+      Icon={<ThemedIcon icon={icon} />}
+      variant={variant}
+      size={size}
+      iconColor={iconColor}
+      accessibilityLabel={label}
+      disabled={disabled}
+      onPress={onPress}
+    />
   );
 }
 
@@ -249,28 +280,20 @@ const THUMB = 18;
 /** How far a finger moves sideways before it drags the slider: less than Android's scroll views wait for. */
 const DRAG_START = 4;
 
-interface SliderRowProps<Value extends string> {
+/** With more steps than this, every other stop has a dot in place of its label, so none overlap. */
+const MOST_LABELED = 6;
+
+/** One choice out of a few in order, on Crack's slider with a stop for each. */
+export function SliderRow<Value extends string>(props: {
   label: string;
   desc?: string;
   value: Value;
   options: Array<Option<Value>>;
   onChange(value: Value): void;
-}
-
-/** With more steps than this, every other stop has a dot in place of its label, so none overlap. */
-const MOST_LABELED = 6;
-
-/** One choice out of a few in order, on Crack's slider with a stop for each. A Crack without the slider gets a dropdown. */
-export function SliderRow<Value extends string>(props: SliderRowProps<Value>) {
-  const StepSlider = findStepSlider();
-  return StepSlider ? <StopSlider {...props} StepSlider={StepSlider} /> : <SelectRow {...props} />;
-}
-
-function StopSlider<Value extends string>(
-  props: SliderRowProps<Value> & { StepSlider: NonNullable<ReturnType<typeof findStepSlider>> },
-) {
+}) {
   const { Typo, View } = crack();
-  const { options, StepSlider } = props;
+  const StepSlider = findStepSlider();
+  const { options } = props;
   const [value, setValue] = useState(props.value);
   const [seen, setSeen] = useState(props.value);
   const [dragged, setDragged] = useState<number | null>(null);
@@ -317,7 +340,7 @@ function StopSlider<Value extends string>(
           {shown}
         </Typo>
       </View>
-      {last > 0 ? (
+      {StepSlider && last > 0 ? (
         <View
           accessible
           accessibilityRole="adjustable"
@@ -566,14 +589,20 @@ export function DetailsDialogContent(props: {
 
 const PULSE_MS = 500;
 
-/** A pulsing note of work a plugin does in the background. The first of a row keeps to its right end. */
-export function BusyPill(props: { label: string; first: boolean }) {
-  const { Typo, View } = crack();
+/** The dot of a status that is still going: it fades and comes back. */
+export function PulsingDot() {
+  const { View } = crack();
   const [on, setOn] = useState(true);
   useEffect(() => {
     const timer = setTimeout(() => setOn(!on), PULSE_MS);
     return () => clearTimeout(timer);
   }, [on]);
+  return <View width={8} height={8} rounded={4} bg="green" style={{ opacity: on ? 1 : 0.35 }} />;
+}
+
+/** A pulsing note of work a plugin does in the background. The first of a row keeps to its right end. */
+export function BusyPill(props: { label: string; first: boolean }) {
+  const { Typo, View } = crack();
   return (
     <View
       pointerEvents="none"
@@ -586,7 +615,7 @@ export function BusyPill(props: { label: string; first: boolean }) {
       bg="card"
       style={{ marginLeft: props.first ? 'auto' : 0, paddingHorizontal: 10, paddingVertical: 4 }}
     >
-      <View width={8} height={8} rounded={4} bg="green" style={{ opacity: on ? 1 : 0.35 }} />
+      <PulsingDot />
       <Typo size="xs" leading="none" fontColor="mutedForeground" numberOfLines={1}>
         {props.label}
       </Typo>

@@ -1,7 +1,7 @@
 // 홈/주입 설정: what the injector is doing now, the quick presets, and how lore is found and injected.
 import type { App } from '../../app.ts';
 import type { Config } from '../../defaults.ts';
-import { applyPreset, PRESETS, resetSettings } from '../../lore/presets.ts';
+import { PRESETS, resetSettings } from '../../lore/presets.ts';
 import { apiMissingReason } from '../../providers/generate.ts';
 import { embeddingModels } from '../../providers/models.ts';
 import { chatKeyOf } from '../../types.ts';
@@ -210,7 +210,7 @@ function Home(props: { ui: Ui }) {
               if (!(await ui.confirm(`[${preset.name}] 설정을 적용할까요?`))) {
                 return;
               }
-              applyPreset(app.store, preset);
+              resetSettings(app.store, preset.config);
               ui.refresh();
               ui.alert('설정이 적용되었습니다.');
             }}

@@ -54,8 +54,8 @@ export interface Platform {
   watchAppState?: (listener: (active: boolean) => void) => () => void;
   /** Keeps the app running until the hold is released, also when the user leaves it. */
   keepRunning?: (title: string) => BackgroundHold;
-  /** Opens a file the user picks and saves files to the Download folder. Without it packs move only as pasted JSON. */
-  userFiles?: UserFiles;
+  /** Opens a file the user picks and saves files to the Download folder. */
+  userFiles: UserFiles;
 }
 
 /** The part of the injector that a status comes from. */
@@ -81,7 +81,7 @@ export interface App {
   store: Store;
   ai: Ai;
   binary: Binary;
-  userFiles?: UserFiles;
+  userFiles: UserFiles;
   state: ChatState;
   chat: CrackChat;
   costs: CostLog;

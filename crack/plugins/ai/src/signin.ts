@@ -15,7 +15,7 @@ import type { Answered } from './call.ts';
 import type { CredentialOf, SignInCredential } from './credentials.ts';
 import type { RenewSignIn } from './renew.ts';
 import type { AiError } from './result.ts';
-import { sseData } from './util.ts';
+import { parse, sseData } from './util.ts';
 import {
   antigravityBody,
   antigravitySession,
@@ -43,15 +43,6 @@ export interface SignIn<C extends SignInCredential> {
   warn: (message: string) => void;
   /** Told each time a request is sent again with a renewed token or to another host. */
   resent: () => void;
-}
-
-function parse(body: string): Record<string, unknown> {
-  try {
-    const parsed: unknown = JSON.parse(body);
-    return isRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
 }
 
 /**

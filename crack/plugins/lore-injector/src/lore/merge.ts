@@ -8,7 +8,7 @@ import type { Entry } from '../core/memory.ts';
 import { readExtractItem } from '../core/read-entry.ts';
 import type { ExtractItem, PatchItem } from '../core/read-entry.ts';
 import { TIMELINE_EVENT_TYPE } from '../defaults.ts';
-import { createSnapshot, invalidateEntryEmbeddings, saveEntryVersion } from '../store/history.ts';
+import { invalidateEntryEmbeddings, saveEntryVersion } from '../store/history.ts';
 import { updatePackCount } from '../store/packs.ts';
 import type { Store } from '../store/store.ts';
 import type {
@@ -125,15 +125,7 @@ function overlap(a: Array<string> | undefined, b: Array<string> | undefined): nu
     .length;
 }
 
-const BOOKKEEPING_FIELDS = new Set([
-  'id',
-  'ts',
-  'lastUpdated',
-  'lastMigrationAt',
-  'localMigrationVersion',
-  'migratedFromVersion',
-  'gateScore',
-]);
+const BOOKKEEPING_FIELDS = new Set(['id', 'ts', 'lastUpdated', 'gateScore']);
 
 function stableForCompare(value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -523,9 +515,6 @@ export function applyTemporalPatchOp(ctx: MergeContext, op: PatchItem): number {
       entry[key] = union(entry[key], append[key]);
     }
   }
-  if (append.recallTriggers?.length) {
-    entry.triggers = union(entry.triggers, append.recallTriggers);
-  }
   entry.lastUpdated = ctx.now();
   entry = normalizeTemporalGraph(entry, graphContext(ctx));
   if (entryContentSignature(entry) === before) {
@@ -787,20 +776,7 @@ function addNew(ctx: MergeContext, incoming: Entry & { name: string }): void {
   // An ID here is the model's invention, or another pack's entry: storing under it would overwrite that entry.
   delete entry.id;
   if (isRelationship(entry.type) && entry.callDelta?.length) {
-    const history = entry.callHistory || [];
-    for (const change of entry.callDelta) {
-      if (change.from && change.to && change.term) {
-        history.push({
-          turn: change.turnApprox || turn,
-          from: change.from,
-          to: change.to,
-          term: change.term,
-          prevTerm: change.prevTerm || null,
-          ts: now,
-        });
-      }
-    }
-    entry.callHistory = history;
+    entry.callHistory = withCallHistory(entry, entry.callDelta, (change) => change.turnApprox, ctx);
   }
   if (entry.eventHistory?.length) {
     entry.eventHistory = entry.eventHistory
@@ -823,11 +799,7 @@ function addNew(ctx: MergeContext, incoming: Entry & { name: string }): void {
  * entries update the stored entry they are about or are added. Resolves to how many entries were
  * added or changed. Throws on an item it cannot merge; the caller rolls the pack back.
  */
-export function mergeExtractedData(
-  ctx: MergeContext,
-  items: Array<ExtractItem>,
-  options: { skipSnapshot?: boolean } = {},
-): number {
+export function mergeExtractedData(ctx: MergeContext, items: Array<ExtractItem>): number {
   const { db, settings } = ctx.store;
   const config = settings.config;
   if (!config.autoPacks.includes(ctx.packName)) {
@@ -836,8 +808,6 @@ export function mergeExtractedData(
   }
   if (!db.packs.get(ctx.packName)) {
     db.packs.put({ name: ctx.packName, entryCount: 0, project: config.activeProject || '' });
-  } else if (!options.skipSnapshot) {
-    createSnapshot(db, ctx.packName, '자동 병합 전 백업', 'auto', ctx.now());
   }
 
   let processed = 0;

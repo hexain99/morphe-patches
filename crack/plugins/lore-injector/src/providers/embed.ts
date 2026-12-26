@@ -9,6 +9,7 @@ import type { Database } from '../store/db.ts';
 import type { EmbeddingRow, LoreEntry } from '../types.ts';
 import { serial, simpleHash } from '../util.ts';
 import { errorMessage, isRecord, sleep } from '../../../lib/util.ts';
+import { recordUsage } from './cost.ts';
 import type { CostContext, CostLog } from './cost.ts';
 import { embeddingChoice, featureRef } from './generate.ts';
 
@@ -70,22 +71,8 @@ export function createEmbedTexts(ai: Pick<Ai, 'embed'>, costs: CostLog): EmbedTe
       retries: opts.maxRetries ?? 4,
       feature: featureRef(null, 'embed'),
     });
-    try {
-      const ctx = opts.costContext || { feature: 'embed', chatKey: 'global' };
-      // Only the tokens the provider reported are logged. An answer without them is logged as a call of unknown cost, never with a guess.
-      for (const usage of result.usage) {
-        costs.record({
-          chatKey: ctx.chatKey,
-          feature: ctx.feature,
-          model,
-          inTok: usage.tokens === 'reported' ? usage.inTok : 0,
-          outTok: usage.tokens === 'reported' ? usage.outTok : 0,
-          uncounted: usage.tokens !== 'reported',
-        });
-      }
-    } catch {
-      // The cost log is not worth failing an embedding for.
-    }
+    const context = opts.costContext || { feature: 'embed', chatKey: 'global' };
+    result.usage.forEach((usage) => recordUsage(costs, usage, context));
     if (!result.ok) {
       throw Object.assign(
         new Error(
@@ -109,7 +96,6 @@ export function createEmbedTexts(ai: Pick<Ai, 'embed'>, costs: CostLog): EmbedTe
 export function buildEmbeddingOpts(
   config: Config,
   resolve: Ai['resolve'],
-  overrides: EmbeddingOpts = {},
   costContext: CostContext | null = null,
 ): EmbeddingOpts {
   const chosen = resolve('embed', embeddingChoice(config));
@@ -117,7 +103,6 @@ export function buildEmbeddingOpts(
     credential: chosen.ok ? chosen.connection.id : '',
     model: config.embeddingModel || 'gemini-embedding-001',
     costContext,
-    ...overrides,
   };
 }
 
@@ -137,7 +122,7 @@ function isFresh(
   model: string,
   taskType: string | undefined,
 ): boolean {
-  if (!existing || !text) {
+  if (!existing) {
     return false;
   }
   const taskTypeMismatch =
@@ -229,9 +214,6 @@ export function createEmbeddings(
         continue;
       }
       const text = buildEmbeddingText(entry, field);
-      if (!text) {
-        return;
-      }
       const existing = storedRow(db, entry.id, field);
       if (isFresh(existing, entry, text, model, taskType)) {
         continue;
@@ -255,7 +237,7 @@ export function createEmbeddings(
             return false;
           }
           const text = buildEmbeddingText(entry, field);
-          return !!text && !isFresh(storedRow(db, entry.id, field), entry, text, model, taskType);
+          return !isFresh(storedRow(db, entry.id, field), entry, text, model, taskType);
         });
       const required = new Map<number, Set<Field>>();
       FIELDS.forEach((field) =>

@@ -112,11 +112,8 @@ export function renameProblem(setup: Setup, from: string, to: string): string | 
   return null;
 }
 
-/** The setup with a parameter renamed in every place of the template, or as it is when the name cannot be used. */
+/** The setup with a parameter renamed in every place of the template. */
 export function renameParam(setup: Setup, from: string, to: string): Setup {
-  if (renameProblem(setup, from, to)) {
-    return setup;
-  }
   return {
     template: setup.template.split(`{${from}}`).join(`{${to}}`),
     params: setup.params.map((param) => (param.name === from ? { ...param, name: to } : param)),

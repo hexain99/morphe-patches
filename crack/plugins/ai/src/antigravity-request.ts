@@ -16,16 +16,7 @@ import {
   toGeminiSchema,
 } from '../../node_modules/@cortexkit/antigravity-auth-core/dist/transform/gemini.js';
 import { isRecord } from '../../lib/util.ts';
-import { sseData } from './util.ts';
-
-function parse(body: string): Record<string, unknown> {
-  try {
-    const parsed: unknown = JSON.parse(body);
-    return isRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
+import { parse, sseData } from './util.ts';
 
 /** A conversation's IDs, which every request of one call names. */
 export type AntigravitySession = ReturnType<typeof createAgyRequestSessionContext>;

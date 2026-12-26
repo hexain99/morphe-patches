@@ -45,7 +45,7 @@ import type { Binary } from '../../lib/binary.ts';
 import type { Documents } from '../../lib/documents.ts';
 import { createSettingsStore } from '../../lib/settings.ts';
 import type { UserFiles } from '../../lib/user-files.ts';
-import { errorMessage, isRecord, sleep } from '../../lib/util.ts';
+import { errorMessage, fileStamp, isRecord, sleep } from '../../lib/util.ts';
 
 export interface AiPlatform {
   /** The plugin's documents, in its database. */
@@ -70,12 +70,6 @@ export const EXPORT_FORMAT = 'ai-connections';
 const EXPORT_VERSION = 1;
 const NOT_AN_EXPORT = 'AI 연결 내보내기 파일이 아님';
 const CANNOT_SAVE = '이 앱에서는 파일을 저장할 수 없음';
-
-/** A time as a file's name has it, in the device's time zone, such as "20261221-1735". */
-function fileStamp(at: Date): string {
-  const two = (n: number) => String(n).padStart(2, '0');
-  return `${at.getFullYear()}${two(at.getMonth() + 1)}${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}`;
-}
 
 /** How many tool runs' transcripts are kept. */
 const KEPT_RUNS = 20;

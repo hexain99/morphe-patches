@@ -4,18 +4,12 @@
 // the calls go through. That requester sends every call at once, so the injector's calls wait for
 // each other here, as the userscript's do (callGeminiApi).
 import { aiHelpers } from '../../../ai/src/api.ts';
-import type {
-  Ai,
-  AiChoice,
-  AiFeatureRef,
-  GenerateOptions,
-  Provider,
-  Usage,
-} from '../../../ai/src/api.ts';
+import type { Ai, AiChoice, AiFeatureRef, GenerateOptions, Provider } from '../../../ai/src/api.ts';
 import type { Config, ThinkingFeature } from '../defaults.ts';
 import { serial } from '../util.ts';
 import { sleep } from '../../../lib/util.ts';
 import type { CallCost } from '../types.ts';
+import { recordUsage } from './cost.ts';
 import type { CostContext, CostLog } from './cost.ts';
 
 /** The ai plugin's options, reasoning as `reasoning` and `reasoningBudget`, with the provider and credential as the injector's settings name them, and where the cost goes. */
@@ -45,21 +39,12 @@ export interface GenerationResult {
 
 export type Generate = (prompt: string, opts?: GenerationOpts) => Promise<GenerationResult>;
 
-const PROVIDER_OF: Partial<Record<string, Provider>> = {
-  key: 'gemini',
-  deepseek: 'deepseek',
-  anthropic: 'anthropic',
-  'openai-api': 'openai-api',
-  openrouter: 'openrouter',
-  openai: 'openai',
-  firebase: 'firebase',
-  codex: 'codex',
-  antigravity: 'antigravity',
-};
-
 /** The ai plugin's provider for an API type, or undefined for one this plugin cannot call, such as the userscript's Vertex mode. */
 export function providerOf(apiType: string | undefined): Provider | undefined {
-  return PROVIDER_OF[apiType || 'key'];
+  if (!apiType || apiType === 'key') {
+    return 'gemini';
+  }
+  return aiHelpers().isProvider(apiType) ? apiType : undefined;
 }
 
 /** The API type that calls a provider: the inverse of providerOf. */
@@ -114,22 +99,6 @@ export function createGenerate(
   const queue = serial();
   let lastEndedAt = 0;
 
-  function record(usage: Usage, context: CostContext | null | undefined): CallCost | null {
-    try {
-      const ctx = context || { feature: 'unknown', chatKey: 'global' };
-      const { tokens, ...counts } = usage;
-      return costs.record({
-        chatKey: ctx.chatKey,
-        feature: ctx.feature,
-        ...counts,
-        estimated: tokens === 'estimated',
-        uncounted: tokens === 'unknown',
-      });
-    } catch {
-      return null;
-    }
-  }
-
   async function callNow(prompt: string, opts: GenerationOpts): Promise<GenerationResult> {
     const {
       apiType,
@@ -155,7 +124,8 @@ export function createGenerate(
       scope: costContext?.chatKey,
       feature: featureRef(costContext, 'extract'),
     });
-    const logged = answer.usage.map((usage) => record(usage, costContext));
+    const context = costContext || { feature: 'unknown', chatKey: 'global' };
+    const logged = answer.usage.map((usage) => recordUsage(costs, usage, context));
     if (!answer.ok) {
       return {
         text: null,

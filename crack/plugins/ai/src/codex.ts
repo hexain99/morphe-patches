@@ -9,7 +9,8 @@ import type { AbortSignalLike } from '@azure/abort-controller';
 import { fromBase64Url, toBytes } from '../../lib/binary.ts';
 import { timeoutSignal } from '../../lib/timeout.ts';
 import type { CredentialOf } from './credentials.ts';
-import { isRecord } from '../../lib/util.ts';
+import { isRecord, text } from '../../lib/util.ts';
+import { parse } from './util.ts';
 
 const ISSUER = 'https://auth.openai.com';
 /** The Codex CLI's OAuth client. */
@@ -49,17 +50,6 @@ export interface DeviceCode {
   userCode: string;
   deviceAuthId: string;
   intervalMs: number;
-}
-
-const text = (value: unknown): string => (typeof value === 'string' ? value : '');
-
-function parse(body: string): Record<string, unknown> {
-  try {
-    const parsed: unknown = JSON.parse(body);
-    return isRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
 }
 
 /** A JWT's claims, unverified: the app only reads what its own sign-in was given. */

@@ -289,7 +289,8 @@ export function packFileName(packName: string): string {
 export type EmbeddingState = 'ready' | 'stale' | 'none';
 
 /** Whether the entry has a vector that still matches its text and the embedding model in use. */
-export function embeddingState(store: Store, entry: LoreEntry, model: string): EmbeddingState {
+export function embeddingState(store: Store, entry: LoreEntry): EmbeddingState {
+  const model = store.settings.config.embeddingModel || 'gemini-embedding-001';
   const rows = store.db.embeddings.filter((candidate) => candidate.entryId === entry.id);
   if (!rows.length) {
     return 'none';

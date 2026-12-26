@@ -8,7 +8,7 @@ import type { BatchOptions, BatchReport, ExtractProgress } from '../../lore/extr
 import { listPacks } from '../../lore/library.ts';
 import { chatKeyOf } from '../../types.ts';
 import type { ChatRef } from '../../types.ts';
-import { errorMessage } from '../../../../lib/util.ts';
+import { errorMessage, toggled } from '../../../../lib/util.ts';
 import { Fields, note, number, toggle } from '../fields.tsx';
 import type { Field, FieldSection } from '../fields.tsx';
 import { crack } from '../../../../lib/crack.ts';
@@ -20,8 +20,10 @@ import {
   useEffect,
   useRef,
   useState,
+  useStored,
   useSyncExternalStore,
 } from '../../../../lib/react.ts';
+import { useEverySecond } from '../ui.ts';
 import type { Screen, Ui } from '../ui.ts';
 
 const TOPICS: Array<[key: ExtractTopic, label: string]> = [
@@ -141,14 +143,7 @@ function useExtractProgress(app: App): ExtractProgress | null {
     (onChange) => app.onStatus(onChange),
     () => app.extractor.progress(),
   );
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    if (!progress) {
-      return undefined;
-    }
-    const timer = setTimeout(() => setTick(tick + 1), 1000);
-    return () => clearTimeout(timer);
-  }, [progress, tick]);
+  useEverySecond(!!progress);
   return progress;
 }
 
@@ -271,10 +266,7 @@ function BatchExtract(props: { ui: Ui; running: boolean; onDone(): void }) {
 
 /** The conversion going, or the last one. Renders again when it changes. */
 const useConversion = (app: App): Conversion | null =>
-  useSyncExternalStore(
-    (onChange) => app.converter.onChange(onChange),
-    () => app.converter.conversion(),
-  );
+  useStored(app.converter, () => app.converter.conversion());
 
 /** Whether a conversion is going, which holds every convert button. */
 const useConverting = (app: App): boolean => {
@@ -288,15 +280,7 @@ function ConversionNote(props: { ui: Ui; from: ConvertSource }) {
   const last = useConversion(ui.app);
   const conversion =
     last?.source === props.from && last.chatKey === chatKeyOf(ui.chat.chatId) ? last : null;
-  const running = !!conversion && !conversion.outcome;
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    if (!running) {
-      return undefined;
-    }
-    const timer = setTimeout(() => setTick(tick + 1), 1000);
-    return () => clearTimeout(timer);
-  }, [running, tick]);
+  useEverySecond(!!conversion && !conversion.outcome);
   if (!conversion) {
     return null;
   }
@@ -462,15 +446,7 @@ function Wiki(props: { ui: Ui }) {
               description={`${wikiText([page]).length.toLocaleString()}자`}
               disabled={converting}
               value={picked.has(page.id)}
-              onValueChange={(on) => {
-                const next = new Set(picked);
-                if (on) {
-                  next.add(page.id);
-                } else {
-                  next.delete(page.id);
-                }
-                setPicked(next);
-              }}
+              onValueChange={() => setPicked(toggled(picked, page.id))}
             />
           );
         })}

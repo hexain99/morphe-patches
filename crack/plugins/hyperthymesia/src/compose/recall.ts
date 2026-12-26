@@ -40,7 +40,7 @@ export interface ChatContext {
 }
 
 /** How many of the draft's words an entry must hold to be recalled without being picked. */
-const WORDS_NEEDED = 2;
+export const WORDS_NEEDED = 2;
 /** The most reminders one draft gets by links alone. */
 const LINKED = 3;
 /** The most reminders one draft gets by the words of the reply it answers. */
@@ -53,7 +53,7 @@ export const statement = (entry: Pick<Entry, 'body'>): string =>
   entry.body.replace(/\s*\n\s*/g, ' ').trim();
 
 /** A statement as it is compared with other text: folded, without the punctuation that ends it. */
-const claim = (entry: Pick<Entry, 'body'>): string =>
+export const claim = (entry: Pick<Entry, 'body'>): string =>
   fold(statement(entry)).replace(/[.!?。…]+$/, '');
 
 /** Whether two entries say the same thing in the same words. */
@@ -97,6 +97,18 @@ export const lastReply = (recent: ReadonlyArray<Turn> | null): string =>
   (recent || []).filter((turn) => turn.role === 'assistant' && !isEventMessage(turn)).pop()
     ?.content || '';
 
+/** The entries later turns can change that a message not learned from yet speaks of, by revision: they may have changed with it. */
+export const unsureOf = (view: RoomView, tail: ReadonlyArray<string>): Set<number> =>
+  new Set(
+    tail.flatMap((text) =>
+      view
+        .matches(text)
+        .flatMap((match) =>
+          match.entry.mutable && match.terms.length >= WORDS_NEEDED ? [match.entry.revision] : [],
+        ),
+    ),
+  );
+
 const shares = (a: Match, b: Match) => a.terms.some((term) => b.terms.includes(term));
 
 /** An entry a draft is semantically close to: what semantic search gives recall. */
@@ -107,15 +119,16 @@ export interface Near {
 /**
  * Why an entry was recalled without being picked: the words of the draft it shares, as the player
  * wrote them, the words of the story's last reply it shares, the entry the draft's words recalled
- * that the graph links it to, how semantically close it is, or that the player repaired a reply the
- * continuity check found contradicting it.
+ * that the graph links it to, how semantically close it is, that the player repaired a reply the
+ * continuity check found contradicting it, or that it is a line of the standing list.
  */
 export type Why =
   | { by: 'words'; words: ReadonlyArray<string> }
   | { by: 'reply'; words: ReadonlyArray<string> }
   | { by: 'link'; from: Entry }
   | { by: 'meaning' }
-  | { by: 'repair' };
+  | { by: 'repair' }
+  | { by: 'standing' };
 
 /** An entry recalled without being picked, with why. */
 export interface Recalled {
@@ -222,16 +235,7 @@ export function recall(
 ): Array<Recalled> {
   const matches = semantic ? [] : view.matches(draft);
   const qualified = matches.filter((match) => match.terms.length >= WORDS_NEEDED);
-  // What a message not learned from yet speaks of may have changed with it, so an entry that later turns can change waits.
-  const unsure = new Set(
-    (context.tail || []).flatMap((text) =>
-      view
-        .matches(text)
-        .flatMap((match) =>
-          match.entry.mutable && match.terms.length >= WORDS_NEEDED ? [match.entry.revision] : [],
-        ),
-    ),
-  );
+  const unsure = unsureOf(view, context.tail || []);
   const passes = (entry: Entry) =>
     !unsure.has(entry.revision) && !skip(entry) && !isCovered(entry, draft, context, reply);
   const answered = new Set<string>();

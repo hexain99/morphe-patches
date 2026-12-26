@@ -27,7 +27,13 @@ export type Provider = v.InferOutput<typeof providerSchema>;
 export const providerSchema = v.picklist(PROVIDERS);
 
 /** How an OpenAI-compatible server is called: at the URL as typed, or at the path of one of three APIs under it. */
-export type OpenAIFormat = 'custom' | 'chat_completions' | 'responses' | 'anthropic_messages';
+export type OpenAIFormat = v.InferOutput<typeof openAIFormatSchema>;
+const openAIFormatSchema = v.picklist([
+  'custom',
+  'chat_completions',
+  'responses',
+  'anthropic_messages',
+]);
 /** Which Gemini API a Firebase project calls. */
 const firebaseBackendSchema = v.picklist(['googleAI', 'vertexAI']);
 
@@ -83,13 +89,7 @@ const CREDENTIAL_SCHEMAS = {
     key: lineField,
     /** The URL of the server. */
     baseUrl: lineField,
-    format: v.fallback(
-      v.pipe(
-        v.string(),
-        v.transform((format) => normalizeOpenAIFormat(format.trim() || 'custom')),
-      ),
-      'custom',
-    ),
+    format: v.fallback(openAIFormatSchema, 'custom'),
   }),
   firebase: v.object({
     ...COMMON,
@@ -157,23 +157,6 @@ const credentialsFileSchema = v.pipe(
 
 /** The document of the plugin's database that holds the credentials. */
 export const CREDENTIALS_DOCUMENT = 'credentials';
-
-function normalizeOpenAIFormat(format: string | undefined): OpenAIFormat {
-  const raw = (format || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, '_');
-  if (raw === 'custom' || raw === 'full_url' || raw === 'url') {
-    return 'custom';
-  }
-  if (raw === 'responses' || raw === 'response') {
-    return 'responses';
-  }
-  if (raw === 'anthropic_messages' || raw === 'anthropic' || raw === 'messages') {
-    return 'anthropic_messages';
-  }
-  return 'chat_completions';
-}
 
 export function isProvider(value: unknown): value is Provider {
   return v.is(providerSchema, value);

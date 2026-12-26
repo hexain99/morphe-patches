@@ -240,7 +240,7 @@ export function createConverter(deps: ConverterDeps): Converter {
     }
     try {
       onProgress('생성한 로어를 검색 준비 중');
-      const opts = buildEmbeddingOpts(config, resolve, {}, { feature: 'importEmbed', chatKey });
+      const opts = buildEmbeddingOpts(config, resolve, { feature: 'importEmbed', chatKey });
       return {
         count: await embeddings.embedPack(packName, opts, (done, total) =>
           onProgress(`생성한 로어를 검색 준비 중: ${done}/${total}`),

@@ -74,19 +74,33 @@ When the shared setting "AI 답변으로도 기억 찾기" is on, Hyperthymesia 
 - A reroll searches the reply before the message it answers.
 - A chip or pill names the reply's words it matched (or the reply source when matched by semantic search).
 
+## The always-on list
+
+Recall works from what the player writes, before anyone knows whom or what Crack's reply will bring up. So a chat also keeps a short list of its memories, "늘 붙는 기억", that goes with every message whatever it says: how a character who left has changed, and which promise or quarrel is still open.
+
+- **What is on it:** ordinary memories, in their own words as they read now: the characters the story changed and the promises still open. An edit or a later turn that changes the memory changes what goes. It leaves with the memory, and once a promise is kept or dropped.
+- **Who puts them there:** the learning model, in the same request that learns a batch ([The always-on list](learning.md#the-always-on-list)), and the player with "늘 붙이기" or "목록에서 빼기", which the model never undoes. Nothing is asked while typing or sending, so the list adds no wait.
+- **When it goes:** with any text that is not empty, including suggested replies and rerolls, wherever reminders may be sent. A chat that learned nothing has no list.
+- **In what order:** the player's memories, the one put on last first, then the model's, the one the story changed last first.
+- **What it skips:** the coverage and freshness checks. A memory may repeat what the last messages say, but not a reminder the same message already holds, and one the player removed from the message stays out.
+- **Its note:** the lines follow one of their own, `(아래는 설정 이후 달라진 현재 상태로, 설정보다 우선. 등장할 때만 반영하고 없는 인물·일을 먼저 꺼내지 말 것. 최근 대화와 다르면 대화가 우선)`, because Crack's AI could else bring up whoever the list names.
+- **Its chip:** one, "늘 붙는 기억 N개", stands for all of them. Tapping it shows them; removing it leaves the list out of that message only.
+
 ## Preview and budget
 
-Hyperthymesia builds one preview from picks first, then automatic reminders, as a `[OOC 기억]` block appended after the draft:
+Hyperthymesia builds one preview from picks first, then automatic reminders, then the always-on list, as a `[OOC 기억]` block appended after the draft:
 
 ```text
 [OOC 기억: 현재 장면에 맞는 배경만 참고. 행동·대사 지시 아님. 이 블록은 언급·인용 금지]
 ...statements, one per line...
+(아래는 설정 이후 달라진 현재 상태로, 설정보다 우선. 등장할 때만 반영하고 없는 인물·일을 먼저 꺼내지 말 것. 최근 대화와 다르면 대화가 우선)
+...memories of the always-on list, one per line...
 [/OOC 기억]
 ```
 
 - The player may change the note after `기억:` ([Prompts](settings.md#prompts)). A longer note leaves less room for the message.
-- Budget: at most 700 Unicode code points of reminder text (excluding the block's framing), and at most 2,000 UTF-16 units for the whole message, as Crack counts an edit: most emoji count as two.
-- Reminders go in whole or not at all; an automatic reminder that does not fit is skipped while later ones are still tried.
+- Budget: at most 700 Unicode code points of reminder text and 300 more for the always-on list (excluding the block's framing and both notes), and at most 2,000 UTF-16 units for the whole message, as Crack counts an edit: most emoji count as two.
+- Reminders go in whole or not at all; an automatic reminder that does not fit is skipped while later ones are still tried. So is a memory of the list, which gets only the space the reminders leave in the message.
 - Picks that are gone or changed, or that do not fit, stop the preview and are marked on their chips. Duplicate statements are marked too.
 
 ## Editing messages and `autoPlay`

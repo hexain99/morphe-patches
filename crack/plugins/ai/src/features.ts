@@ -3,7 +3,7 @@
 // settings screen lists them under the connections they choose, and names them before the user
 // removes a connection. Only running plugins register, so the list says nothing about a plugin
 // that is off. A call names the feature it is made for, and usage.ts counts its answers under it.
-import { errorMessage, isFunction, isRecord } from '../../lib/util.ts';
+import { errorMessage, isFunction, isRecord, text } from '../../lib/util.ts';
 import type { AiChoice, AiConnection, AiOperation, AiResolution } from './connections.ts';
 import { resolveConnection } from './connections.ts';
 import { isProvider } from './credentials.ts';
@@ -72,7 +72,6 @@ export interface FeatureUse {
 
 const isOperation = (value: unknown): value is AiOperation =>
   value === 'generate' || value === 'decide' || value === 'embed';
-const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 function choiceOf(value: unknown): AiChoice | null {
   if (!isRecord(value)) {

@@ -10,7 +10,7 @@
 import type { Entry, RoomView } from '../store/view.ts';
 import { mentionAt, withoutMention } from './mention.ts';
 import type { Mention } from './mention.ts';
-import { preview } from './preview.ts';
+import { LIST_ID, preview } from './preview.ts';
 import type { Pick, Preview } from './preview.ts';
 import { lastReply, recall, sameClaim } from './recall.ts';
 import type { ChatContext, Near, Recalled, Turn } from './recall.ts';
@@ -131,24 +131,18 @@ export interface ComposerDeps {
    * The entries semantically close to the text, nearest first, worked out on the device after the
    * draft has rested. Null when the room's semantic search is off or a newer text was asked about.
    */
-  near?(
-    chatId: string,
-    entries: ReadonlyArray<Entry>,
-    text: string,
-  ): Promise<ReadonlyArray<Near> | null>;
+  near?(entries: ReadonlyArray<Entry>, text: string): Promise<ReadonlyArray<Near> | null>;
   /** Asks about a text `near` holds while it rests now. */
   hurry?(): void;
   /** Whether rooms find by semantic search, never by words. */
   semantic?(): boolean;
   /**
    * For each text, the entries close to it, nearest first, without taking the place of the draft
-   * `near` asks about. `cloud` lets a cloud model be sent the texts. Null when it cannot answer.
+   * `near` asks about. Null when it cannot answer.
    */
   passages?(
-    chatId: string,
     entries: ReadonlyArray<Entry>,
     texts: ReadonlyArray<string>,
-    cloud: boolean,
   ): Promise<ReadonlyArray<ReadonlyArray<Near>> | null>;
 }
 
@@ -186,6 +180,17 @@ interface Room {
   chosen: { text: string; automatic: Array<Recalled> } | null;
   state: ComposerState;
 }
+
+/** What the standing list is among the entries the player removed: it stays out of that message. */
+const LIST: Entry = {
+  revision: 0,
+  nodeId: LIST_ID,
+  kind: 'state',
+  title: '',
+  body: '',
+  source: '',
+};
+const idsOf = (entries: ReadonlyArray<Entry>): Array<string> => entries.map((each) => each.nodeId);
 
 const IDLE: ComposerState = { search: null, preview: null, editing: null };
 
@@ -259,7 +264,14 @@ export function createComposer(deps: ComposerDeps): Composer {
     held.state = {
       search: view && found ? { query: found.query, results: view.find(found.query) } : null,
       preview: view
-        ? preview(view, held.draft, held.picks, held.draft.trim() ? held.shown : [], deps.note())
+        ? preview(
+            view,
+            held.draft,
+            held.picks,
+            held.draft.trim() ? held.shown : [],
+            deps.note(),
+            idsOf(held.excluded),
+          )
         : null,
       editing: held.editing,
     };
@@ -298,16 +310,12 @@ export function createComposer(deps: ComposerDeps): Composer {
   /** The reminders that may show: in a room that checks links, a linked one only once the decision model found the text is about it. */
   function vetted(
     chatId: string,
-    held: Room | undefined,
-    text: string,
     found: ReadonlyArray<Recalled>,
+    relevant: ReadonlySet<number> | null | undefined,
   ): Array<Recalled> {
-    if (!checks(chatId)) {
-      return [...found];
-    }
-    const judged = judgedOf(held, text);
     return found.filter(
-      (each) => each.why.by !== 'link' || judged?.relevant.has(each.entry.revision) === true,
+      (each) =>
+        each.why.by !== 'link' || !checks(chatId) || relevant?.has(each.entry.revision) === true,
     );
   }
 
@@ -387,9 +395,7 @@ export function createComposer(deps: ComposerDeps): Composer {
         waiting.forEach((each) => answered.asked.add(each.entry.revision));
         relevant?.forEach((revision) => answered.relevant.add(revision));
         held.judged = answered;
-        if (rooms.get(chatId) === held) {
-          work(chatId, held);
-        }
+        work(chatId, held);
       });
     };
     let stop = held.waiters.size ? () => {} : deps.later(run, CHECK_MS);
@@ -425,24 +431,16 @@ export function createComposer(deps: ComposerDeps): Composer {
     }
     const hearing = { reply };
     held.hearing = hearing;
-    void deps
-      .passages(chatId, view.entries, [reply], true)
-      .then(
-        (found) => found?.[0] ?? [],
-        () => [],
-      )
-      .then((found) => {
-        if (held.hearing !== hearing) {
-          return;
-        }
-        held.hearing = null;
-        held.heard = { reply, found };
-        if (rooms.get(chatId) === held) {
-          work(chatId, held);
-        } else {
-          wake(held);
-        }
-      });
+    void deps.passages(view.entries, [reply]).then((found) => {
+      if (held.hearing !== hearing) {
+        return;
+      }
+      held.hearing = null;
+      held.heard = { reply, found: found?.[0] ?? [] };
+      if (rooms.get(chatId) === held) {
+        work(chatId, held);
+      }
+    });
     return [];
   }
 
@@ -472,7 +470,7 @@ export function createComposer(deps: ComposerDeps): Composer {
         semantic,
       );
       check(chatId, held, words, recalled);
-      held.automatic = vetted(chatId, held, words, recalled);
+      held.automatic = vetted(chatId, recalled, judgedOf(held, words)?.relevant);
       held.shown = showing(chatId, held, view, words, recalled);
       held.settled = held.draft;
     } else {
@@ -521,7 +519,7 @@ export function createComposer(deps: ComposerDeps): Composer {
         wake(held);
       }
     };
-    deps.near(chatId, view.entries, words).then(answered, () => answered([]));
+    deps.near(view.entries, words).then(answered, () => answered([]));
   }
 
   /**
@@ -539,7 +537,7 @@ export function createComposer(deps: ComposerDeps): Composer {
   ): Promise<Array<Recalled>> {
     const reply = replyOf(chatId, recent);
     const close = async (text: string) =>
-      (text.trim() && (await deps.passages?.(chatId, view.entries, [text], true))?.[0]) || [];
+      (text.trim() && (await deps.passages?.(view.entries, [text]))?.[0]) || [];
     const semantic = deps.semantic?.()
       ? { near: await close(drafted), reply: await close(reply) }
       : undefined;
@@ -622,7 +620,9 @@ export function createComposer(deps: ComposerDeps): Composer {
       const view = deps.view(chatId);
       held.picks = edit ? picksOf(view, edit.picked) : [];
       held.excluded =
-        edit && view ? view.entries.filter((entry) => edit.excluded.includes(entry.nodeId)) : [];
+        edit && view
+          ? [LIST, ...view.entries].filter((entry) => edit.excluded.includes(entry.nodeId))
+          : [];
       settle(chatId, held);
     },
 
@@ -641,14 +641,18 @@ export function createComposer(deps: ComposerDeps): Composer {
           held.picks,
           settled && held.draft.trim() ? held.automatic : [],
           deps.note(),
+          idsOf(held.excluded),
         ),
-        excluded: held.excluded.map((entry) => entry.nodeId),
+        excluded: idsOf(held.excluded),
       };
     },
 
     remove(chatId, nodeId) {
       const held = room(chatId);
-      const entry = deps.view(chatId)?.entries.find((each) => each.nodeId === nodeId);
+      const entry =
+        nodeId === LIST_ID
+          ? LIST
+          : deps.view(chatId)?.entries.find((each) => each.nodeId === nodeId);
       if (entry) {
         held.excluded.push(entry);
       }
@@ -710,18 +714,11 @@ export function createComposer(deps: ComposerDeps): Composer {
             [],
           );
           const linked = found.filter((each) => each.why.by === 'link');
-          const relevant =
-            checks(chatId) && deps.check && linked.length
-              ? await deps.check(chatId, drafted, linked, controller.signal)
-              : null;
+          const relevant = await deps.check?.(chatId, drafted, linked, controller.signal);
           if (controller.signal.aborted) {
             return;
           }
-          chosen.automatic = checks(chatId)
-            ? found.filter(
-                (each) => each.why.by !== 'link' || relevant?.has(each.entry.revision) === true,
-              )
-            : found;
+          chosen.automatic = vetted(chatId, found, relevant);
         })()
           .catch(() => {})
           .then(() => {
@@ -744,7 +741,14 @@ export function createComposer(deps: ComposerDeps): Composer {
       }
       const settled = held.settled !== null && held.settled.trim() === asDrafted(message).trim();
       const sending = view
-        ? preview(view, message, held.picks, settled ? held.automatic : [], deps.note())
+        ? preview(
+            view,
+            message,
+            held.picks,
+            settled ? held.automatic : [],
+            deps.note(),
+            idsOf(held.excluded),
+          )
         : null;
       held.leaving = { picks: held.picks, excluded: held.excluded };
       held.picks = [];
@@ -764,10 +768,10 @@ export function createComposer(deps: ComposerDeps): Composer {
       const asked: Array<Recalled> = view.entries
         .filter((entry) => repaired.includes(entry.nodeId))
         .map((entry) => ({ entry, why: { by: 'repair' } }));
-      const recalled = vetted(chatId, rooms.get(chatId), drafted, found).filter(
+      const recalled = vetted(chatId, found, judgedOf(rooms.get(chatId), drafted)?.relevant).filter(
         (each) => !repaired.includes(each.entry.nodeId),
       );
-      return preview(view, text, picks, asked.concat(recalled), deps.note());
+      return preview(view, text, picks, asked.concat(recalled), deps.note(), excluded);
     },
 
     delivered(chatId) {

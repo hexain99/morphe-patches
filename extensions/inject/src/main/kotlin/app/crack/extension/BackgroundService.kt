@@ -69,12 +69,10 @@ class BackgroundService : Service() {
                 return START_NOT_STICKY
             }
             running = this
-            if (wakeLock == null) {
-                val power = getSystemService(POWER_SERVICE) as PowerManager
-                wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CrackInject:background").apply {
-                    setReferenceCounted(false)
-                    acquire(WAKE_LOCK_TIMEOUT_MS)
-                }
+            val power = getSystemService(POWER_SERVICE) as PowerManager
+            wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CrackInject:background").apply {
+                setReferenceCounted(false)
+                acquire(WAKE_LOCK_TIMEOUT_MS)
             }
             if (tasks.isEmpty()) finish() else show()
         }

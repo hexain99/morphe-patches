@@ -88,7 +88,7 @@ export interface Backup {
   historyExcluded?: boolean;
   logsExcluded?: boolean;
   /** The settings as they were stored. They become typed when the store takes them. */
-  settings: Record<string, unknown> | null;
+  settings: Record<string, unknown>;
   /** Each value is the string the userscript keeps in localStorage. */
   localStorage: Record<string, string>;
   db: BackupTables;
@@ -202,29 +202,15 @@ const isBackup = (raw: unknown): raw is Backup =>
  * The backup in a parsed file or a decrypted cloud save. The userscript and this plugin write its
  * envelope and tables in the format above, so they are taken as written, as the userscript's own
  * import does; a table an older version did not have is empty. Entries hold what models wrote,
- * which neither checks, so they are read. Also accepts a bare lore pack (a list of entries,
- * or `{entries}`). Throws for anything else.
+ * which neither checks, so they are read. Throws for anything else.
  */
 export function readBackup(raw: unknown): Backup {
-  if (isBackup(raw)) {
-    return {
-      ...raw,
-      db: { ...NO_ROWS, ...raw.db, entries: read(entries, raw.db.entries) ?? [] },
-    };
-  }
-  if (!Array.isArray(raw) && !isRecord(raw)) {
-    throw new Error('백업 파일 형식 아님');
-  }
-  const legacy = read(entries, isRecord(raw) ? raw.entries : raw);
-  if (!legacy) {
+  if (!isBackup(raw)) {
     throw new Error('지원하지 않는 백업 형식');
   }
   return {
-    schema: 'legacy-lore-pack',
-    version: 0,
-    settings: null,
-    localStorage: {},
-    db: { ...NO_ROWS, entries: legacy },
+    ...raw,
+    db: { ...NO_ROWS, ...raw.db, entries: read(entries, raw.db.entries) ?? [] },
   };
 }
 
@@ -429,7 +415,7 @@ function runImport(
     TABLE_NAMES.forEach((name) => db[name].replaceAll([]));
   }
 
-  if (backup.settings && (replace || conflictPlan.settingsMode)) {
+  if (replace || conflictPlan.settingsMode) {
     applySettings(store, backup.settings, replace, conflictPlan);
   }
 
@@ -618,7 +604,7 @@ export function backupSummary(backup: Backup): BackupSummary {
     embeddingExcluded: !!backup.embeddingExcluded,
     historyExcluded: !!backup.historyExcluded,
     logsExcluded: !!backup.logsExcluded,
-    settingCount: backup.settings ? Object.keys(backup.settings).length : 0,
+    settingCount: Object.keys(backup.settings).length,
     localStorageCount: Object.keys(backup.localStorage).length,
   };
 }

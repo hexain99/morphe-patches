@@ -14,7 +14,7 @@ import { defineScreen, ScreenPage, useVisits } from '../../lib/screen.tsx';
 import type { Navigation } from '../../lib/screen.tsx';
 import { registerSettingRow } from '../../lib/setting-list.ts';
 import type { AiStore } from './ai.ts';
-import type { Authorization, QuotaReading } from './antigravity.ts';
+import type { QuotaReading } from './antigravity.ts';
 import { BATTERY_TITLE, batteryScreen, useBatteryExempt } from './battery.tsx';
 import type { DeviceCode } from './codex.ts';
 import {
@@ -326,18 +326,21 @@ function AntigravityQuota(props: { ai: AiStore; credential: CredentialOf<'antigr
 }
 
 /**
- * An Antigravity credential's sign-in: who it is signed in as, the buttons that sign it in, and the
- * box the user pastes the code into that Antigravity's page shows after signing in at Google.
+ * A sign-in at a page that shows a code: the button that opens the page, the box the user pastes the
+ * code into, and what came of it. `about` draws what stands above, told whether a sign-in is under way.
  */
-function AntigravityLogin(props: {
-  ai: AiStore;
-  credential: CredentialOf<'antigravity'>;
+function PastedCodeLogin<Started extends { url: string }>(props: {
+  authorize: () => Promise<Started>;
+  login: (started: Started, pasted: string, signal: AbortSignal) => Promise<void>;
+  label: string;
+  steps: string;
+  done: string;
+  about: (started: boolean) => Node;
   children?: Node;
 }) {
-  const { ai, credential } = props;
   const { Button } = crack();
   const { Linking } = native();
-  const [authorization, setAuthorization] = useState<Authorization | null>(null);
+  const [authorization, setAuthorization] = useState<Started | null>(null);
   const [pasted, setPasted] = useState('');
   const [busy, setBusy] = useState<(() => void) | null>(null);
   const [result, setResult] = useState<{ text: string; ok: boolean } | null>(null);
@@ -347,7 +350,7 @@ function AntigravityLogin(props: {
   async function start() {
     setResult(null);
     try {
-      const next = await ai.antigravityAuthorize();
+      const next = await props.authorize();
       setAuthorization(next);
       setPasted('');
       void Linking.openURL(next.url);
@@ -356,14 +359,14 @@ function AntigravityLogin(props: {
     }
   }
 
-  async function finish(started: Authorization) {
+  async function finish(started: Started) {
     const login = new AbortController();
     const { signal } = login;
     setBusy(() => () => login.abort());
     setResult(null);
     try {
-      await ai.antigravityLogin(credential.id, started, pasted, signal);
-      setResult({ text: '로그인 완료.', ok: true });
+      await props.login(started, pasted, signal);
+      setResult({ text: props.done, ok: true });
       setAuthorization(null);
     } catch (error) {
       // A cancelled sign-in was reset by cancel().
@@ -383,27 +386,10 @@ function AntigravityLogin(props: {
 
   return (
     <Fragment>
-      <Note
-        text={
-          credential.refreshToken
-            ? `로그인됨: ${credential.email || 'Google 계정'}`
-            : 'Google 계정으로 로그인하면 Antigravity 사용량으로 Gemini 4와 Claude 5.5 모델을 호출함. API 키는 필요 없음.'
-        }
-      />
-      {credential.refreshToken && !authorization ? (
-        <AntigravityQuota ai={ai} credential={credential} />
-      ) : null}
-      <Note
-        text="주의: Google의 Antigravity 약관은 다른 앱에서 Antigravity 로그인을 쓰는 것을 금지함. 이 계정의 Antigravity 사용이 정지될 수 있으니 잃어도 되는 계정으로만 로그인할 것."
-        tone="error"
-      />
+      {props.about(!!authorization)}
       {authorization ? (
         <Fragment>
-          <Note
-            text={
-              '1. 열린 Google 페이지에서 로그인하고 허용할 것.\n2. 이동한 Antigravity 페이지에 표시된 인증 코드를 복사할 것.\n3. 아래에 붙여넣고 "로그인 완료"를 누를 것.'
-            }
-          />
+          <Note text={props.steps} />
           <TextRow label="인증 코드" value={pasted} onChange={setPasted} disabled={!!busy} />
         </Fragment>
       ) : null}
@@ -423,15 +409,54 @@ function AntigravityLogin(props: {
         {authorization ? (
           <Button label="취소" variant="outline" size="small" onPress={cancel} />
         ) : (
-          <Button
-            label={credential.refreshToken ? '다시 로그인' : 'Google 로그인'}
-            size="small"
-            onPress={() => void start()}
-          />
+          <Button label={props.label} size="small" onPress={() => void start()} />
         )}
         {props.children}
       </ButtonRow>
     </Fragment>
+  );
+}
+
+/**
+ * An Antigravity credential's sign-in: who it is signed in as, the buttons that sign it in, and the
+ * box the user pastes the code into that Antigravity's page shows after signing in at Google.
+ */
+function AntigravityLogin(props: {
+  ai: AiStore;
+  credential: CredentialOf<'antigravity'>;
+  children?: Node;
+}) {
+  const { ai, credential } = props;
+  return (
+    <PastedCodeLogin
+      authorize={() => ai.antigravityAuthorize()}
+      login={(...args) => ai.antigravityLogin(credential.id, ...args)}
+      label={credential.refreshToken ? '다시 로그인' : 'Google 로그인'}
+      steps={
+        '1. 열린 Google 페이지에서 로그인하고 허용할 것.\n2. 이동한 Antigravity 페이지에 표시된 인증 코드를 복사할 것.\n3. 아래에 붙여넣고 "로그인 완료"를 누를 것.'
+      }
+      done="로그인 완료."
+      about={(started) => (
+        <Fragment>
+          <Note
+            text={
+              credential.refreshToken
+                ? `로그인됨: ${credential.email || 'Google 계정'}`
+                : 'Google 계정으로 로그인하면 Antigravity 사용량으로 Gemini 4와 Claude 5.5 모델을 호출함. API 키는 필요 없음.'
+            }
+          />
+          {credential.refreshToken && !started ? (
+            <AntigravityQuota ai={ai} credential={credential} />
+          ) : null}
+          <Note
+            text="주의: Google의 Antigravity 약관은 다른 앱에서 Antigravity 로그인을 쓰는 것을 금지함. 이 계정의 Antigravity 사용이 정지될 수 있으니 잃어도 되는 계정으로만 로그인할 것."
+            tone="error"
+          />
+        </Fragment>
+      )}
+    >
+      {props.children}
+    </PastedCodeLogin>
   );
 }
 
@@ -446,86 +471,23 @@ function OpenRouterLogin(props: {
   children?: Node;
 }) {
   const { ai, credential } = props;
-  const { Button } = crack();
-  const { Linking } = native();
-  const [authorization, setAuthorization] = useState<Authorization | null>(null);
-  const [pasted, setPasted] = useState('');
-  const [busy, setBusy] = useState<(() => void) | null>(null);
-  const [result, setResult] = useState<{ text: string; ok: boolean } | null>(null);
-  useEffect(() => () => busy?.(), [busy]);
-
-  async function start() {
-    setResult(null);
-    try {
-      const next = await ai.openRouterAuthorize();
-      setAuthorization(next);
-      setPasted('');
-      void Linking.openURL(next.url);
-    } catch (error) {
-      setResult({ text: `로그인 시작 실패: ${errorMessage(error)}`, ok: false });
-    }
-  }
-
-  async function finish(started: Authorization) {
-    const login = new AbortController();
-    const { signal } = login;
-    setBusy(() => () => login.abort());
-    setResult(null);
-    try {
-      await ai.openRouterLogin(credential.id, started, pasted, signal);
-      setResult({ text: '로그인 완료. 발급된 API 키를 저장함.', ok: true });
-      setAuthorization(null);
-    } catch (error) {
-      if (signal.aborted) {
-        return;
-      }
-      setResult({ text: `로그인 실패: ${errorMessage(error)}`, ok: false });
-    }
-    setBusy(null);
-  }
-
-  function cancel() {
-    busy?.();
-    setBusy(null);
-    setAuthorization(null);
-  }
-
   return (
-    <Fragment>
-      {credential.key ? null : (
-        <Note text="OpenRouter에 로그인하면 이 앱 전용 API 키를 발급받아 저장함. 사용 요금은 그 계정의 크레딧에서 나감." />
-      )}
-      {authorization ? (
-        <Fragment>
-          <Note
-            text={
-              '1. 열린 OpenRouter 페이지에서 로그인하고 허용할 것.\n2. 페이지에 표시된 인증 코드를 복사할 것 (10분 안에).\n3. 아래에 붙여넣고 "로그인 완료"를 누를 것.'
-            }
-          />
-          <TextRow label="인증 코드" value={pasted} onChange={setPasted} disabled={!!busy} />
-        </Fragment>
-      ) : null}
-      {result ? <Note text={result.text} tone={result.ok ? 'ok' : 'error'} /> : null}
-      <ButtonRow>
-        {authorization && !busy ? (
-          <Button label="로그인 완료" size="small" onPress={() => void finish(authorization)} />
-        ) : null}
-        {authorization && !busy ? (
-          <Button
-            label="로그인 페이지 열기"
-            variant="outline"
-            size="small"
-            onPress={() => void Linking.openURL(authorization.url)}
-          />
-        ) : null}
-        {authorization ? (
-          <Button label="취소" variant="outline" size="small" onPress={cancel} />
-        ) : (
-          <Button label="OpenRouter 로그인" size="small" onPress={() => void start()} />
-        )}
-        {props.children}
-      </ButtonRow>
-    </Fragment>
+    <PastedCodeLogin
+      authorize={() => ai.openRouterAuthorize()}
+      login={(...args) => ai.openRouterLogin(credential.id, ...args)}
+      label="OpenRouter 로그인"
+      steps={
+        '1. 열린 OpenRouter 페이지에서 로그인하고 허용할 것.\n2. 페이지에 표시된 인증 코드를 복사할 것 (10분 안에).\n3. 아래에 붙여넣고 "로그인 완료"를 누를 것.'
+      }
+      done="로그인 완료. 발급된 API 키를 저장함."
+      about={() =>
+        credential.key ? null : (
+          <Note text="OpenRouter에 로그인하면 이 앱 전용 API 키를 발급받아 저장함. 사용 요금은 그 계정의 크레딧에서 나감." />
+        )
+      }
+    >
+      {props.children}
+    </PastedCodeLogin>
   );
 }
 

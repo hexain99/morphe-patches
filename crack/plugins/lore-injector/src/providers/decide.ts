@@ -10,6 +10,7 @@ import type {
 } from '../../../ai/src/api.ts';
 import type { Config } from '../defaults.ts';
 import type { CallCost } from '../types.ts';
+import { recordUsage } from './cost.ts';
 import type { CostContext, CostLog } from './cost.ts';
 import { connectionChoice, featureRef, providerOf } from './generate.ts';
 import { apiTypeLabel } from './models.ts';
@@ -104,23 +105,16 @@ export function createDecide(ai: Pick<Ai, 'decide'>, costs: CostLog): Decide {
       model,
       feature: featureRef(costContext, 'refine-decision'),
     });
+    const context = costContext || { feature: 'decide', chatKey: 'global' };
     let cost: CallCost | null = null;
-    try {
-      const ctx = costContext || { feature: 'decide', chatKey: 'global' };
-      // Every answer the provider billed is logged, also one that cannot be used. Tokens it did not report are logged as a call of unknown cost, never with a guess.
-      for (const usage of answer.usage) {
-        cost = costs.record({
-          chatKey: ctx.chatKey,
-          feature: ctx.feature,
-          model,
-          inTok: usage.tokens === 'reported' ? usage.inTok : 0,
-          outTok: usage.tokens === 'reported' ? usage.outTok : 0,
-          uncounted: usage.tokens !== 'reported',
-          cost: usage.cost,
-        });
-      }
-    } catch {
-      // The cost log is not worth failing a decision for.
+    // Every answer the provider billed is logged, also one that cannot be used. Tokens it did not report are logged as a call of unknown cost, never with a guess.
+    for (const usage of answer.usage) {
+      const counted = usage.tokens === 'reported';
+      cost = recordUsage(
+        costs,
+        counted ? usage : { ...usage, inTok: 0, outTok: 0, tokens: 'unknown' },
+        context,
+      );
     }
     return answer.ok
       ? { nouls: answer.value.probabilities, cost }

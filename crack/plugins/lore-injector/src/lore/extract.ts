@@ -408,18 +408,9 @@ export interface BatchOptions {
   onlyBatchIndexes?: Array<number>;
 }
 
-export interface BatchResult {
-  batch: number;
-  status: 'ok' | 'empty' | 'failed' | 'temporal_failed';
-  attempts: number;
-  entries?: number;
-  error?: string;
-}
-
 export interface BatchReport {
   totalBatches: number;
   attemptedBatches: number;
-  totalMsgs: number;
   /** Stretches that gave lore. */
   ok: number;
   /** Stretches that gave none. */
@@ -428,17 +419,13 @@ export interface BatchReport {
   failed: number;
   failedBatchIndexes: Array<number>;
   entriesAdded: number;
-  batchResults: Array<BatchResult>;
-  embedded?: boolean;
   embedError?: string;
 }
 
 /** The stretches of a chat that a whole-chat extraction failed on, with what it ran with, so they can be tried again. */
 export interface BatchRetryJob extends Required<Omit<BatchOptions, 'onlyBatchIndexes'>> {
   totalBatches: number;
-  totalMsgs: number;
   failedBatchIndexes: Array<number>;
-  batchErrors: Array<{ batch: number; error: string }>;
   lastEntriesAdded: number;
 }
 
@@ -511,8 +498,6 @@ export interface Extractor {
    * by the app closing. Only the chat's, when a chat ID is given.
    */
   resume(chatId?: string): void;
-  /** Drops the chat's waiting run and cuts off its run in progress, which then stores nothing. Each stays due for `resume`. */
-  cancel(chatId: string): void;
   /** Drops the runs that are waiting and cuts off the run in progress, which then stores nothing. Each stays due for `resume`. */
   stop(): void;
 }
@@ -565,7 +550,7 @@ type Worker = { state: 'idle' } | { state: 'running'; run: RunControl } | { stat
 
 /**
  * Why a run that fails was cut off rather than refused, or null when the failure is its result:
- * `cancel` or `stop` ended it, or the app was in the background without being kept running.
+ * `stop` ended it, or the app was in the background without being kept running.
  */
 type CutOff = 'cancelled' | 'background' | null;
 
@@ -838,13 +823,13 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
         createSnapshot(store.db, ctx.packName, '자동 병합 전 백업', 'auto', now());
       }
       if (items.length) {
-        general = mergeExtractedData(ctx, items, { skipSnapshot: true });
+        general = mergeExtractedData(ctx, items);
       }
       patches.forEach((patch) => {
         scenes += applyTemporalPatchOp(ctx, patch);
       });
       if (events.length) {
-        scenes += mergeExtractedData(ctx, events, { skipSnapshot: true });
+        scenes += mergeExtractedData(ctx, events);
       }
     } catch (error) {
       try {
@@ -1004,7 +989,7 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
       if (general + sceneCount > 0 && config.embeddingEnabled && config.autoEmbedOnExtract) {
         step('검색 준비 중');
         try {
-          const embedOpts = buildEmbeddingOpts(config, resolve, {}, { feature: 'embed', chatKey });
+          const embedOpts = buildEmbeddingOpts(config, resolve, { feature: 'embed', chatKey });
           const embedded = await embeddings.embedPack(packNow(), embedOpts, (done, total) => {
             if (total) {
               step(`검색 준비 중 ${done}/${total}`, done, total);
@@ -1066,7 +1051,7 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
       warn(`Lore extraction failed: ${errorMessage(error)}`);
       return null;
     } finally {
-      // A run the background cut off, when the app is back already, goes again at once. A cancelled one waits for `resume`.
+      // A run the background cut off, when the app is back already, goes again at once. A stopped one waits for `resume`.
       const again =
         !manual && foreground && cutOff(control) === 'background' && due.has(ref.chatId);
       end(control, again ? ref : null);
@@ -1080,10 +1065,7 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
   }
   function saveRetryJob(chatKey: string, job: BatchRetryJob | null): void {
     const { [chatKey]: _old, ...jobs } = retryJobs();
-    store.values.set(
-      BATCH_JOBS,
-      job ? { ...jobs, [chatKey]: { ...job, version: 1, chatKey, updatedAt: now() } } : jobs,
-    );
+    store.values.set(BATCH_JOBS, job ? { ...jobs, [chatKey]: job } : jobs);
   }
 
   async function extractAll(
@@ -1129,13 +1111,11 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     const report: BatchReport = {
       totalBatches: batches.length,
       attemptedBatches: selected.size,
-      totalMsgs: all.length,
       ok: 0,
       failed: 0,
       empty: 0,
       entriesAdded: 0,
       failedBatchIndexes: [],
-      batchResults: [],
     };
     const apiType = config.autoExtApiType || 'key';
     const topics = normalizeExtractTopics(config.manualExtractTopics);
@@ -1163,13 +1143,11 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     /** Tries a model call up to `maxAttempts` times, waiting longer before each new try. */
     async function attempt<T>(
       call: () => Promise<T>,
-    ): Promise<{ value: T; attempts: number } | { value: null; attempts: number; error: string }> {
-      let attempts = 0;
+    ): Promise<{ value: T } | { value: null; error: string }> {
       const backoffMs = deps.backoffMs ?? 1000;
       try {
         const value = await pRetry(
           () => {
-            attempts++;
             stopIfCutOff();
             return call();
           },
@@ -1181,10 +1159,10 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
             shouldRetry: ({ error }) => error.name !== 'AbortError',
           },
         );
-        return { value, attempts };
+        return { value };
       } catch (error) {
         stopIfCutOff();
-        return { value: null, attempts, error: errorMessage(error) };
+        return { value: null, error: errorMessage(error) };
       }
     }
 
@@ -1198,14 +1176,8 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
       const messages = batches[index - 1];
       const label = `대화 구간 ${index}/${batches.length}`;
       const context = messages.map((message) => `${message.role}: ${message.content}`).join('\n');
-      const fail = (
-        status: BatchResult['status'],
-        what: string,
-        attempts: number,
-        error: string,
-      ) => {
+      const fail = (what: string, error: string) => {
         unresolved.add(index);
-        report.batchResults.push({ batch: index, status, attempts, error });
         log({
           msgs: messages.length,
           status: `전체 추출 구간 ${index}/${batches.length} ${what}`,
@@ -1225,8 +1197,8 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
         }
         return normalizeExtractItems(parsed);
       });
-      if (!general.value) {
-        fail('failed', '실패', general.attempts, 'error' in general ? general.error : '');
+      if (general.value === null) {
+        fail('실패', general.error);
         continue;
       }
 
@@ -1238,13 +1210,8 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
             batches.length,
           ]),
         );
-        if (!tried.value) {
-          fail(
-            'temporal_failed',
-            '중요 장면 실패',
-            tried.attempts,
-            'error' in tried ? tried.error : '',
-          );
+        if (tried.value === null) {
+          fail('중요 장면 실패', tried.error);
           continue;
         }
         scenes = tried.value;
@@ -1262,12 +1229,6 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
       } else {
         report.empty++;
       }
-      report.batchResults.push({
-        batch: index,
-        status: found ? 'ok' : 'empty',
-        attempts: general.attempts,
-        entries: found,
-      });
     }
 
     stopIfCutOff();
@@ -1292,11 +1253,7 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
             overlap,
             maxAttempts,
             totalBatches: batches.length,
-            totalMsgs: all.length,
             failedBatchIndexes: report.failedBatchIndexes,
-            batchErrors: report.batchResults
-              .filter((result) => result.status === 'failed' || result.status === 'temporal_failed')
-              .map((result) => ({ batch: result.batch, error: result.error || '' })),
             lastEntriesAdded: report.entriesAdded,
           }
         : null,
@@ -1313,18 +1270,12 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
     if (report.entriesAdded > 0 && config.embeddingEnabled && config.autoEmbedOnExtract) {
       step('검색 준비 중');
       try {
-        const embedOpts = buildEmbeddingOpts(
-          config,
-          resolve,
-          { model: config.embeddingModel || 'gemini-embedding-001' },
-          { feature: 'embed', chatKey },
-        );
+        const embedOpts = buildEmbeddingOpts(config, resolve, { feature: 'embed', chatKey });
         await embeddings.embedPack(packNow(), embedOpts, (done, total) => {
           if (total) {
             step(`검색 준비 중 ${done}/${total}`);
           }
         });
-        report.embedded = true;
       } catch (error) {
         report.embedError = errorMessage(error);
       }
@@ -1377,13 +1328,6 @@ export function createExtractor(deps: ExtractorDeps): Extractor {
       }
     },
     resume,
-    cancel(chatId) {
-      queue.delete(chatId);
-      const control = running();
-      if (control?.ref.chatId === chatId) {
-        control.abort();
-      }
-    },
     stop() {
       stopped = true;
       queue.clear();

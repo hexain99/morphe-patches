@@ -323,9 +323,6 @@ type FeatureNumber = `${ThinkingFeature}Budget`;
 /** The settings that have no default: absent until the user or a backup sets them. */
 const OPTIONAL_SETTINGS = {
   temporalGraphEnabled: 'boolean',
-  autoTuneEmbeddingWeight: 'boolean',
-  deltaSkipEnabled: 'boolean',
-  deltaSkipTurns: 'number',
   activeEntityWeight: 'number',
   relationshipGraphWeight: 'number',
   temporalWeight: 'number',

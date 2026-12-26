@@ -13,7 +13,8 @@ export type Reason =
   | { by: 'words' | 'reply'; words: ReadonlyArray<string> }
   | { by: 'link'; from: { title: string } }
   | { by: 'meaning' }
-  | { by: 'repair' };
+  | { by: 'repair' }
+  | { by: 'standing' };
 
 /**
  * A reminder a message went out with: its entry, and whether the player picked it. Records older
@@ -51,6 +52,8 @@ export function reasonOf(reminder: Pick<Reminder, 'origin' | 'why'>, writing: st
       return `${writing}과 뜻이 가까워 자동으로 떠올렸습니다.`;
     case 'repair':
       return '이전 AI 답변이 이 기억과 어긋나, 연속성 확인에서 다시 생성하며 붙였습니다.';
+    case 'standing':
+      return '크랙이 잊지 않도록, 쓴 내용과 상관없이 모든 메시지에 붙는 기억입니다.';
   }
 }
 
@@ -58,7 +61,7 @@ function parseReason(value: unknown): Reason | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
-  if (value.by === 'meaning' || value.by === 'repair') {
+  if (value.by === 'meaning' || value.by === 'repair' || value.by === 'standing') {
     return { by: value.by };
   }
   if ((value.by === 'words' || value.by === 'reply') && Array.isArray(value.words)) {

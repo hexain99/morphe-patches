@@ -20,7 +20,8 @@ import { custom, Fields, note, number, toggle } from '../fields.tsx';
 import type { Field, FieldSection } from '../fields.tsx';
 import { crack } from '../../../../lib/crack.ts';
 import { Note, Section } from '../../../../lib/kit.tsx';
-import { Fragment, h, useEffect, useState } from '../../../../lib/react.ts';
+import { Fragment, h, useState } from '../../../../lib/react.ts';
+import { useEverySecond } from '../ui.ts';
 import type { Screen, Ui } from '../ui.ts';
 
 /** The template choices that are not one of the userscript's templates. */
@@ -263,11 +264,7 @@ function refinerStatusLine(status: RefinerStatus, now: number): string {
 
 /** The refiner's state, read again every second while the screen shows. */
 function LiveStatus(props: { ui: Ui }) {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const timer = setTimeout(() => setTick(tick + 1), 1000);
-    return () => clearTimeout(timer);
-  }, [tick]);
+  useEverySecond(true);
   return <Note text={refinerStatusLine(props.ui.app.refiner.status(), Date.now())} />;
 }
 

@@ -366,9 +366,11 @@ async function bundle(input, split) {
       chunkFileNames: '[name]-[hash].js',
       hashCharacters: 'base36',
       comments: false,
-      // Minifies the code, which cuts the bytecode by about 3%. Names are mangled too, so stack
-      // traces name plugin functions by their mangled names; keeping names would undo the saving.
-      minify: true,
+      // Names are not mangled: the mangler gives an inner variable the name of an outer one that only
+      // a `finally` uses, and hermesc -block-scoping then runs that `finally` on the inner one when a
+      // `return`, `break`, or `continue` leaves the `try` (see README.md, "Hermes"). It would save
+      // about 1% of the bytecode.
+      minify: { compress: true, mangle: false, codegen: true },
       // Split, each script runs at global scope when the loader runs it, so it gets a function scope
       // with what CommonJS output expects: a chunk registers its factory with palace.chunks, and a
       // plugin gets palace.chunks.require as its `require`. These go around the minified code, which

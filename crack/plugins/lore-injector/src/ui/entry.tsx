@@ -10,6 +10,7 @@ import {
   crackHook,
   MEMORY_SECTION_TITLE,
   registerChatSettingRow,
+  useChatOfSettingsScreen,
   useScreenRoute,
 } from '../../../lib/chat-screen.ts';
 import { findDesignSystem, masterIcon } from '../../../lib/crack.ts';
@@ -40,16 +41,11 @@ export function ExtractLinkOpener(props: { app: App }) {
     useNavigation = crackHook<object>('useNavigation');
   }
   const route = useScreenRoute();
+  const chat = useChatOfSettingsScreen();
   const navigation = useNavigation();
   const params = isRecord(route) && isRecord(route.params) ? route.params : null;
   useEffect(() => {
-    if (
-      !params ||
-      params[EXTRACT_PAGE_PARAM] !== 'extract' ||
-      typeof params.chatId !== 'string' ||
-      !params.chatId ||
-      answered.has(params)
-    ) {
+    if (!chat || !params || params[EXTRACT_PAGE_PARAM] !== 'extract' || answered.has(params)) {
       return;
     }
     answered.add(params);
@@ -60,14 +56,7 @@ export function ExtractLinkOpener(props: { app: App }) {
     if (!findDesignSystem()) {
       return;
     }
-    openSettings(
-      props.app,
-      {
-        chatId: params.chatId,
-        kind: isRecord(route) && route.name === 'CharacterChatScreen' ? 'character' : 'episode',
-      },
-      [menuScreen, extractScreen],
-    );
+    openSettings(props.app, chat, [menuScreen, extractScreen]);
   }, [params]);
   return null;
 }

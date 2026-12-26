@@ -647,9 +647,6 @@ export function planInjectionBudget(input: InjectionInput): InjectionPlan {
   const body = [...sections.map((section) => section.text), lore.text].filter(Boolean).join('\n');
   const injected = body ? `\n${prefix}\n${body}\n${suffix}\n` : '';
   const finalChars = userChars + charLen(injected) + 2;
-  if (finalChars > maxInputChars) {
-    return cancelled('cancel_over_limit');
-  }
 
   const sectionChars: Record<string, number> = {};
   sections.forEach((section) => (sectionChars[section.key] = charLen(section.text)));
@@ -674,14 +671,4 @@ export function planInjectionBudget(input: InjectionInput): InjectionPlan {
     sections: sectionChars,
     bundledCount: lore.bundledCount || 0,
   };
-}
-
-export function buildInjectedMessage(
-  originalText: string,
-  injectedText: string,
-  position: string | undefined,
-): string {
-  return position === 'before'
-    ? `${injectedText}\n\n${originalText}`
-    : `${originalText}\n\n${injectedText}`;
 }

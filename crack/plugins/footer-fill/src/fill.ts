@@ -54,18 +54,6 @@ export const writerChoice = (settings: Settings): AiChoice =>
     ? { kind: 'explicit', id: settings.credential, provider: settings.provider }
     : { kind: 'automatic', provider: settings.provider };
 
-/** The decision model the settings name, when the Decisions API of the provider offers it. */
-function decisionModelOn(settings: Settings, provider: Provider): string | undefined {
-  const helpers = aiHelpers();
-  const decisions = helpers.decisionProviderOf(provider);
-  return decisions &&
-    helpers
-      .decisionModels(decisions)
-      .some(([, options]) => options.some(([, id]) => id === settings.decisionModel))
-    ? settings.decisionModel
-    : undefined;
-}
-
 export const PLUGIN = { id: 'footer-fill', name: '잘린 하단 채우기' };
 const JUDGE: AiFeatureRef = { plugin: PLUGIN.id, feature: 'judge' };
 const WRITER: AiFeatureRef = { plugin: PLUGIN.id, feature: 'write' };
@@ -149,8 +137,8 @@ export interface Outcome {
 }
 
 export interface FillerDeps {
-  ai: Pick<Ai, 'resolve' | 'generate' | 'decide'>;
-  chat: Pick<CrackChat, 'noteKind' | 'fetchLogs' | 'readMessage' | 'patchMessage'>;
+  ai: Pick<Ai, 'resolve' | 'describeModel' | 'generate' | 'decide'>;
+  chat: Pick<CrackChat, 'fetchLogs' | 'readMessage' | 'patchMessage'>;
   /** Shows a message's new text in the chat's screen. */
   show: (chatId: string, messageId: string, content: string) => void;
   settings: () => Settings;
@@ -164,9 +152,9 @@ export interface Filler {
   /** The story finished a reply in the story chat. Looks at it when the chat turned the plugin on. */
   onReply(chatId: string, reply: RawChatMessage): void;
   /** What happened to the last reply it looked at, in any chat. */
-  last(): Outcome | null;
+  last: () => Outcome | null;
   /** Calls back when the last outcome changes. Returns the undo. */
-  onChange(listener: () => void): () => void;
+  onChange: (listener: () => void) => () => void;
 }
 
 /** Crack's server can list a reply a few seconds after its socket delivered it. */
@@ -190,6 +178,8 @@ export function createFiller(deps: FillerDeps): Filler {
     if (!judge.ok) {
       return null;
     }
+    const { id: credential } = judge.connection;
+    const model = ai.describeModel('decide', { connection: credential }, settings.decisionModel);
     const answer = await ai.decide(
       {
         earlier_reply_endings: earlier.map((text) => tail(text, EARLIER_TAIL)),
@@ -197,8 +187,8 @@ export function createFiller(deps: FillerDeps): Filler {
       },
       { footer_cut_off: FOOTER_QUESTION },
       {
-        credential: judge.connection.id,
-        model: decisionModelOn(settings, judge.connection.provider),
+        credential,
+        model: model?.listed ? model.id : undefined,
         feature: JUDGE,
       },
     );
@@ -233,7 +223,6 @@ export function createFiller(deps: FillerDeps): Filler {
     report: (text: string, tone?: Tone) => void,
   ): Promise<void> {
     const settings = deps.settings();
-    chat.noteKind(chatId, 'episode');
     const logs = await chat.fetchLogs(chatId, 2 * EARLIER_REPLIES + 4);
     const earlier = logs
       .filter(

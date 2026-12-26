@@ -40,7 +40,9 @@ import { AbortError } from '@azure/abort-controller';
 import type { AbortSignalLike } from '@azure/abort-controller';
 import { timeoutSignal } from '../../lib/timeout.ts';
 import type { CredentialOf } from './credentials.ts';
-import { isRecord } from '../../lib/util.ts';
+import { toBase64Url } from '../../lib/binary.ts';
+import { isRecord, text } from '../../lib/util.ts';
+import { parse } from './util.ts';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 /** Antigravity's page that shows the authorization code, registered for the library's OAuth client. */
@@ -164,27 +166,14 @@ export interface Crypto {
   sha256(text: string): Promise<string>;
 }
 
-const text = (value: unknown): string => (typeof value === 'string' ? value : '');
-export const base64Url = (base64: string): string =>
-  base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-
-function parse(body: string): Record<string, unknown> {
-  try {
-    const parsed: unknown = JSON.parse(body);
-    return isRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
 /**
  * The Google sign-in page, with a PKCE challenge only this sign-in knows. The state is there because
  * the agy CLI sends one: the page that shows the code leaves it out, so nothing can check it.
  */
 export async function authorize(crypto: Crypto): Promise<Authorization> {
-  const verifier = base64Url(await crypto.randomBytes(32));
-  const state = base64Url(await crypto.randomBytes(16));
-  const challenge = base64Url(await crypto.sha256(verifier));
+  const verifier = toBase64Url(await crypto.randomBytes(32));
+  const state = toBase64Url(await crypto.randomBytes(16));
+  const challenge = toBase64Url(await crypto.sha256(verifier));
   const query = encode({
     client_id: CLIENT_ID,
     response_type: 'code',

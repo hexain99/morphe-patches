@@ -14,23 +14,10 @@ export function parseJsonLoose(text: string | null | undefined): unknown {
       return null;
     }
   };
-  const stripFence = (s: string) =>
-    s
-      .trim()
-      .replace(/^\uFEFF/, '')
-      .replace(/^```(?:json|javascript|js)?\s*/i, '')
-      .replace(/\s*```\s*$/i, '')
-      .trim();
   const fenced = t.match(/```(?:json|javascript|js)?\s*([\s\S]*?)```/i);
-  const candidates = [t, stripFence(t)];
-  if (fenced?.[1]) {
-    candidates.push(stripFence(fenced[1]));
-  }
-  for (const candidate of candidates) {
-    const parsed = tryParse(candidate);
-    if (parsed !== null) {
-      return parsed;
-    }
+  const whole = tryParse(t) ?? tryParse(fenced && fenced[1]);
+  if (whole !== null) {
+    return whole;
   }
 
   function extractBalanced(s: string, start: number): string | null {
