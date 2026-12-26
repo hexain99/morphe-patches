@@ -51,7 +51,7 @@ function recorded(at: number): { recorded?: string } {
 }
 
 const CAUSES =
-  '"learn" and "learn_now" are what a model learned from the chat, "edit", "delete", and "restore" what the player did, "rewind" what was taken back because the chat was rewritten, "forget" what went with deleted messages, "pin" a collection of rules turned on, off, or to a new version, and "reset" the player clearing the memories.';
+  '"learn" and "learn_now" are what a model learned from the chat, "review" what a model rewrote or put on the list after reading the stored facts together, "edit", "delete", and "restore" what the player did, "rewind" what was taken back because the chat was rewritten, "forget" what went with deleted messages, "pin" a collection of rules turned on, off, or to a new version, and "reset" the player clearing the memories.';
 
 function describeStep(item: LogItem, present: ReadonlySet<string>) {
   const { cause, messages, summary, rewound, collections, changes, list } = item;

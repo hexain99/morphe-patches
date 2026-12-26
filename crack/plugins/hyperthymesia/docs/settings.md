@@ -25,7 +25,7 @@ The chat page shows what belongs to that chat alone:
   - **"규칙 모음"**: the collections pinned by this chat, each switched on or off and moved to its newest release. Next to the link to "규칙 모음 관리", a chat whose story has a wiki can [import it](#importing-a-storys-wiki).
   - **"의미 검색"**: the shared encoder model and this chat's indexing status, which opens the shared screen.
   - **"이 채팅의 기억 초기화"**: confirms once and resets only this chat's chain (see [Storage and backups](storage-and-backups.md#resetting-a-chat)).
-- **"AI 학습" → "지금 배우기"**: opens the manual learning page with progress and "멈추기" (see [Learning](learning.md)).
+- **"AI 학습" → "지금 배우기"**: opens the manual learning page with progress and "멈추기" (see [Learning](learning.md)). "기존 기억 다시 살펴보기" there has the learning model read everything the chat already remembers and bring its characters and always-on list up to date ([Reviewing the stored memories](learning.md#reviewing-the-stored-memories)).
 - **"모든 채팅 공통 설정"**: opens the shared settings screen with this chat's context, so the shared screen also shows this chat's semantic search index status line.
 
 ## What still holds
@@ -133,9 +133,9 @@ One import is one release. Other chats stay on the release they pinned, or witho
 Each row, newest first, shows:
 
 - When it happened.
-- What caused it: 자동 학습 or 지금 배우기 (with the messages read), 직접 고침, 삭제, 되돌리기, 규칙 모음 (a collection turned on, off, or to a new version), 대화 되감기, 지운 메시지 반영, or 기억 초기화.
+- What caused it: 자동 학습 or 지금 배우기 (with the messages read), 기존 기억 다시 살펴보기, 직접 고침, 삭제, 되돌리기, 규칙 모음 (a collection turned on, off, or to a new version), 대화 되감기, 지운 메시지 반영, or 기억 초기화.
 - How many entries it added, changed, and removed, and how many it put on the always-on list or took off it. A step of the player's that changed the list alone is named "늘 붙이기" or "목록에서 빼기".
-- For a learned batch that stored something, the learning model's short Korean summary (one or two sentences written in the same answer as its observations).
+- For a learned batch or a review that stored something, the learning model's short Korean summary (one or two sentences written in the same answer as its observations).
 
 Opening a row lists those entries with a changed entry's former text, and under "늘 붙는 기억" those that came onto the list or were taken off it. A memory on the list that changed or was deleted is told as that change alone. An entry the chat still remembers opens alone and expanded on the memory page. The history shows only what the memory page could show: an entry hidden now appears in no row, and a player step that changed neither an entry nor the list has no row.
 
@@ -151,9 +151,9 @@ An open row other than the newest ends with a red "이 시점으로 초기화". 
 
 ### Changes in the chat
 
-A chat that uses Hyperthymesia also shows each change under the message it followed, in the novel and the bubble layout: 직접 고침, 삭제, 되돌리기, 규칙 모음, 대화 되감기, 지운 메시지 반영, and 기억 초기화. Learning runs, 자동 학습 and 지금 배우기 alike, show only in "기억 변경 기록".
+A chat that uses Hyperthymesia also shows each change under the message it followed, in the novel and the bubble layout: 직접 고침, 삭제, 되돌리기, 규칙 모음, 대화 되감기, 지운 메시지 반영, and 기억 초기화. Learning runs, 자동 학습 and 지금 배우기 alike, and reviews show only in "기억 변경 기록".
 
-- **Line:** one small line per change, such as "기억 · 직접 고침 · 첫눈", with the counts when it changed more than one entry. A change of the list reads "기억 · 늘 붙이기 · 서연". The model's changes of the list come from learning runs, so they show only in "기억 변경 기록". More than three after one message fold into "기억 변경 N번", which a tap unfolds.
+- **Line:** one small line per change, such as "기억 · 직접 고침 · 첫눈", with the counts when it changed more than one entry. A change of the list reads "기억 · 늘 붙이기 · 서연". The model's changes of the list come from learning runs and reviews, so they show only in "기억 변경 기록". More than three after one message fold into "기억 변경 N번", which a tap unfolds.
 - **Tap:** opens "기억 변경 기록" at that change alone, already open. "모든 변경 기록 보기" shows the rest.
 - **Place:** most changes are about no message, so each goes after the newest message there was when it happened, by the phone's clock. A rewind shows where the chat was when it happened, not at the message it goes back to. A change after a message deleted since moves to the message before it.
 - **Taken back:** the changes a rewind or a reset took back leave the chat as they leave the history. The line of the rewind or "기억 초기화" stays; "이 시점으로 초기화" leaves none.

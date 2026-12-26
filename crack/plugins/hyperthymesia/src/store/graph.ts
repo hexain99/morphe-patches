@@ -109,11 +109,11 @@ export interface Step {
   /** What wrote it, or null for a room's empty root and a collection's release. */
   cause: CheckpointCause | null;
   throughPos: number;
-  /** Whether it is a batch learned from the chat. */
+  /** Whether it says how far the chat was learned: a learned batch, a review, or what took out deleted messages. */
   learned: boolean;
   /** For a rewind, the head the room left. */
   rewoundFrom: number | null;
-  /** For a learned batch, the model's summary of what it learned, or ''. */
+  /** For a learned batch or a review, the model's summary of what it stored, or ''. */
   summary: string;
   /** The collections it turns on, to another release, or with null off. */
   pins: Array<{ collectionId: string; release: number | null }>;
