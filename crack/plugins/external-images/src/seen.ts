@@ -46,7 +46,7 @@ const MESSAGES = { name: 'messages', limit: 20 };
 const CHATS = { name: 'chats', limit: 40 };
 
 /** An address the same whether a message wrote it percent-encoded or not. */
-function keyOf(url: string): string {
+export function keyOf(url: string): string {
   try {
     return decodeURI(url);
   } catch {

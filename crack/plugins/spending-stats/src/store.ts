@@ -120,7 +120,9 @@ export function spendingStore(
   let snapshot = blank('week');
   /** Keeps the app running while the breakdown is worked out. */
   let hold: BackgroundHold | undefined;
-  /** Whether the page closed before the breakdown was done. */
+  /** How many pages show this visit: two quick presses on the row open two. */
+  let pages = 0;
+  /** Whether the last page closed before the breakdown was done. */
   let left = false;
 
   function historyView(period: Period, failed: boolean): HistoryView {
@@ -363,6 +365,7 @@ export function spendingStore(
      * visit left running is started again, and goes on from what is in the database.
      */
     open() {
+      pages++;
       if (left) {
         reset(snapshot.period, { state: 'waiting' });
       } else {
@@ -371,8 +374,12 @@ export function spendingStore(
       loadHistory();
       loadPayments();
     },
-    /** Ends the visit, once a breakdown being worked out is done. */
+    /** Ends the visit with its last page, once a breakdown being worked out is done. */
     leave() {
+      pages--;
+      if (pages) {
+        return;
+      }
       if (isBreakingDown()) {
         left = true;
       } else {

@@ -6,7 +6,8 @@
 // and commits what the answer supports as one checkpoint (store/facts.ts). An answer the checks
 // cannot use stores nothing, and the wake asks about the batch once more as if for the first time:
 // it reads the chat and the settings again, and the request tells nothing of the answer before. A
-// second one in a row pauses the room until the player's own run. A room whose player turned
+// second one in a row pauses the room until the player's own run. An answer that comes after the
+// player changed a memory is dropped as well, but counts as no failure, and the wake asks again. A room whose player turned
 // automatic learning off asks nothing on a wake. `all`, the player's own run, learns everything that
 // is waiting, the newest turn included, less the newest turns the room holds back for it.
 //
@@ -169,8 +170,8 @@ export interface Learner {
    * line with what the room learned, or else read now. Rejects when Crack cannot be asked.
    */
   lines(chatId: string): Promise<ReadonlyArray<Line>>;
-  /** The texts of the messages not learned yet, as last read. */
-  tail(chatId: string): ReadonlyArray<string>;
+  /** The messages not learned yet, oldest first, as last read. */
+  tail(chatId: string): ReadonlyArray<Line>;
   /** The hashes of the messages of the selected history, oldest first, as last read. */
   hashes(chatId: string): ReadonlyArray<string>;
   status(chatId: string): LearnStatus;
@@ -243,6 +244,10 @@ interface Opened {
   lines: Array<Line>;
   head: RoomHead;
   covered: Coverage;
+  /** The completed turns it has not learned. */
+  turns: ReturnType<typeof completedTurns>;
+  /** What the room's status says of how far it has learned. */
+  reached: Pick<LearnStatus, 'through' | 'waiting'>;
 }
 
 const OFF: LearnStatus = {
@@ -322,7 +327,7 @@ interface Room {
   lines: ReadonlyArray<Line> | null;
   /** The IDs of the messages the player deleted since. */
   deleted: Set<string>;
-  tail: ReadonlyArray<string>;
+  tail: ReadonlyArray<Line>;
   /** How many requests in a row gave nothing usable. It outlasts workers: only the player's run or a commit clears it. */
   failures: number;
   /** The wake the player's edits and deletions wait for, and who awaits it. */
@@ -613,16 +618,10 @@ export function createLearner(deps: LearnerDeps): Learner {
       report(held, { state: 'off' });
       return null;
     }
-    const reviews = workOf(held)?.review?.waits === false;
-    if ((held.failures >= FAILURES && !reviews) || stateOf(held) === 'stopping') {
+    if (stateOf(held) === 'stopping') {
       return null;
     }
     await deps.ready;
-    await ai.ready;
-    if (!ai.connections().some((credential) => credential.id === choice.credential)) {
-      report(held, { state: 'paused', note: '고른 AI 연결이 없습니다.' });
-      return null;
-    }
     const lines = await read(chatId, held, history);
     if (stateOf(held) === 'closed') {
       return null;
@@ -635,13 +634,27 @@ export function createLearner(deps: LearnerDeps): Learner {
       report(held, { state: 'idle' });
       return null;
     }
-    return { ai, history, choice, lines, ...reconciled };
+    const { head, covered } = reconciled;
+    held.tail = lines.slice(covered.through);
+    const turns = completedTurns(held.tail);
+    const reached = { through: covered.through, waiting: turns.length };
+    const reviews = workOf(held)?.review?.waits === false;
+    if (held.failures >= FAILURES && !reviews) {
+      report(held, { ...reached, note: held.status.note });
+      return null;
+    }
+    await ai.ready;
+    if (!ai.connections().some((credential) => credential.id === choice.credential)) {
+      report(held, { ...reached, state: 'paused', note: '고른 AI 연결이 없습니다.' });
+      return null;
+    }
+    return { ai, history, choice, lines, head, covered, turns, reached };
   }
 
   /** The room's ranking for a tool that searches the memories, until `signal` aborts. */
   const searchUntil = (signal: AbortSignalLike): Rank | undefined => {
     const { rank } = deps;
-    return rank && (async (rows, texts) => (await rank(rows, texts, signal)) ?? []);
+    return rank && ((rows, texts) => rank(rows, texts, signal));
   };
 
   /** Where the memories of a room at `head` are from, for a tool that reads the messages of `lines`. */
@@ -693,8 +706,9 @@ export function createLearner(deps: LearnerDeps): Learner {
   }
 
   /**
-   * One request's work. Resolves to whether the wake goes on: a batch was committed, or the answer
-   * could not be used and the batch is asked about once more.
+   * One request's work. Resolves to whether the wake goes on: a batch was committed, or the batch is
+   * asked about again, once when the answer could not be used, and each time the memories, or in the
+   * player's run the chat, changed before it came.
    */
   async function pass(
     chatId: string,
@@ -711,9 +725,7 @@ export function createLearner(deps: LearnerDeps): Learner {
     if (!opened) {
       return false;
     }
-    const { ai, history, choice, lines, head, covered } = opened;
-    const turns = completedTurns(lines.slice(covered.through));
-    held.tail = lines.slice(covered.through).map((line) => line.text);
+    const { ai, history, choice, lines, head, covered, turns, reached } = opened;
     const waiting = everything
       ? turns.slice(0, Math.max(0, turns.length - choice.holdBack))
       : choice.auto
@@ -721,7 +733,7 @@ export function createLearner(deps: LearnerDeps): Learner {
         : [];
     const size = everything ? BATCH_TURNS : choice.turns;
     if (waiting.length < (everything ? 1 : size)) {
-      report(held, { state: 'idle', through: covered.through, waiting: turns.length });
+      report(held, { ...reached, state: 'idle' });
       return false;
     }
     const taken = waiting.slice(0, size);
@@ -731,9 +743,8 @@ export function createLearner(deps: LearnerDeps): Learner {
     const batch = taken.flatMap((turn) => turn.lines);
     if (sizeOf(batch) > INPUT_LIMIT) {
       report(held, {
+        ...reached,
         state: 'blocked',
-        through: covered.through,
-        waiting: turns.length,
         note: '한 턴이 너무 길어 배우지 못했습니다.',
       });
       return false;
@@ -772,11 +783,7 @@ export function createLearner(deps: LearnerDeps): Learner {
       report(held, { state: 'idle' });
       return false;
     }
-    report(held, {
-      state: 'working',
-      through: covered.through,
-      waiting: turns.length,
-    });
+    report(held, { ...reached, state: 'working' });
     const failed = (why: string, unusable = false): boolean => {
       held.failures++;
       deps.warn(`Learning from chat ${chatId} failed: ${why}`);
@@ -833,8 +840,9 @@ export function createLearner(deps: LearnerDeps): Learner {
       batch.some((line) => again[line.pos - 1]?.hash !== line.hash) ||
       !coverage(again, await facts.learned(chatId)).whole
     ) {
+      // An automatic run leaves the turns to the wake that the change of the chat brings.
       report(held, { state: 'idle' });
-      return false;
+      return everything && !dropped();
     }
     if (dropped()) {
       report(held, { state: 'idle' });
@@ -851,7 +859,11 @@ export function createLearner(deps: LearnerDeps): Learner {
       });
     } catch (error) {
       if (isStaleHead(error)) {
-        return failed('the room changed while the model answered');
+        deps.log(
+          `The memories of chat ${chatId} changed while the model answered, so it is asked again`,
+        );
+        report(held, { state: 'idle' });
+        return !dropped();
       }
       throw error;
     }
@@ -862,7 +874,7 @@ export function createLearner(deps: LearnerDeps): Learner {
     }
     progress.learned += taken.length;
     notice();
-    held.tail = again.slice(through).map((line) => line.text);
+    held.tail = again.slice(through);
     report(held, { state: 'idle', through, waiting: turns.length - taken.length });
     committed(chatId);
     return true;
@@ -941,15 +953,11 @@ export function createLearner(deps: LearnerDeps): Learner {
     if (!opened) {
       return { state: 'failed', why: held.status.note || '이 채팅의 대화를 확인하지 못했습니다.' };
     }
-    const { history, lines, head, covered } = opened;
-    const far = {
-      through: covered.through,
-      waiting: completedTurns(lines.slice(covered.through)).length,
-    };
+    const { history, head, covered, reached } = opened;
     /** Ends the review. A room that was paused or blocked stays so, since it learned none of the turns it stopped at. */
     const end = (ended: ReviewReport): ReviewReport => {
       const stands = held.failures >= FAILURES || state === 'blocked';
-      report(held, { ...(stands ? { state, note } : { state: 'idle' }), ...far });
+      report(held, { ...(stands ? { state, note } : { state: 'idle' }), ...reached });
       return ended;
     };
     const known = await deps.known(chatId);
@@ -960,7 +968,7 @@ export function createLearner(deps: LearnerDeps): Learner {
       if (dropped()) {
         return end({ state: 'stopped' });
       }
-      report(held, { state: 'working', ...far });
+      report(held, { state: 'working', ...reached });
       notice();
       const next = await reviewPart(chatId, held, work, opened, decided, part, run);
       if (!next || dropped()) {

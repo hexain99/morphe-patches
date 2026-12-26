@@ -113,7 +113,10 @@ palace.plugin({
     );
     onCleanup(
       outgoing.onEvent((event) => {
-        const { chatId } = event.room;
+        const { chatId, kind } = event.room;
+        if (kind !== 'episode') {
+          return;
+        }
         switch (event.kind) {
           case 'entered':
           case 'leaving':
@@ -128,21 +131,23 @@ palace.plugin({
             }
             return app.delivery.reroll(chatId);
           case 'rerolled':
-            if (event.by === 'reroll') {
-              app.delivery.rerolled(chatId, event.accepted);
-            }
-            return;
+            return app.delivery.rerolled(chatId, event.by, event.accepted);
           case 'staged':
             return app.sessions.rewritten(chatId);
           case 'replied': {
-            const { _id: id, content, isSummaryCreated } = event.data;
+            const { _id: id, content, parentTurnId, isSummaryCreated } = event.data;
             if (
               event.ok &&
               typeof id === 'string' &&
               typeof content === 'string' &&
               content.trim()
             ) {
-              app.continuity?.replied(chatId, id, content);
+              app.continuity?.replied(
+                chatId,
+                id,
+                content,
+                typeof parentTurnId === 'string' ? parentTurnId : undefined,
+              );
             }
             app.sessions.replied(chatId, isSummaryCreated === true);
             void app.learner.wake(chatId);

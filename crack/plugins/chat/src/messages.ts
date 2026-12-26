@@ -45,7 +45,9 @@
 // reroll in it of a message that still reads as another chat's record starts from a copy of that.
 //
 // A message is edited only while Crack still stores it as recorded. One the player changed or
-// deleted is the player's from then on, and its record is dropped. One whose blocks could not be
+// deleted is the player's from then on, and its record is dropped. Crack may have stored an edit
+// that failed, when only its answer was lost, so the record keeps what the edit wrote too, until the
+// message is read again and says which of the two it is. One whose blocks could not be
 // taken out in a few turns of its chat is left as it is, and its record kept, so what it holds is still
 // known. However often it fails within one turn, as while the connection is gone, counts once. Edits of one message run one after another. The records are stored, so a block is still taken out after the app restarts, and
 // whether its plugin is switched on or even running does not matter for that.
@@ -78,13 +80,19 @@ export interface MessageRef {
   messageId: string;
 }
 
-export interface Tracked extends MessageRef {
-  /** What the player typed. */
-  original: string;
+/** A message as Crack stores it. */
+interface Written {
   /** In the order their texts appear in the message. */
   blocks: ReadonlyArray<Held>;
-  /** The message as Crack last stored it. */
   text: string;
+}
+
+/** `blocks` and `text` are the message as Crack is last known to have stored it. */
+export interface Tracked extends MessageRef, Written {
+  /** What the player typed. */
+  original: string;
+  /** What the last edit wrote when it failed, which Crack may have stored all the same. */
+  tried: Written | null;
   /** In how many of the chat's turns taking a block out has failed since the last edit Crack took. */
   attempts: number;
 }
@@ -207,6 +215,26 @@ const assembled = (original: string, blocks: ReadonlyArray<Held>) =>
 const withReply = (block: Held) => block.cleanup === 'firstChunk';
 const expired = ({ cleanup, turns }: Held) =>
   typeof cleanup === 'object' && turns >= cleanup.afterTurns;
+/** Every block the message may hold. */
+const blocksOf = ({ blocks, tried }: Tracked) => [...blocks, ...(tried?.blocks ?? [])];
+/** The record of the message when it reads `content`, or undefined when that is not as recorded. */
+function reading(record: Tracked, content: string): Tracked | undefined {
+  const written = [record, record.tried].find((each) => each && same(each.text, content));
+  return written
+    ? { ...record, blocks: written.blocks, text: written.text, tried: null }
+    : undefined;
+}
+/** The record once the player has sent `turns` more messages in the chat. */
+function later(record: Tracked, turns: number): Tracked {
+  const count = (blocks: ReadonlyArray<Held>) =>
+    blocks.map((block) => ({ ...block, turns: block.turns + turns }));
+  const { blocks, tried } = record;
+  return {
+    ...record,
+    blocks: count(blocks),
+    tried: tried && { ...tried, blocks: count(tried.blocks) },
+  };
+}
 
 export function createMessages(deps: MessagesDeps): Messages {
   /** By `refKey`, from the oldest. */
@@ -214,11 +242,13 @@ export function createMessages(deps: MessagesDeps): Messages {
   const listeners = new Set<(room: Room) => void>();
   /** Per chat, the open exchanges, which replies are counted for, in the order their messages went out. */
   const exchanges = new Map<string, Array<Exchange>>();
+  /** Per chat, how many messages the player has sent since the app started. */
+  const turns = new Map<string, number>();
   /** By `refKey`, what resolves when the work on it so far is done. */
   const working = new Map<string, Promise<void>>();
   /** Per chat with a reroll out: the message it answers and the blocks it was given, until Crack answers. */
   const rerolls = new Map<string, { messageId: string; added: ReadonlyArray<[Held, Block]> }>();
-  /** By `refKey`, the messages that an edit has failed for since the player's last message in their chat. */
+  /** By `refKey`, the messages that an edit has failed for since the last one Crack took and the player's last message in their chat. */
   const failing = new Set<string>();
   /** False until the stored records are read, and for good when they cannot be: nothing is written over them. */
   let writable = false;
@@ -260,6 +290,9 @@ export function createMessages(deps: MessagesDeps): Messages {
   }
   function put(record: Tracked): void {
     records.set(refKey(record), record);
+    if (!record.attempts) {
+      failing.delete(refKey(record));
+    }
     save([record]);
     listeners.forEach((listener) => listener(record.room));
   }
@@ -267,17 +300,28 @@ export function createMessages(deps: MessagesDeps): Messages {
     if (!records.delete(refKey(record))) {
       return;
     }
+    failing.delete(refKey(record));
     save([], [record]);
     listeners.forEach((listener) => listener(record.room));
   }
   const of = (room: Room) =>
     [...records.values()].filter((record) => keyOf(record.room) === keyOf(room));
 
-  /** Runs the work on a message after the work on it so far. */
-  function next(ref: MessageRef, work: () => Promise<void>): Promise<void> {
+  /**
+   * Runs the work on a message after the work on it so far. The work stores the message's record
+   * with `store`, which counts the turns the chat has had since the work started.
+   */
+  function next(
+    ref: MessageRef,
+    work: (store: (record: Tracked) => void) => Promise<void>,
+  ): Promise<void> {
     const key = refKey(ref);
+    const had = () => turns.get(keyOf(ref.room)) ?? 0;
     const done = (working.get(key) ?? Promise.resolve())
-      .then(work)
+      .then(() => {
+        const before = had();
+        return work((record) => put(later(record, had() - before)));
+      })
       .catch((error: unknown) =>
         deps.warn(`Work on message ${ref.messageId} failed: ${errorMessage(error)}`),
       )
@@ -301,23 +345,23 @@ export function createMessages(deps: MessagesDeps): Messages {
     leaves: (block: Held) => boolean,
     { once = false } = {},
   ): Promise<void> {
-    return next(ref, async () => {
+    return next(ref, async (store) => {
       const { room, messageId } = ref;
       const key = refKey(ref);
       if (once && failing.has(key)) {
         return;
       }
       const record = records.get(key);
-      const leaving = record?.blocks.filter(leaves) ?? [];
+      const leaving = record ? blocksOf(record).filter(leaves) : [];
       if (!record || !leaving.length || record.attempts >= ATTEMPTS) {
         return;
       }
-      const failed = (why: string) => {
+      const failed = (why: string, left: Tracked) => {
         deps.warn(`Cannot take a block out of message ${messageId}: ${why}`);
-        put({ ...record, attempts: record.attempts + (failing.has(key) ? 0 : 1) });
+        store({ ...left, attempts: record.attempts + (failing.has(key) ? 0 : 1) });
         failing.add(key);
         if (!record.attempts) {
-          leaving.forEach(({ pluginId }) =>
+          new Set(leaving.map(({ pluginId }) => pluginId)).forEach((pluginId) =>
             deps.tell(pluginId, { room, messageId, what: 'stuck' }),
           );
         }
@@ -326,20 +370,26 @@ export function createMessages(deps: MessagesDeps): Messages {
       try {
         current = await deps.read(room, messageId);
       } catch (error) {
-        return failed(errorMessage(error));
+        return failed(errorMessage(error), record);
       }
-      if (!current || !same(current.content, record.text)) {
+      const found = current && reading(record, current.content);
+      if (!found) {
         return forget(record);
       }
-      const blocks = record.blocks.filter((block) => !leaving.includes(block));
-      const text = render(record.original, blocks);
-      const result = await edit(record, text);
-      if (!result.ok) {
-        return failed(result.error || `HTTP ${result.status}`);
+      const blocks = found.blocks.filter((block) => !leaving.includes(block));
+      const text = render(found.original, blocks);
+      if (!same(text, found.text)) {
+        const result = await edit(ref, text);
+        if (!result.ok) {
+          return failed(result.error || `HTTP ${result.status}`, {
+            ...found,
+            tried: { blocks, text },
+          });
+        }
       }
       deps.show(room, messageId, text);
       if (blocks.length) {
-        put({ ...record, blocks, text, attempts: 0 });
+        store({ ...found, blocks, text, attempts: 0 });
       } else {
         forget(record);
       }
@@ -364,7 +414,7 @@ export function createMessages(deps: MessagesDeps): Messages {
   /** Takes out the blocks of the chat's messages that leave with a reply. */
   function takeOutReplied(room: Room, options?: { once: boolean }): void {
     for (const record of of(room)) {
-      if (record.blocks.some(withReply)) {
+      if (blocksOf(record).some(withReply)) {
         void takeOut(record, withReply, options);
       }
     }
@@ -379,11 +429,12 @@ export function createMessages(deps: MessagesDeps): Messages {
     await loaded;
     const late = new Map<Tracked, Set<Held>>();
     for (const record of of(room)) {
-      if (record.blocks.some(expired)) {
+      const blocks = blocksOf(record);
+      if (blocks.some(expired)) {
         void takeOut(record, expired);
       }
-      if (record.blocks.some(withReply)) {
-        late.set(record, new Set(record.blocks.filter(withReply)));
+      if (blocks.some(withReply)) {
+        late.set(record, new Set(blocks.filter(withReply)));
       }
     }
     if (!late.size) {
@@ -406,12 +457,10 @@ export function createMessages(deps: MessagesDeps): Messages {
    */
   function sourceOf(ref: MessageRef, content: string): Tracked | undefined {
     const own = records.get(refKey(ref));
-    return (own ? [own] : [...records.values()]).find(
-      (record) =>
-        record.messageId === ref.messageId &&
-        record.room.kind === ref.room.kind &&
-        same(record.text, content),
-    );
+    return (own ? [own] : [...records.values()])
+      .filter((record) => record.messageId === ref.messageId && record.room.kind === ref.room.kind)
+      .map((record) => reading(record, content))
+      .find((record) => record !== undefined);
   }
 
   async function attach(
@@ -419,21 +468,29 @@ export function createMessages(deps: MessagesDeps): Messages {
     by: 'reroll' | 'autoPlay',
     asked: ReadonlyArray<string>,
   ): Promise<void> {
-    const recent = await deps.recent(room);
-    const index = lastOfPlayer(recent);
-    // An autoPlay answers the player's message only when it is the chat's last.
-    if (index < 0 || (by === 'autoPlay' && index !== recent.length - 1)) {
-      return;
-    }
-    const { id: messageId, content } = recent[index];
-    if (!messageId) {
-      return;
-    }
-    const ref: MessageRef = { room, messageId };
-    await next(ref, async () => {
+    let ref: MessageRef;
+    let content: string;
+    let under: Promise<void> | undefined;
+    // Work on the message while the chat was read, such as taking out the blocks of a stopped reply,
+    // leaves what was read out of date: it is read again after that.
+    do {
+      await under;
+      const started = new Map(working);
+      const recent = await deps.recent(room);
+      const index = lastOfPlayer(recent);
+      // An autoPlay answers the player's message only when it is the chat's last.
+      if (index < 0 || (by === 'autoPlay' && index !== recent.length - 1) || !recent[index].id) {
+        return;
+      }
+      ref = { room, messageId: recent[index].id };
+      ({ content } = recent[index]);
+      under = started.get(refKey(ref)) ?? working.get(refKey(ref));
+    } while (under);
+    const { messageId } = ref;
+    await next(ref, async (store) => {
       const record = sourceOf(ref, content);
       const own = records.get(refKey(ref));
-      if (own && own !== record) {
+      if (own && !record) {
         forget(own);
       }
       const original = record?.original ?? content;
@@ -468,6 +525,15 @@ export function createMessages(deps: MessagesDeps): Messages {
           added.forEach(([{ pluginId }]) =>
             deps.tell(pluginId, { room, messageId, what: 'unadded' }),
           );
+          store({
+            room,
+            messageId,
+            original,
+            blocks: record?.blocks ?? [],
+            text: content,
+            tried: { blocks, text },
+            attempts: (own && record?.attempts) ?? 0,
+          });
           return;
         }
         deps.show(
@@ -480,7 +546,7 @@ export function createMessages(deps: MessagesDeps): Messages {
         );
       }
       if (blocks.length) {
-        put({ room, messageId, original, blocks, text, attempts: 0 });
+        store({ room, messageId, original, blocks, text, tried: null, attempts: 0 });
       } else if (own) {
         forget(own);
       }
@@ -500,20 +566,18 @@ export function createMessages(deps: MessagesDeps): Messages {
     },
 
     turn(room, messageId) {
+      turns.set(keyOf(room), (turns.get(keyOf(room)) ?? 0) + 1);
       const changed: Array<Tracked> = [];
       for (const record of of(room)) {
         if (record.messageId === messageId) {
           continue;
         }
-        const counted = {
-          ...record,
-          blocks: record.blocks.map((block) => ({ ...block, turns: block.turns + 1 })),
-        };
+        const counted = later(record, 1);
         records.set(refKey(record), counted);
         failing.delete(refKey(record));
         changed.push(counted);
         // A reply that never started leaves its blocks to the next message.
-        if (counted.blocks.some((block) => withReply(block) || expired(block))) {
+        if (blocksOf(counted).some((block) => withReply(block) || expired(block))) {
           void takeOut(record, (block) => withReply(block) || expired(block));
         }
       }
@@ -537,6 +601,7 @@ export function createMessages(deps: MessagesDeps): Messages {
             turns: 0,
           })),
           text: content,
+          tried: null,
           attempts: 0,
         });
       }
@@ -585,7 +650,7 @@ export function createMessages(deps: MessagesDeps): Messages {
       const into: Room = { chatId: branch, kind: room.kind };
       void loaded.then(() => {
         const copies = of(room)
-          .filter((record) => record.blocks.some((block) => block.cleanup !== 'keep'))
+          .filter((record) => blocksOf(record).some((block) => block.cleanup !== 'keep'))
           .map((record) => ({ ...record, room: into, attempts: 0 }));
         if (copies.length) {
           copies.forEach((copy) => records.set(refKey(copy), copy));
@@ -634,8 +699,9 @@ export function createMessages(deps: MessagesDeps): Messages {
     },
 
     holds(room, messageId, content) {
-      const record = records.get(refKey({ room, messageId }));
-      return record && same(content, record.text)
+      const own = records.get(refKey({ room, messageId }));
+      const record = own && reading(own, content);
+      return record?.blocks.length
         ? { typed: record.original, plugins: record.blocks.map((block) => block.pluginId) }
         : undefined;
     },
@@ -643,11 +709,9 @@ export function createMessages(deps: MessagesDeps): Messages {
     typed: (room, messageId, content) => sourceOf({ room, messageId }, content)?.original,
 
     shown(room, messageId, content) {
-      const record = records.get(refKey({ room, messageId }));
-      if (!record || record.attempts || !same(content, record.text)) {
-        return undefined;
-      }
-      if (!record.blocks.some(withReply)) {
+      const own = records.get(refKey({ room, messageId }));
+      const record = own && reading(own, content);
+      if (!record || record.attempts || !record.blocks.some(withReply)) {
         return undefined;
       }
       return render(

@@ -998,7 +998,7 @@ function Backup(props: SharedParams) {
     );
     work()
       .then(
-        (text) => text && setResult({ text, ok: true }),
+        (text) => setResult(text ? { text, ok: true } : null),
         (error: unknown) => setResult({ text: errorMessage(error), ok: false }),
       )
       .finally(() => setBusy(false));
@@ -1594,6 +1594,12 @@ function MemoryEditor(
   const [body, setBody] = useState(known?.body || '');
   const [phaseValue, setPhaseValue] = useState(phase?.value || '');
   const [value, setValue] = useState(known?.value || '');
+  /** The text as the last choice of a holder or place left it, and the text it was made from. */
+  const [renamed, setRenamed] = useState<{
+    title: string;
+    body: string;
+    from: { value: string; title: string; body: string };
+  } | null>(null);
   const [cues, setCues] = useState(props.cited?.cues || []);
   const [typed, setTyped] = useState('');
   if (!known) {
@@ -1615,11 +1621,16 @@ function MemoryEditor(
     setTyped('');
   };
   const changeValue = (next: string) => {
-    const [before, after] = [titleOf(value), titleOf(next)];
-    if (before && after) {
-      setBody(body.split(before).join(after));
-      setTitle(title.split(before).join(after));
-    }
+    // A second choice starts from the text before the first, unless the player wrote in it since.
+    const from =
+      renamed?.title === title && renamed.body === body ? renamed.from : { value, title, body };
+    const [before, after] = [titleOf(from.value), titleOf(next)];
+    const rename = (text: string) =>
+      before && after && from.value !== next ? text.split(before).join(after) : text;
+    const to = { title: rename(from.title), body: rename(from.body) };
+    setTitle(to.title);
+    setBody(to.body);
+    setRenamed({ from, ...to });
     setValue(next);
   };
   const unnamed =
@@ -2450,13 +2461,15 @@ function RulePage(props: RuleParams & { back: () => void }) {
   if (!state) {
     return null;
   }
-  return (
-    <RuleEditor
-      {...props}
-      collection={state.collection}
-      rule={state.rules.find((rule) => rule.nodeId === props.nodeId)}
-    />
-  );
+  const rule = state.rules.find((each) => each.nodeId === props.nodeId);
+  if (props.nodeId && !rule) {
+    return (
+      <Section>
+        <Note text="이 규칙은 모음의 새 버전에서 삭제되어 고칠 수 없습니다." />
+      </Section>
+    );
+  }
+  return <RuleEditor {...props} collection={state.collection} rule={rule} />;
 }
 
 const ruleScreen = defineScreen<RuleParams>('hyperthymesia/rule', (props) => (

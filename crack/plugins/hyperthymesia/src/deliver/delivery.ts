@@ -60,8 +60,8 @@ export interface Delivery {
   block(what: 'stuck' | 'unadded'): void;
   /** A reroll or an autoPlay is going out in the chat. */
   reroll(chatId: string): void;
-  /** Crack took the reroll, or refused it. */
-  rerolled(chatId: string, accepted: boolean): void;
+  /** Crack took the reroll or the autoPlay, or refused it. */
+  rerolled(chatId: string, by: 'reroll' | 'autoPlay', accepted: boolean): void;
   /** Whether a stored message of the chat can be given picks for the next reroll of its reply. */
   repicks(chatId: string): boolean;
   /** Whether the chat's newest reply can be regenerated with entries it missed, which needs its permission for reminders. */
@@ -306,11 +306,15 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     };
   }
 
-  /** A reroll went out without being given reminders: the record of the message it answers goes, unless the message still holds the block. */
-  async function unremind(chatId: string): Promise<void> {
+  /**
+   * A reroll or an autoPlay went out without being given reminders: the record of the message it
+   * answers goes, unless the message still holds the block. An autoPlay answers the player's message
+   * only when it is the chat's last.
+   */
+  async function unremind(chatId: string, by: 'reroll' | 'autoPlay'): Promise<void> {
     const recent = await deps.recent(chatId);
     const index = lastOfPlayer(recent);
-    if (index < 0) {
+    if (index < 0 || (by === 'autoPlay' && index !== recent.length - 1)) {
       return;
     }
     const { id, content } = recent[index];
@@ -367,13 +371,16 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
       given.delete(chatId);
     },
 
-    rerolled(chatId, accepted) {
+    rerolled(chatId, by, accepted) {
       repairing.delete(chatId);
       // The chat plugin has told the reroll's block by now that it is stored.
       if (given.delete(chatId) || !accepted || !deps.ours(chatId)) {
         return;
       }
-      unremind(chatId).catch((error: unknown) =>
+      if (by === 'autoPlay' && deps.answered(chatId)) {
+        return;
+      }
+      unremind(chatId, by).catch((error: unknown) =>
         deps.warn(`Cannot record that a reroll went without reminders: ${errorMessage(error)}`),
       );
     },

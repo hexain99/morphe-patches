@@ -175,7 +175,11 @@ export function TextRow(props: {
   );
 }
 
-/** A labeled whole-number input. Passes on each edit that is a number within the limits. */
+/**
+ * A labeled whole-number input, which passes on each edit. A number above the limit becomes the limit
+ * at once. One below it may be half typed, so it is not passed on, and the box shows the value again
+ * when it loses focus.
+ */
 export function NumberRow(props: {
   label: string;
   value: number;
@@ -206,19 +210,15 @@ export function NumberRow(props: {
           keyboardType="number-pad"
           textAlign="right"
           onChangeText={(next) => {
-            setText(next);
-            const value = Number.parseInt(next, 10);
-            if (Number.isNaN(value)) {
-              return;
-            }
-            if (props.min !== undefined && value < props.min) {
-              return;
-            }
-            if (props.max !== undefined && value > props.max) {
+            const typed = Number.parseInt(next, 10);
+            const value = Math.min(typed, props.max ?? typed);
+            setText(value < typed ? String(value) : next);
+            if (Number.isNaN(value) || (props.min !== undefined && value < props.min)) {
               return;
             }
             props.onChange(value);
           }}
+          onBlur={() => setText(String(props.value))}
         />
       </View>
     </View>
@@ -556,16 +556,10 @@ const DIALOG_CHROME = 320;
 const DIALOG_CONTENT_MIN = 120;
 
 /**
- * A labeled text and its details, as a medium dialog's content. It grows as tall as the screen
- * leaves room for under the dialog's title and above its buttons, then scrolls, with its
- * scrollbar showing that there is more.
+ * A medium dialog's content, as tall as the screen leaves room for under the dialog's title and above
+ * its buttons, then scrolling, with its scrollbar showing that there is more.
  */
-export function DetailsDialogContent(props: {
-  label: string;
-  body: string;
-  details?: ReadonlyArray<Detail>;
-}) {
-  const { Typo, View } = crack();
+export function DialogScroll(props: { children: Node }) {
   const { ScrollView, useWindowDimensions } = native();
   const { height } = useWindowDimensions();
   return (
@@ -573,6 +567,20 @@ export function DetailsDialogContent(props: {
       persistentScrollbar
       style={{ maxHeight: Math.max(DIALOG_CONTENT_MIN, height - DIALOG_CHROME) }}
     >
+      {props.children}
+    </ScrollView>
+  );
+}
+
+/** A labeled text and its details, as a medium dialog's content. */
+export function DetailsDialogContent(props: {
+  label: string;
+  body: string;
+  details?: ReadonlyArray<Detail>;
+}) {
+  const { Typo, View } = crack();
+  return (
+    <DialogScroll>
       <View gap={4}>
         <Typo size="xs" fontColor="mutedForeground">
           {props.label}
@@ -583,7 +591,7 @@ export function DetailsDialogContent(props: {
           <Typo size="sm">{props.body}</Typo>
         )}
       </View>
-    </ScrollView>
+    </DialogScroll>
   );
 }
 

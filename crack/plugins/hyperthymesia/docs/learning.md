@@ -106,6 +106,11 @@ In standard one-shot learning, an answer is unusable when it is not the requeste
 - The wake then asks about the batch once more, respecting an edit, a stop, or learning turned off in between. This costs one more generative request and may give different observations; a batch whose first answer passes still makes one.
 - After two unusable answers in a row, the room pauses until the player runs "지금 배우기" (the learning page explains the pause). Nothing of a failed answer is kept for repair.
 
+### Changes while the model answers
+
+- When the player changes a memory or a rule collection while a request is out, its answer is dropped, since it was asked for with the memories as they were. The wake asks again at once, which costs one more request per change and counts as no unusable answer.
+- When a message of the chat changes instead, "지금 배우기" asks again at once and still learns everything waiting. An automatic wake leaves the turns to the wake that the change brings.
+
 ## Agentic learning
 
 With "에이전트 학습" on, each batch is one run of a model that calls tools on the same learning connection and model, in place of the one request. Batch selection, context, known rows, observation checks, and checkpoint storage stay as above. A submission with an observation that fails a check is refused whole, as a standard answer is, but the model is told which observations failed and why and submits a fixed answer in the same run. A run that ends without an accepted submission does not automatically retry the batch.
@@ -133,7 +138,7 @@ Before learning, a wake compares the chat's messages with what was learned from 
 
 ### Deleting learned messages
 
-Following the player's deletion (`삭제`) of a learned message (reply or player message) does not ask the model. Once Crack's server confirms the deletion and edits/deletions pause for 5 seconds:
+Following the player's deletion (`삭제`) of a learned message (reply or player message) does not ask the model, and happens also while the room is paused or its AI connection is gone. Once Crack's server confirms the deletion and edits/deletions pause for 5 seconds:
 
 - If the chat reads as before without the deleted messages, one checkpoint (`지운 메시지 반영`) removes each entry whose newest version cites only messages the chat no longer holds, or restores its newest version that still cites a message it holds (for example, deleting a reply that kept a promise reopens the promise), and covers the chat as it now reads. An entry that cites some deleted messages and some the chat still holds stays, as a new version that cites only the latter, so a memory outlives its first source while another remains and goes with its last. A line that only mentions the memory was never a source and keeps nothing.
 - A link that pins what its target said, such as what a report is about, holds while the target only loses sources. Any other change to the target ends the link for good, also an edit back to the same text. The change history lists no change for an entry that only lost sources.

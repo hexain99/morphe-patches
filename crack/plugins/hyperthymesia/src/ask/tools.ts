@@ -93,10 +93,10 @@ export function askingTools(deps: AskingDeps): Record<string, AgentTool> {
   });
 
   const history: AgentTool = {
-    description: `Gives every version of stored facts by their IDs, oldest first, together with the states about them, such as who held a thing or a promise's phase: what each version said, the message it is from, its excerpts, when it was recorded, and its cause. ${CAUSES} A rule has no versions here.`,
+    description: `Gives every version of up to ${FOUND} stored facts by their IDs, oldest first, together with the states about them, such as who held a thing or a promise's phase: what each version said, the message it is from, its excerpts, when it was recorded, and its cause. ${CAUSES} A rule has no versions here.`,
     parameters: IDS,
     async execute(input) {
-      const ids = idsOf(input).slice(0, FOUND);
+      const { ids, rest } = idsOf(input);
       const asked = new Set(ids.filter((id) => byNode.has(id)));
       const states = rows.filter(
         (row) =>
@@ -129,6 +129,7 @@ export function askingTools(deps: AskingDeps): Record<string, AgentTool> {
             })),
         })),
         unknown: ids.filter((id) => !byNode.has(id)),
+        ...rest,
       };
     },
   };

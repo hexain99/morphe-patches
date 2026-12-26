@@ -107,7 +107,8 @@ async function openHistory(deps: ChangelogDeps, chatId: string, limit: number) {
     }
     if (index > oldest) {
       oldest = index;
-      const batch = Math.min(limit, VIEWS_READ);
+      // One step more than the page, which tells whether older ones are left.
+      const batch = Math.min(limit + 1, VIEWS_READ);
       while (oldest < steps.length - 1 && oldest - index < batch && !steps[oldest].pins.length) {
         oldest++;
       }
@@ -213,7 +214,7 @@ async function openHistory(deps: ChangelogDeps, chatId: string, limit: number) {
       const taken = end < 0 ? left : left.slice(0, end);
       item.rewound = {
         from: (onto?.throughPos || 0) + 1,
-        learned: taken.filter((each) => each.learned).length,
+        learned: taken.filter(learns).length,
         edits: taken.filter((each) => PLAYER.has(each.cause)).length,
       };
     } else if (step.pins.length && cause !== 'reset') {
@@ -252,14 +253,13 @@ export async function readChangelog(
     return { items: item ? [item] : [], more: false, head, present };
   }
   const items: Array<LogItem> = [];
-  let read = 0;
-  for (; read < steps.length && items.length < limit; read++) {
-    const item = await itemAt(read);
+  for (let index = 0; index < steps.length && items.length <= limit; index++) {
+    const item = await itemAt(index);
     if (item) {
       items.push(item);
     }
   }
-  return { items, more: steps.slice(read).some((step) => step.cause !== null), head, present };
+  return { items: items.slice(0, limit), more: items.length > limit, head, present };
 }
 
 /** The steps a room's chat was already read for, by checkpoint, null for one the history leaves out. */
