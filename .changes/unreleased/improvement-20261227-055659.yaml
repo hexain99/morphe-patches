@@ -1,0 +1,3 @@
+kind: improvement
+body: '**Crack - Spending statistics:** Speed up the first read of a year''s usage history by reading four pages of charges at a time, without losing a charge made during the read'
+time: 2026-12-27T05:56:59.43276935Z
