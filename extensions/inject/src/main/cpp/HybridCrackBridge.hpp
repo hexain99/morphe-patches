@@ -32,9 +32,11 @@ class HybridCrackBridge : public HybridCrackBridgeSpec {
   std::shared_ptr<Promise<bool>> fileExists(const std::string& path) override;
   std::shared_ptr<Promise<std::string>> readFile(const std::string& path) override;
   std::shared_ptr<Promise<void>> writeFile(const std::string& path, const std::string& text) override;
+  std::shared_ptr<Promise<void>> appendFile(const std::string& path, const std::string& text) override;
   std::shared_ptr<Promise<bool>> deleteFile(const std::string& path) override;
   std::shared_ptr<Promise<std::optional<std::vector<std::string>>>> listFiles(const std::string& path) override;
   std::shared_ptr<Promise<std::string>> saveTextToDownloads(const std::string& name, const std::string& text, const std::optional<std::string>& mimeType) override;
+  std::shared_ptr<Promise<std::string>> moveFileToDownloads(const std::string& path, const std::string& name, const std::string& mimeType) override;
   std::shared_ptr<Promise<PluginStatus>> pluginStatus() override;
   std::shared_ptr<Promise<double>> downloadPlugin(const std::string& url, const std::string& sha256, const std::string& id) override;
   std::shared_ptr<Promise<void>> runPlugin(const std::string& id) override;

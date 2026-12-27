@@ -10,8 +10,8 @@
 // `messageGroup` is the direction alone, the reply's versions come as `pairedAnswer`, and it is
 // drawn by PlotDirectionMessage (module 8143), in neither MessageWrapper nor ChatBubble. So the
 // reply's row is the one that holds its versions, and a direction's row gets no pill.
-// The pills are read from what the plugin recorded for the chat that is open, so a message copied
-// into a fork shows none.
+// The pills are read from what the plugin recorded for the chat that is open. A fork made in this app
+// gets the records of the chat it was made from; the messages of one made elsewhere show none.
 // Tapping a pill opens the dialog a chip in the composer opens, with what the message went out with.
 //
 // The row also shows a message as typed while Crack still stores it with its `[OOC 기억]` block: from
@@ -34,6 +34,7 @@ import type { App } from '../app.ts';
 import type { Flag } from '../check/continuity.ts';
 import { statement } from '../compose/recall.ts';
 import type { LogItem } from '../store/changelog.ts';
+import { labelOf } from '../store/delivery.ts';
 import type { Reminder } from '../store/delivery.ts';
 import { inspectSent } from './composer.tsx';
 import { countsOf, headlineOf, onlyChangeOf, openChange } from './screens.tsx';
@@ -456,7 +457,7 @@ function Pills(props: {
           onPress={() => props.onPress(reminder)}
         >
           <Typo size="xs" leading="none" fontColor="primary" numberOfLines={1}>
-            {`${reminder.origin === 'auto' ? '자동 · ' : '@ '}${reminder.title}`}
+            {labelOf(reminder)}
           </Typo>
         </Pressable>
       ))}

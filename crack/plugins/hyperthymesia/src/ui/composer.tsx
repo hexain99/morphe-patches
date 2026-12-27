@@ -21,24 +21,21 @@ import {
   crackHook,
   useChatOfSettingsScreen,
   useEditedMessage,
+  withInputButton,
 } from '../../../lib/chat-screen.ts';
-import { DetailsDialogContent } from '../../../lib/kit.tsx';
+import { DetailsDialogContent, InputButton } from '../../../lib/kit.tsx';
 import type { Detail } from '../../../lib/kit.tsx';
 import { lastOfPlayer } from '../../../lib/crack-chat.ts';
 import { crack, findDesignSystem, showToast } from '../../../lib/crack.ts';
 import { crackExport } from '../../../lib/modules.ts';
 import {
-  childrenOf,
   ErrorBoundary,
   h,
-  isElement,
   wrapFunction,
   native,
-  replaceElement,
   useEffect,
   useRef,
   useStored,
-  withChildren,
 } from '../../../lib/react.ts';
 import type { Node } from '../../../lib/react.ts';
 import { errorMessage, isRecord } from '../../../lib/util.ts';
@@ -61,12 +58,6 @@ interface ChatInputProps {
 
 interface InputSessionActions {
   requestInputFocus?: () => void;
-}
-
-interface ShortcutTypes {
-  button: unknown;
-  reset: unknown;
-  tooltip: unknown;
 }
 
 const SELECTION_HOLD_MS = 300;
@@ -134,50 +125,6 @@ function useEditText(): { input: string; saved: string } | null {
   );
   const composed = compose ? compose(state.input, state.chip ?? null) : state.input;
   return { input: state.input, saved: typeof composed === 'string' ? composed : state.input };
-}
-
-function isShortcutSlot(node: Node, types: ShortcutTypes): boolean {
-  if (!isElement(node)) {
-    return false;
-  }
-  if (node.type === types.button) {
-    return true;
-  }
-  if (node.type !== types.reset && (types.tooltip === undefined || node.type !== types.tooltip)) {
-    return false;
-  }
-  const children = childrenOf(node);
-  return children.length === 1 && isShortcutSlot(children[0], types);
-}
-
-/** Puts the button after `anchor`: Crack's shortcuts button, or its cancel button while the player edits. */
-function withAtButton(
-  expandedArea: Node,
-  button: Node,
-  resetTrigger: unknown,
-  anchor: 'ShortcutPanelTriggerActionButton' | 'EditCancelActionButton',
-): Node {
-  const anchorButton = crackExport(anchor);
-  if (anchorButton === undefined) {
-    return expandedArea;
-  }
-  const types: ShortcutTypes = {
-    button: anchorButton,
-    reset: resetTrigger,
-    tooltip: crackExport('ShortcutTooltip'),
-  };
-  const isSlot = (child: Node) => isShortcutSlot(child, types);
-  return (
-    replaceElement(
-      expandedArea,
-      (element) => childrenOf(element).some(isSlot),
-      (element) => {
-        const children = childrenOf(element);
-        const after = children.findIndex(isSlot) + 1;
-        return withChildren(element, ...children.slice(0, after), button, ...children.slice(after));
-      },
-    ) ?? expandedArea
-  );
 }
 
 /** How often a confirmed edit waits again for the composer to hold the text Crack is about to save. */
@@ -479,7 +426,7 @@ function wrapChatInput(app: App): () => void {
 
       const expandedArea =
         !props.isProhibited && props.ExpandedArea !== undefined
-          ? withAtButton(
+          ? withInputButton(
               props.ExpandedArea,
               <AtButton
                 key="hyperthymesia-at"
@@ -534,28 +481,13 @@ function wrapChatInput(app: App): () => void {
 }
 
 function AtButton(props: { active: boolean; disabled: boolean; onPress: () => void }) {
-  const { Pressable, Typo } = crack();
+  const { Typo } = crack();
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="기억 검색"
-      border
-      borderColor="border"
-      bg={props.active && !props.disabled ? 'secondary' : undefined}
-      rounded={9999}
-      width={28}
-      height={28}
-      items="center"
-      justify="center"
-      hitSlop={6}
-      pressedEffect
-      disabled={props.disabled}
-      onPress={props.onPress}
-    >
+    <InputButton label="기억 검색" {...props}>
       <Typo size="sm" weight="semibold" leading="none" fontColor="lineGray1">
         @
       </Typo>
-    </Pressable>
+    </InputButton>
   );
 }
 

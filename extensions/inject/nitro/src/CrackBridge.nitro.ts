@@ -49,6 +49,8 @@ export interface CrackBridge extends HybridObject<{ android: 'c++' }> {
   readFile(path: string): Promise<string>;
   /** Replaces the file whole, creating its directories. */
   writeFile(path: string, text: string): Promise<void>;
+  /** Adds text to the end of the file, creating it and its directories. */
+  appendFile(path: string, text: string): Promise<void>;
   /** Whether a file or an empty directory was deleted. */
   deleteFile(path: string): Promise<boolean>;
   /** The names in a directory, sorted, or undefined when it is not a directory. */
@@ -58,6 +60,11 @@ export interface CrackBridge extends HybridObject<{ android: 'c++' }> {
    * user. The MIME type, text/plain when left out, must match the name's extension.
    */
   saveTextToDownloads(name: string, text: string, mimeType?: string): Promise<string>;
+  /**
+   * Copies a file to the device's Download folder under that name and deletes the original, for a
+   * file too large to pass as one text. Answers where it is, as saveTextToDownloads does.
+   */
+  moveFileToDownloads(path: string, name: string, mimeType: string): Promise<string>;
 
   pluginStatus(): Promise<PluginStatus>;
   /** Downloads a plugin, keeping it only with that SHA-256 and the app's bytecode version. Answers its size. */

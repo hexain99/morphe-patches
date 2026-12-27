@@ -83,6 +83,38 @@ export function ButtonRow(props: { children?: Node }) {
   );
 }
 
+/** A round button like Crack's own under a chat's input. The label is what a screen reader says. */
+export function InputButton(props: {
+  label: string;
+  /** Filled, as Crack's own are while on. */
+  active?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+  children?: Node;
+}) {
+  const { Pressable } = crack();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={props.label}
+      border
+      borderColor="border"
+      bg={props.active && !props.disabled ? 'secondary' : undefined}
+      rounded={9999}
+      width={28}
+      height={28}
+      items="center"
+      justify="center"
+      hitSlop={6}
+      pressedEffect
+      disabled={props.disabled}
+      onPress={props.onPress}
+    >
+      {props.children}
+    </Pressable>
+  );
+}
+
 /** An icon button. The label is what a screen reader says. */
 export function IconAction(props: {
   icon: Component<IconProps>;

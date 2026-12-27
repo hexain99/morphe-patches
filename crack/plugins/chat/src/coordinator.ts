@@ -7,15 +7,20 @@
 // confirmed as it leaves: a block whose plugin was switched off, left, or lost its input since is
 // taken out then. Between two drafts the coordinator holds no snapshot: each is read from a plugin's
 // own state.
+import type { AbortSignalLike } from '@azure/abort-controller';
+import { REPLY_LIMIT } from './api.ts';
 import type { Chat, Chip, Contributor, Draft, Fit, Room, Snapshot } from './api.ts';
 import { compose, reserved } from './compose.ts';
-import type { Composition, Source } from './compose.ts';
+import type { Composition } from './compose.ts';
+import type { Write } from './messages.ts';
 import { errorMessage } from '../../lib/util.ts';
 
 /** How long a message going out waits for a contributor's work, unless its snapshot names another time. */
 export const PREPARE_MS = 2000;
 /** How long Send waits at most for what contributors still work out for the draft. */
 const SETTLE_MS = 3000;
+/** How long a message waits at most for the last reply to hold a contributor's block. */
+const REPLY_MS = 5000;
 
 /** Why a message cannot go out with what the player picked. */
 export type Problem = Readonly<
@@ -58,15 +63,26 @@ export interface CoordinatorDeps {
   ): ReadonlyArray<string>;
   /** A promise while the rooms' switches cannot be read yet, which a message going out waits for. Null once they can. */
   loading?(): Promise<unknown> | null;
+  /** Has the reply that the draft's message answers hold what the plugin writes. Rejects when it does not. */
+  addToReply(
+    pluginId: string,
+    draft: Draft & { kind: 'send' },
+    write: Write,
+    signal: AbortSignalLike,
+  ): Promise<void>;
   warn(message: string): void;
 }
 
-export interface Coordinator extends Omit<Chat, 'holds' | 'typed' | 'shown' | 'onEvent' | 'hold'> {
+export interface Coordinator extends Omit<
+  Chat,
+  'holds' | 'typed' | 'shown' | 'onEvent' | 'hold' | 'addToReplies'
+> {
   /** The plan for a draft from what the contributors hold now. Starts no work. */
   plan(draft: Draft): Plan;
   /**
-   * A message is going out. Returns its plan at once when no contributor has work left for it, and
-   * otherwise once that work is done or its time is up. Never rejects.
+   * A message is going out. Returns its plan at once when nobody has work left for it, and
+   * otherwise once that work is done or its time is up, and what `onSend` listeners asked to wait
+   * for has settled, and the last reply holds the blocks that go there. Never rejects.
    */
   send(draft: Draft): Plan | Promise<Plan>;
   /**
@@ -117,7 +133,7 @@ interface Offer {
   registration: Registration;
   snapshot: Snapshot;
   /** Where the contributor put its block when it was last asked. */
-  position: Source['position'];
+  position: ReturnType<Contributor['position']>;
   /** The snapshot's fit, until the work for the message gives another. */
   fit: Fit | undefined;
 }
@@ -125,7 +141,7 @@ interface Offer {
 export function createCoordinator(deps: CoordinatorDeps): Coordinator {
   const registrations = new Map<string, Registration>();
   const listeners = new Set<(room: Room | null) => void>();
-  const sendListeners = new Set<(draft: Draft) => void>();
+  const sendListeners = new Set<Parameters<Chat['onSend']>[0]>();
   const defaultOn = (room: Room) => (pluginId: string) => {
     try {
       return registrations.get(pluginId)?.contributor.defaultOn?.(room) === true;
@@ -198,12 +214,17 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
   ): Plan {
     const composition = compose(
       base,
-      offers.map(({ registration, snapshot, position, fit }) => ({
-        id: registration.id,
-        position,
-        minimum: snapshot.minimum,
-        fit,
-      })),
+      offers.flatMap(({ registration: { id }, snapshot: { minimum }, position, fit }) =>
+        position === 'reply' ? [] : [{ id, position, minimum, fit }],
+      ),
+    );
+    // How much the reply itself leaves is known only as the message goes out.
+    const inReply = compose(
+      '',
+      offers.flatMap(({ registration: { id }, position, fit }) =>
+        position === 'reply' ? [{ id, position: 'after', fit }] : [],
+      ),
+      REPLY_LIMIT,
     );
     const problems = composition.held
       ? [
@@ -217,7 +238,10 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
       : reported;
     const sent = !composition.held && !problems.length ? composition : null;
     const included = new Map(
-      sent?.blocks.map((placed) => [placed.id, new Set(placed.block.chips.map((chip) => chip.id))]),
+      [...(sent?.blocks ?? []), ...(sent && !inReply.held ? inReply.blocks : [])].map((placed) => [
+        placed.id,
+        new Set(placed.block.chips.map((chip) => chip.id)),
+      ]),
     );
     const chips = [
       ...problems.flatMap((problem) =>
@@ -344,6 +368,46 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
     return prepare(offers, draft.room).then(() => leaving(draft, base, offers, problems));
   }
 
+  function tell(
+    { id, contributor }: Registration,
+    event: Parameters<NonNullable<Contributor['edited']>>[0],
+  ): void {
+    try {
+      contributor.edited?.(event);
+    } catch (error) {
+      deps.warn(`${id} could not take note of its block: ${errorMessage(error)}`);
+    }
+  }
+
+  /** Has the last reply hold the plan's blocks that go there, one after another, each in the space left. */
+  async function placeInReply(draft: Draft & { kind: 'send' }, offers: ReadonlyArray<Offer>) {
+    for (const { registration, fit } of offers) {
+      const { id, working } = registration;
+      const write: Write = (maxLength) => fit?.(maxLength)?.text ?? null;
+      const controller = new AbortController();
+      working.add(controller);
+      const timer = setTimeout(() => controller.abort(), REPLY_MS);
+      const late = new Promise<never>((_, reject) => {
+        controller.signal.addEventListener('abort', () => reject(new Error('it took too long')));
+      });
+      try {
+        if (write(REPLY_LIMIT)) {
+          await Promise.race([deps.addToReply(id, draft, write, controller.signal), late]);
+        }
+      } catch (error) {
+        deps.warn(`Sending a message without the block of ${id}: ${errorMessage(error)}`);
+        tell(registration, {
+          room: draft.room,
+          messageId: draft.prevMessageId ?? '',
+          what: 'unadded',
+        });
+      } finally {
+        clearTimeout(timer);
+        working.delete(controller);
+      }
+    }
+  }
+
   return {
     contribute(pluginId, contributor) {
       if (registrations.has(pluginId)) {
@@ -374,16 +438,33 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
       return settle(draft.original, offers, problems);
     },
     send(draft) {
+      const failed = (error: unknown) =>
+        deps.warn(`A plugin could not take note of a message going out: ${errorMessage(error)}`);
+      const waits: Array<Promise<unknown>> = [];
       sendListeners.forEach((listener) => {
         try {
-          listener(draft);
+          const wait = listener(draft);
+          if (wait) {
+            waits.push(wait.catch(failed));
+          }
         } catch (error) {
-          deps.warn(`A plugin could not take note of a message going out: ${errorMessage(error)}`);
+          failed(error);
         }
       });
       const plan = () => planned(draft, draft.original);
       const loading = deps.loading?.();
-      return loading ? loading.then(plan, plan) : plan();
+      const made = loading ? loading.then(plan, plan) : plan();
+      const place = (ready: Plan): Plan | Promise<Plan> => {
+        const offers = (ready.composition ? sending.get(ready)?.offers : undefined)?.filter(
+          (offer) => offer.position === 'reply' && valid(offer, draft.room),
+        );
+        return draft.kind === 'send' && offers?.length
+          ? placeInReply(draft, offers).then(() => ready)
+          : ready;
+      };
+      // After the listeners, whose texts for the reply may not be cut to the space left.
+      const settled = waits.length ? Promise.all(waits).then(() => made) : made;
+      return settled instanceof Promise ? settled.then(place) : place(settled);
     },
     reroll: async (draft, base, asked) => planned(draft, base, asked),
     rerolling: (room, by) =>
@@ -396,10 +477,9 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
         }
       }),
     tell(pluginId, event) {
-      try {
-        registrations.get(pluginId)?.contributor.edited?.(event);
-      } catch (error) {
-        deps.warn(`${pluginId} could not take note of its block: ${errorMessage(error)}`);
+      const registration = registrations.get(pluginId);
+      if (registration) {
+        tell(registration, event);
       }
     },
     onSend(listener) {

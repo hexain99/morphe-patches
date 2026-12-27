@@ -74,7 +74,7 @@ The shared screen manages everything chats have in common:
   - "AI 답변으로도 기억 찾기"
 - **"답변 확인" → "답변을 기억과 대조"**: shared switch for the continuity check (see [Continuity check](continuity-check.md)).
 - **"AI 학습"**: "대화에서 배우기" (chats may override under "이 채팅만 따로"), the shared AI connection and model, "에이전트 학습" (see [Agentic learning](learning.md#agentic-learning)), "자동으로 배우기", "몇 턴마다 배울지(턴)" (1 to 20, default 4), and "지금 배우기에서 최근 제외(턴)" (0 to 50, default 0).
-- **"의미 검색"**: chooses one encoder model for every chat (see [Semantic search](semantic-search.md)).
+- **"의미 검색"**: chooses one encoder model for every chat, and with "기억을 떠올리는 기준" [how close a memory must be](semantic-search.md#how-close-a-memory-must-be) to be recalled (see [Semantic search](semantic-search.md)).
 - **"판단 모델"**: chooses "판단 모델 연결" (default "AI 학습 연결과 같음") and "판단 모델" (default the connection's default decision model) used by both the link check and the continuity check.
 - **"프롬프트"**: edits what the AI models are told (see [Prompts](#prompts)).
 - **"기기 공통 관리"**:

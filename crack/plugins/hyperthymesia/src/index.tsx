@@ -17,14 +17,14 @@ import { nativeBinary } from '../../lib/binary.ts';
 import { nodeOfChip } from './deliver/delivery.ts';
 import { chipDetails, installComposerUi } from './ui/composer.tsx';
 import { installSettingsUi } from './ui/entry.tsx';
-import { openRoom, UI_TITLE } from './ui/screens.tsx';
+import { aiFeatures, openRoom, UI_TITLE } from './ui/screens.tsx';
 import { getChat } from '../../chat/src/api.ts';
-import { aiFeatures } from './ui/screens.tsx';
 import { installMessageUi } from './ui/message.tsx';
 import { getAi } from '../../ai/src/api.ts';
 import type { Ai } from '../../ai/src/api.ts';
 import { showToast } from '../../lib/crack.ts';
-import { errorMessage } from '../../lib/util.ts';
+import { watchCrackCall } from '../../lib/modules.ts';
+import { errorMessage, isRecord } from '../../lib/util.ts';
 
 palace.plugin({
   id: 'hyperthymesia',
@@ -169,6 +169,22 @@ palace.plugin({
       warn,
     });
     onCleanup(unwatchEdits);
+    onCleanup(
+      watchCrackCall('postChatByBranch', warn, ({ chatId, messageId }, answer) => {
+        if (
+          typeof chatId === 'string' &&
+          typeof messageId === 'string' &&
+          isRecord(answer) &&
+          typeof answer._id === 'string'
+        ) {
+          app
+            .branched(chatId, answer._id, messageId)
+            .catch((error: unknown) =>
+              warn(`Cannot copy what a branch's messages were sent with: ${errorMessage(error)}`),
+            );
+        }
+      }),
+    );
     onCleanup(installSettingsUi(app));
     if (ai) {
       onCleanup(ai.registerFeatures(PLUGIN, () => aiFeatures(app)));

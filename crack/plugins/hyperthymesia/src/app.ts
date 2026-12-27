@@ -21,6 +21,7 @@ import type { Learner } from './learn/learner.ts';
 import { createRanker } from './learn/relevance.ts';
 import type { ChatNotice } from './platform/crack.ts';
 import type { HistoryReader } from './platform/history.ts';
+import { rerolledSince } from './platform/messages.ts';
 import type { MessageLists } from './platform/messages.ts';
 import type { StoryWiki, WikiReader } from '../../lib/story-wiki.ts';
 import { createRoomChoices, everyRoomChoices } from './room/choice.ts';
@@ -152,6 +153,8 @@ export interface App {
   remove(chatId: string): Promise<void>;
   /** The chats with memories or a history of them, last changed first. Reads only this device. */
   storedChats(): Promise<Array<StoredChat>>;
+  /** Crack made the chat `branch` with the messages of `chatId` up to one of them: they keep what they were sent with. */
+  branched(chatId: string, branch: string, messageId: string): Promise<void>;
   /** What the chats are called. */
   names: ChatNames;
   /** The newest `limit` steps of the room's change history, from its chain, or with `only` just the step of that checkpoint. */
@@ -516,7 +519,9 @@ export function createApp(
     learner.onCommitted((chatId) =>
       semantic.refresh(chatId, async () => (await view(chatId)).entries),
     );
-  const unwatchSemantic = semantic?.onIndexed((chatId) => composer.refresh(chatId));
+  const unwatchSemantic = semantic?.onIndexed((chatId) =>
+    chatId === null ? composer.reset(null) : composer.refresh(chatId),
+  );
   const unwatchLearning = learning.onChange((chatId) => {
     composer.reset(chatId);
     if (chatId === null) {
@@ -697,6 +702,14 @@ export function createApp(
       await names.forget(chatId);
       sessions.changed();
     },
+    branched: (chatId, branch, messageId) =>
+      deliveries.branched(
+        chatId,
+        branch,
+        ['desc', 'asc']
+          .map((sortOrder) => rerolledSince(platform.lists?.data(chatId, sortOrder), messageId))
+          .find((id) => id !== undefined),
+      ),
     async storedChats() {
       await ready;
       const kept = await names.all();

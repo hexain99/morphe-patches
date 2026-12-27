@@ -4,7 +4,9 @@
 // message Crack sends is held until the blocks of those contributors are put together with it
 // (coordinator.ts, socket.ts); above the chat's input, what they would add to the draft shows as
 // chips, and Send is held while a pick cannot go out as shown (composer.tsx); and what each stored message holds is recorded, so every block is
-// taken out again in its own time and a reroll is given new ones (messages.ts). The patches that
+// taken out again in its own time and a reroll is given new ones (messages.ts). A plugin whose text
+// is too long for a message has the chat's last replies hold it, recorded and taken out the same way.
+// The patches that
 // embed a contributing plugin embed this one too.
 import type { Chat } from './api.ts';
 import { installComposerUi } from './composer.tsx';
@@ -46,6 +48,9 @@ function isSocketModule(exports: unknown): exports is SocketModule {
 
 /** How many of a chat's newest messages are read to find the one a reroll answers. */
 const REROLL_READ = 20;
+/** For a block of a plugin that is not asked about it, as text that a reply holds is not. */
+const STUCK =
+  '붙인 내용을 지우지 못했습니다 — 다음 메시지를 보낼 때 다시 지웁니다. 그래도 남으면 메시지나 답변을 수정해 지울 수 있습니다.';
 const UNSAVED = '설정을 저장하지 못했습니다 — 바꾼 내용을 되돌렸습니다.';
 
 palace.plugin({
@@ -63,6 +68,8 @@ palace.plugin({
     const coordinator = createCoordinator({
       priority: (room, plugins, defaultOn) => rooms.priority(room, plugins, defaultOn),
       loading: () => (rooms.state() === 'loading' ? rooms.loaded : null),
+      addToReply: (pluginId, { room, prevMessageId }, write, signal) =>
+        messages.addToLastReply(pluginId, room, prevMessageId, write, signal),
       warn,
     });
     onCleanup(rooms.onChange((room) => coordinator.invalidate(room)));
@@ -86,7 +93,14 @@ palace.plugin({
       },
       rerolling: (room, by) => coordinator.rerolling(room, by),
       plan: (draft, base, asked) => coordinator.reroll(draft, base, asked),
-      tell: (pluginId, event) => coordinator.tell(pluginId, event),
+      tell(pluginId, event) {
+        const { room, what } = event;
+        if (coordinator.contributors(room).some((each) => each.pluginId === pluginId)) {
+          coordinator.tell(pluginId, event);
+        } else if (what === 'stuck') {
+          showToast(STUCK, 'error');
+        }
+      },
       warn,
     });
     onCleanup(messages.onChange((room) => coordinator.invalidate(room)));
@@ -113,6 +127,8 @@ palace.plugin({
       onSend: (listener) => coordinator.onSend(listener),
       onEvent: (listener) => hooks.onEvent(listener),
       hold: (room, until) => hooks.hold(room, until),
+      addToReplies: (pluginId, room, additions, signal) =>
+        messages.addToReplies(pluginId, room, additions, signal),
       enabled: (pluginId, room) => coordinator.enabled(pluginId, room),
       onChange: (listener) => coordinator.onChange(listener),
       holds: (room, messageId, content) => messages.holds(room, messageId, content),

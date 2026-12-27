@@ -1,9 +1,10 @@
-// What the plugin reads with Crack's API client: the account, its usage and payment history, the chat
-// modes with their prices, and its story chats with their messages.
+// What the plugin reads with Crack's API client: the account, its balance, its usage and payment
+// history, the chat modes with their prices, and its story chats with their messages.
 import type { CrackRequest } from '../../lib/crack-chat.ts';
 import { requestUsagePage, startedAt } from '../../lib/usage-history.ts';
 import { isRecord, text as textOf } from '../../lib/util.ts';
 import type { Charge, Mode, Reply } from './breakdown.ts';
+import type { Balance, FreeLoss, Grant } from './expiring.ts';
 
 /** The most rows a page of the payments, the chats, or a chat's messages may have. */
 export const PAGE_SIZE = 20;
@@ -81,6 +82,11 @@ function infoOf(row: Record<string, unknown>, type: string): number {
   return (isRecord(info) && Number.parseInt(textOf(info.body), 10)) || 0;
 }
 
+/** The crackers of a row of the usage history. */
+function crackersOf(row: Record<string, unknown>, name: 'total' | 'free'): number {
+  return isRecord(row.balance) ? numberOf(row.balance[name]) : 0;
+}
+
 /** When a stored message was started, or NaN for an ID that does not say. */
 function startOf(id: string): number {
   return startedAt(id) ?? Number.NaN;
@@ -107,6 +113,12 @@ function toMode(model: Record<string, unknown>): Mode {
 export type SpendingApi = ReturnType<typeof spendingApi>;
 
 export function spendingApi(request: CrackRequest) {
+  const freeLosses = async (type: 'consumed' | 'expired', page: number): Promise<Array<FreeLoss>> =>
+    listOf(await requestUsagePage(request, page, type)).map((row) => ({
+      at: timeOf(row.date),
+      total: crackersOf(row, 'free'),
+    }));
+
   return {
     async account(): Promise<string> {
       const profile = dataOf(await request('Crack', 'get', '/profiles'));
@@ -122,11 +134,42 @@ export function spendingApi(request: CrackRequest) {
         at: timeOf(row.date),
         kind: textOf(row.kind),
         title: textOf(row.title),
-        total: isRecord(row.balance) ? numberOf(row.balance.total) : 0,
+        total: crackersOf(row, 'total'),
         thinking: infoOf(row, 'thinking'),
         wiki: infoOf(row, 'wiki'),
       }));
     },
+
+    async balance(): Promise<Balance> {
+      const [all, parts] = (
+        await Promise.all([
+          request('CrackCash', 'get', '/cash'),
+          request('CrackCash', 'get', '/cash/balance'),
+        ])
+      ).map(dataOf);
+      if (!isRecord(all) || typeof all.quantity !== 'number' || !isRecord(parts)) {
+        throw new Error('Crack gave no balance');
+      }
+      // It leaves the free ones out of the parts.
+      const paid = numberOf(parts.paid);
+      return { free: all.quantity - paid, paid };
+    },
+
+    /** A page of what the account received, from 1, newest first. */
+    async grants(page: number): Promise<Array<Grant>> {
+      return listOf(await requestUsagePage(request, page, 'rewarded')).map((row) => ({
+        at: timeOf(row.date),
+        until: timeOf(row.expiredAt),
+        title: textOf(row.title),
+        // Its parts are 0 for some kinds.
+        total: crackersOf(row, 'total'),
+        paid: row.consumedType === 'paid',
+      }));
+    },
+
+    /** Pages of the free crackers that each charge took, and of those that expired. */
+    freeSpent: (page: number) => freeLosses('consumed', page),
+    expired: (page: number) => freeLosses('expired', page),
 
     /** A page of the payments, from 1, newest first, with those that failed or were refunded. */
     async payments(page: number): Promise<Array<Payment>> {

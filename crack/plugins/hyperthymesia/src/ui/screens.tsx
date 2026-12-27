@@ -10,7 +10,8 @@
 import { wikiCollectionId } from '../app.ts';
 import type { App, StoredChat } from '../app.ts';
 import type { StoryWiki } from '../../../lib/story-wiki.ts';
-import { packBytes } from '../embed/packs.ts';
+import { packBytes, STRICTNESSES } from '../embed/packs.ts';
+import type { Strictness } from '../embed/packs.ts';
 import { indexStatus } from '../embed/semantic.ts';
 import type { IndexStatus, PackState } from '../embed/semantic.ts';
 import { CONTRADICTION } from '../check/continuity.ts';
@@ -46,6 +47,7 @@ import {
   NumberRow,
   Section,
   SelectRow,
+  SliderRow,
   Spinner,
   TextRow,
 } from '../../../lib/kit.tsx';
@@ -152,6 +154,23 @@ const CHANGELOG_TITLE = '기억 변경 기록';
 const SEMANTIC_TITLE = '의미 검색';
 const SEMANTIC_NOTE =
   '모델을 켜면 자동으로 떠올릴 기억을 낱말 대신 뜻이 가까운 것으로만 찾습니다. 아직 준비되지 않은 기억은 찾지 않고, 모델이 멈추거나 답하지 못하면 아무 기억도 떠올리지 않습니다. 모든 채팅이 같은 모델을 씁니다. 내려받은 모델은 이 기기에서만 돌아가고, 클라우드 모델은 채팅의 기억과, 잠시 멈춘 뒤의 쓰는 글을 그 모델의 AI 연결로 보냅니다. ‘AI 답변으로도 기억 찾기’나 ‘답변을 기억과 대조’를 켜면 AI의 답변도 보냅니다.';
+const STRICTNESS_LABEL = '기억을 떠올리는 기준';
+const STRICTNESS_NOTE =
+  '메시지나 AI 답변과 뜻이 얼마나 가까운 기억까지 떠올릴지 정합니다. ‘답변을 기억과 대조’도 이 기준을 따라, 엄격할수록 대조할 문장이 줄어듭니다. 모든 채팅에 적용됩니다.';
+/** Each strictness as its stop on the slider reads, and what it does. */
+const STRICTNESS_WORDS: Record<Strictness, [label: string, effect: string]> = {
+  loosest: [
+    '아주 느슨',
+    '뜻이 조금만 가까워도 떠올립니다. 빠뜨리는 기억은 가장 적지만 관계없는 기억이 자주 섞입니다.',
+  ],
+  looser: ['느슨', '기본보다 자주 떠올립니다. 관계없는 기억이 가끔 섞일 수 있습니다.'],
+  standard: ['기본', '기억과 관계없는 일상적인 말에는 떠올리지 않도록 모델마다 맞춘 기준입니다.'],
+  stricter: ['엄격', '뜻이 더 가까워야 떠올립니다. 필요한 기억을 가끔 빠뜨릴 수 있습니다.'],
+  strictest: [
+    '아주 엄격',
+    '뜻이 아주 가까울 때만 떠올립니다. 관계없는 기억은 가장 적지만 필요한 기억도 자주 빠뜨립니다.',
+  ],
+};
 const PACKS_TITLE = '의미 검색 모델·연결';
 const LIBRARY_TITLE = '규칙 모음 관리';
 const WIKI_TITLE = '스토리 위키에서 가져오기';
@@ -712,7 +731,7 @@ const packsScreen = defineScreen<SharedParams>('hyperthymesia/packs', (props) =>
  */
 function SemanticChoice(props: { app: App; chatId?: string }) {
   const { app, chatId } = props;
-  const { Button, RadioGroup, RadioItem, View } = crack();
+  const { Button, Divider, RadioGroup, RadioItem, View } = crack();
   const state = useSemantic(app);
   const semantic = app.semantic;
   const usable = state
@@ -775,6 +794,19 @@ function SemanticChoice(props: { app: App; chatId?: string }) {
             </View>
           ))}
         </RadioGroup>
+      ) : null}
+      {state && semantic && chosen ? (
+        <Fragment>
+          <Divider />
+          <SliderRow
+            label={STRICTNESS_LABEL}
+            desc={STRICTNESS_NOTE}
+            value={state.strictness}
+            options={STRICTNESSES.map((each) => [STRICTNESS_WORDS[each][0], each])}
+            onChange={(strictness) => act(() => semantic.setStrictness(strictness))}
+          />
+          <Note text={STRICTNESS_WORDS[state.strictness][1]} />
+        </Fragment>
       ) : null}
     </Section>
   );

@@ -26,7 +26,7 @@ import type { Composer } from '../compose/composer.ts';
 import { isListed, LIST_ID, PROBLEMS, render } from '../compose/preview.ts';
 import type { Chip, Preview } from '../compose/preview.ts';
 import type { Turn } from '../compose/recall.ts';
-import { reasonOf } from '../store/delivery.ts';
+import { labelOf, reasonOf } from '../store/delivery.ts';
 import type { DeliveryLog, Reminder } from '../store/delivery.ts';
 import type {
   Block,
@@ -176,6 +176,7 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
   const toChatChip = (chatId: string, chip: Chip): ChatChip => ({
     id: chipId(chip.nodeId, chip.revision),
     title: chip.title,
+    label: labelOf(chip),
     origin: chip.origin,
     text: chip.statement,
     reason: reasonOf(chip, '쓰고 있는 글'),

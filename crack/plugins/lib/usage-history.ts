@@ -2,7 +2,7 @@
 //
 // GET /cash/history?type=consumed&limit=20&page=N on Crack's CrackCash API lists every charge of the
 // account, newest first, at most 20 a page: { kind: "chat", date, title, balance: { total } }, where
-// title is the story's name. A charge does not name its chat or message. It is made when a reply is
+// title is the story's name, and balance.free how many of them were free. A charge does not name its chat or message. It is made when a reply is
 // finished, while the reply's ID holds when it was started. In 895 replies of one account, all charges
 // but one came within 90 seconds.
 import type { CrackRequest } from './crack-chat.ts';
@@ -22,6 +22,13 @@ export function startedAt(id: string): number | undefined {
   return /^[0-9a-f]{24}$/i.test(id) ? Number.parseInt(id.slice(0, 8), 16) * 1000 : undefined;
 }
 
-/** Crack's answer for a page of what the account spent, from 1, newest first. A page past the end is empty. */
-export const requestUsagePage = (request: CrackRequest, page: number): Promise<unknown> =>
-  request('CrackCash', 'get', '/cash/history', { limit: USAGE_PAGE_SIZE, page, type: 'consumed' });
+/**
+ * Crack's answer for a page of what the account spent, received, or let expire, from 1, newest first. A
+ * page past the end is empty.
+ */
+export const requestUsagePage = (
+  request: CrackRequest,
+  page: number,
+  type: 'consumed' | 'rewarded' | 'expired' = 'consumed',
+): Promise<unknown> =>
+  request('CrackCash', 'get', '/cash/history', { limit: USAGE_PAGE_SIZE, page, type });

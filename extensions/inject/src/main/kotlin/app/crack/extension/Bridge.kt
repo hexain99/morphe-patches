@@ -95,6 +95,13 @@ internal object Bridge {
     }
 
     @JvmStatic
+    fun appendFile(path: String, text: String) {
+        val file = file(path)
+        file.parentFile?.mkdirs()
+        file.appendText(text)
+    }
+
+    @JvmStatic
     fun deleteFile(path: String): Boolean = file(path).delete()
 
     @JvmStatic
@@ -102,6 +109,9 @@ internal object Bridge {
 
     @JvmStatic
     fun saveTextToDownloads(name: String, text: String, mimeType: String): String = DownloadMethods.saveText(name, text, mimeType)
+
+    @JvmStatic
+    fun moveFileToDownloads(path: String, name: String, mimeType: String): String = DownloadMethods.moveFile(file(path), name, mimeType)
 
     @JvmStatic
     fun bytecodeVersion(): Int = UrlPlugins.bytecodeVersion()

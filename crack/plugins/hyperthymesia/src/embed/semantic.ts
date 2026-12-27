@@ -22,7 +22,7 @@
 import type { AbortSignalLike } from '@azure/abort-controller';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { and, eq, inArray, like, sql } from 'drizzle-orm/sql';
-import { storeSettings } from '../room/consent.ts';
+import { readSettings, storeSettings } from '../room/consent.ts';
 import { revision, setting, sharedVector, vectorRef } from '../schema.ts';
 import type { Entry } from '../store/view.ts';
 import { isRateLimited } from './cloud.ts';
@@ -32,8 +32,8 @@ import { createRoomNotice } from './notice.ts';
 import { createPace } from './pace.ts';
 import type { Pace } from './pace.ts';
 import { createRuntime } from './runtime.ts';
-import { PACKS, passage, spaceOf } from './packs.ts';
-import type { Pack } from './packs.ts';
+import { PACKS, passage, spaceOf, STRICTNESSES } from './packs.ts';
+import type { Pack, Strictness } from './packs.ts';
 import { digest, dot, pack as packVector, unit, unpack } from './vector.ts';
 import type { Orm } from '../../../lib/database.ts';
 import type { ChatNotice } from '../platform/crack.ts';
@@ -92,6 +92,8 @@ export interface SemanticState {
   packs: ReadonlyArray<PackState>;
   /** The ID of the pack every room finds memories by semantic search with, or '' when they find them by their words only. */
   chosen: string;
+  /** How close a memory must be to be recalled, in every room and with whichever pack is chosen. */
+  strictness: Strictness;
   /** The rooms whose entries are being given vectors now, by chat ID. */
   indexing: ReadonlyMap<string, IndexProgress>;
   /** How many of each room's entries had a vector of the chosen pack when encoding last left the room, by chat ID. */
@@ -160,6 +162,8 @@ export interface Semantic {
   remove(packId: string): Promise<void>;
   /** Stores the pack as every room's, in place of any other, or with null turns semantic search off. Rejects when it cannot be stored. */
   choose(packId: string | null): Promise<void>;
+  /** Stores how close a memory must be to be recalled, for every room and pack. Rejects when it cannot be stored. */
+  setStrictness(strictness: Strictness): Promise<void>;
   /** The room's entries, as its view now holds them: those without a vector of the room's pack get one in the background. */
   index(chatId: string, entries: ReadonlyArray<Entry>): void;
   /**
@@ -215,8 +219,11 @@ export interface Semantic {
   ): Promise<Array<SemanticMatch> | null>;
   /** Sends the draft a cloud pack holds while it rests now. */
   hurry(): void;
-  /** Calls back with the room whose entries got vectors, or whose pack changed. */
-  onIndexed(listener: (chatId: string) => void): () => void;
+  /**
+   * Calls back with the room whose entries got vectors, or whose pack changed, and with null when
+   * how close a memory must be changed for every room.
+   */
+  onIndexed(listener: (chatId: string | null) => void): () => void;
 }
 
 export interface SemanticDeps {
@@ -255,17 +262,19 @@ const READ_BATCH = 500;
 /** The `setting` that holds the AI connection a cloud pack is sent on, after the pack's ID. */
 const CONNECTION = 'embed.credential.';
 const ENCODER = 'encoder';
+const STRICTNESS = 'encoder.strictness';
 
 export function createSemantic(deps: SemanticDeps): Semantic {
   const { orm, host } = deps;
   const listeners = new Set<() => void>();
-  const indexed = new Set<(chatId: string) => void>();
+  const indexed = new Set<(chatId: string | null) => void>();
   const offered = PACKS.filter((pack) => !pack.cloud || deps.cloud);
   let state: SemanticState = {
     available: null,
     source: !!deps.packsUrl,
     packs: offered.map((pack) => ({ pack, installed: false, downloading: null })),
     chosen: '',
+    strictness: 'standard',
     indexing: new Map(),
     indexed: new Map(),
   };
@@ -395,7 +404,7 @@ export function createSemantic(deps: SemanticDeps): Semantic {
         available && !pack.cloud ? installed(pack).catch(() => false) : Promise.resolve(false),
       ),
     );
-    const encoder = await orm.select().from(setting).where(eq(setting.name, ENCODER));
+    const settings = await readSettings(orm, [ENCODER, STRICTNESS]);
     publish({
       available,
       packs: state.packs.map((each, at) => ({
@@ -403,7 +412,8 @@ export function createSemantic(deps: SemanticDeps): Semantic {
         installed: present[at],
         ...reach(each.pack),
       })),
-      chosen: encoder.length ? encoder[0].value : '',
+      chosen: settings.get(ENCODER) ?? '',
+      strictness: STRICTNESSES.find((each) => each === settings.get(STRICTNESS)) ?? 'standard',
     });
   })()
     .catch((error: unknown) => {
@@ -683,7 +693,7 @@ export function createSemantic(deps: SemanticDeps): Semantic {
           ? [{ revision: entry.revision, score: dot(asked, vector) }]
           : [];
       })
-      .filter((match) => match.score > pack.cutoff)
+      .filter((match) => match.score > pack.cutoffs[state.strictness])
       .sort((a, b) => b.score - a.score)
       .slice(0, NEAREST);
   }
@@ -857,6 +867,16 @@ export function createSemantic(deps: SemanticDeps): Semantic {
         patch(pack.id, { error: undefined });
       }
       await chose(pack?.id || '');
+    },
+
+    async setStrictness(strictness) {
+      await started;
+      if (strictness === state.strictness) {
+        return;
+      }
+      await storeSettings(orm, { [STRICTNESS]: strictness });
+      publish({ strictness });
+      indexed.forEach((listener) => listener(null));
     },
 
     index(chatId, entries) {

@@ -1,13 +1,15 @@
-// What the screens show during a visit to the statistics. Four things load, and fail, on their own:
+// What the screens show during a visit to the statistics. Five things load, and fail, on their own:
 //
 //   history    the year's charges: the total, the chart, and the stories. Read when the page opens.
 //   payments   the money paid. Read when the page opens.
+//   expiring   the crackers left, by when they expire. Read when the page opens.
 //   links      which story each title is. Read when the list of stories opens.
 //   breakdown  the modes and extras. Read when one of their lists opens, as it can take thousands of
 //              messages.
 //
-// The last two are the chosen period's, and wait until the history covers it. Everything read is kept in
-// the plugin's database, so a visit asks Crack only for what may have changed since the last one.
+// The last two are the chosen period's, and wait until the history covers it. Everything read but the
+// crackers left is kept in the plugin's database, so a visit asks Crack only for what may have changed
+// since the last one.
 //
 // Working out the breakdown keeps the app running, and goes on after the page closes: the visit ends once
 // it is done or has failed. Logging out fails it, as Crack then refuses every request.
@@ -17,6 +19,8 @@ import type { Orm } from '../../lib/database.ts';
 import { errorMessage } from '../../lib/util.ts';
 import type { Payment, SpendingApi } from './api.ts';
 import { openChats } from './chats.ts';
+import { readExpiring } from './expiring.ts';
+import type { Expiring } from './expiring.ts';
 import { openHistory } from './history.ts';
 import { readPayments } from './payments.ts';
 import { readPrices } from './prices.ts';
@@ -46,6 +50,7 @@ export interface Snapshot {
   period: Period;
   history: HistoryView;
   payments: Load<{ year: number; period: number }>;
+  expiring: Load<Expiring>;
   /** The IDs of the stories with a title. Several when different stories share it. */
   links: Load<ReadonlyMap<string, ReadonlySet<string>>>;
   breakdown: Load<Breakdown>;
@@ -144,6 +149,7 @@ export function spendingStore(
       period,
       history: historyView(period, false),
       payments: IDLE,
+      expiring: IDLE,
       links: IDLE,
       breakdown: IDLE,
     };
@@ -270,6 +276,19 @@ export function spendingStore(
     },
   );
 
+  const expiring = task(
+    async (isCurrent) => {
+      const value = await readExpiring(api, now, isCurrent);
+      if (isCurrent()) {
+        update({ expiring: { state: 'ready', value } });
+      }
+    },
+    (error) => {
+      onError(`Cannot read the expiring crackers: ${errorMessage(error)}`);
+      update({ expiring: { state: 'failed' } });
+    },
+  );
+
   const links = task(
     async (isCurrent) => {
       const used = await periodChats.get();
@@ -329,11 +348,17 @@ export function spendingStore(
     payments.start();
   }
 
+  function loadExpiring() {
+    update({ expiring: { state: 'loading' } });
+    expiring.start();
+  }
+
   /** Forgets the visit, except for what is in the database. */
   function reset(period: Period, breakdownLoad: Snapshot['breakdown']) {
     left = false;
     history.stop();
     payments.stop();
+    expiring.stop();
     stopPeriod();
     account.reset();
     chatsSince = undefined;
@@ -369,6 +394,7 @@ export function spendingStore(
       }
       loadHistory();
       loadPayments();
+      loadExpiring();
     },
     /** Ends the visit with its last page, once a breakdown being worked out is done. */
     leave() {
@@ -397,6 +423,7 @@ export function spendingStore(
     /** Each of these also tries again after a failure, going on from what was read. */
     loadHistory,
     loadPayments,
+    loadExpiring,
     loadLinks() {
       if (snapshot.links.state === 'idle' || snapshot.links.state === 'failed') {
         update({ links: { state: 'waiting' } });

@@ -29,12 +29,41 @@ export interface MessageLists {
 
 const SERVER_ID = /^[0-9a-f]{24}$/i;
 
-/** The messages in the data of a list's query, or null when it holds none. */
-export function loadedMessages(data: unknown, sortOrder: string): LoadedMessages | null {
-  const pages: Array<unknown> = isRecord(data) && Array.isArray(data.pages) ? data.pages : [];
-  const listed = pages.flatMap((page): Array<unknown> =>
+const pagesOf = (data: unknown): Array<unknown> =>
+  isRecord(data) && Array.isArray(data.pages) ? data.pages : [];
+const listedIn = (pages: ReadonlyArray<unknown>): Array<unknown> =>
+  pages.flatMap((page): Array<unknown> =>
     isRecord(page) && Array.isArray(page.messages) ? page.messages : [],
   );
+
+/**
+ * The player's message that a reply answers, when the data of a list's query holds a newer reply to
+ * it, or undefined. IDs sort by when their messages were made.
+ */
+export function rerolledSince(data: unknown, replyId: string): string | undefined {
+  const messages = listedIn(pagesOf(data)).flatMap((each) =>
+    isRecord(each) && typeof each._id === 'string'
+      ? [{ id: each._id, role: each.role, turn: each.parentTurnId }]
+      : [],
+  );
+  const reply = messages.find(({ id, role }) => id === replyId && role === 'assistant');
+  const newer = messages.some(
+    ({ id, role, turn }) =>
+      reply?.turn && role === 'assistant' && turn === reply.turn && id > replyId,
+  );
+  const before = messages.filter(({ id, role }) => role === 'user' && id < replyId);
+  return newer
+    ? before
+        .map(({ id }) => id)
+        .sort()
+        .pop()
+    : undefined;
+}
+
+/** The messages in the data of a list's query, or null when it holds none. */
+export function loadedMessages(data: unknown, sortOrder: string): LoadedMessages | null {
+  const pages = pagesOf(data);
+  const listed = listedIn(pages);
   const ascending = sortOrder === 'asc';
   if (ascending) {
     listed.reverse();

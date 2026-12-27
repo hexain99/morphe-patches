@@ -47,7 +47,7 @@ const REPLYING = new Set(['streaming', 'loading']);
 const HELD = ' — 메시지를 보내지 않았습니다.';
 const SENTENCE_LABEL = '메시지에 붙는 문장';
 const OVER = { label: '한도 초과', note: '한도를 넘어 이번 메시지에는 붙지 않습니다.' };
-const POSITIONS = { before: '메시지 앞', after: '메시지 뒤' };
+const POSITIONS = { before: '메시지 앞', after: '메시지 뒤', reply: '직전 답변 뒤' };
 
 const keyOf = (room: Room) => `${room.kind}:${room.chatId}`;
 
@@ -152,7 +152,7 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
   }
 
   function ChipRow(props: { room: Room; plan: Plan | null; busy: ReadonlyArray<string> }) {
-    const { Pressable, Typo, View } = crack();
+    const { Pressable, ThemedIcon, Typo, View } = crack();
     const { room, plan, busy } = props;
     const chips = plan?.chips ?? [];
     if (!plan || (!chips.length && !busy.length)) {
@@ -175,6 +175,9 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
                 borderColor={out ? 'destructive' : 'border'}
               >
                 <Pressable
+                  row
+                  items="center"
+                  gap={4}
                   accessibilityRole="button"
                   accessibilityLabel={`붙일 내용 ${chip.title}`}
                   pressedEffect
@@ -189,13 +192,20 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
                     )
                   }
                 >
+                  {chip.Icon ? (
+                    <ThemedIcon
+                      icon={chip.Icon}
+                      size={12}
+                      color={out ? 'mutedForeground' : 'primary'}
+                    />
+                  ) : null}
                   <Typo
                     size="xs"
                     leading="none"
                     fontColor={out ? 'mutedForeground' : 'primary'}
                     numberOfLines={1}
                   >
-                    {`${chip.origin === 'auto' ? '자동 · ' : '@ '}${chip.title}${out ? ` · ${out.label}` : ''}`}
+                    {`${chip.label}${out ? ` · ${out.label}` : ''}`}
                   </Typo>
                 </Pressable>
                 {contributorOf(room, planned.pluginId)?.remove ? (

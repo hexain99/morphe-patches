@@ -819,6 +819,7 @@ export function createComposer(deps: ComposerDeps): Composer {
         if (chatId === null || id === chatId) {
           held.shown = [];
           held.judged = null;
+          held.near = null;
           refresh(id);
         }
       }

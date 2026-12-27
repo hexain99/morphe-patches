@@ -53,7 +53,7 @@
 //
 // The socket cannot ask the player anything. A message a problem holds goes out as typed, with a
 // warning: the composer is where a held message stays in the input.
-import type { ChatEvent, Draft, Room } from './api.ts';
+import type { ChatEvent, Draft, Room, WritesOn } from './api.ts';
 import type { Plan } from './coordinator.ts';
 import type { Exchange, Messages } from './messages.ts';
 import { errorMessage, isFunction, isRecord } from '../../lib/util.ts';
@@ -94,7 +94,7 @@ const REPLY_FINISHED = 'characterMessageGenerated';
 const REPLY_FAILED = 'generationError';
 const EVENT_ENTERED = 'storyEventEntered';
 /** The events of Crack's that ask its server to write on in a chat, each with the chat's ID. */
-const WRITES_ON: ReadonlySet<unknown> = new Set([
+const WRITES_ON: ReadonlySet<unknown> = new Set<WritesOn>([
   'send',
   'reroll',
   'autoPlay',
@@ -102,6 +102,7 @@ const WRITES_ON: ReadonlySet<unknown> = new Set([
   'generateEpilogue',
   'enterStoryEvent',
 ]);
+const writesOn = (event: unknown): event is WritesOn => WRITES_ON.has(event);
 /** How many messages of one chat wait for their stored message at most. One Crack never answered gets none. */
 const AWAITED = 4;
 /** How long what follows a held message waits at most for the server's answer to it. */
@@ -348,10 +349,15 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
 
   function emit(this: unknown, args: Array<unknown>, emit: Emit): unknown {
     const [event, payload] = args;
-    if (life.at === 'running' && WRITES_ON.has(event) && isRecord(payload)) {
-      const { chatId } = payload;
+    if (life.at === 'running' && writesOn(event) && isRecord(payload)) {
+      const { chatId, prevMessageId } = payload;
       if (typeof chatId === 'string' && chatId) {
-        publish({ kind: 'leaving', room: { chatId, kind: kindOf(this) } });
+        publish({
+          kind: 'leaving',
+          room: { chatId, kind: kindOf(this) },
+          by: event,
+          ...(typeof prevMessageId === 'string' && prevMessageId ? { prevMessageId } : null),
+        });
         // A message finds its own place behind the held ones, once its plan is asked for.
         const inTurn = () => {
           const typed = event === 'send' ? undefined : leaving.get(chatId);
@@ -365,7 +371,7 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
           return gone;
         }
         gone.catch((error: unknown) =>
-          deps.warn(`Sending a held ${String(event)} failed: ${errorMessage(error)}`),
+          deps.warn(`Sending a held ${event} failed: ${errorMessage(error)}`),
         );
         // emit returns the socket.
         return this;

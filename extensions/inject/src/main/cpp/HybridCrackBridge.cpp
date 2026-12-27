@@ -220,6 +220,15 @@ std::shared_ptr<Promise<void>> HybridCrackBridge::writeFile(const std::string& p
   });
 }
 
+std::shared_ptr<Promise<void>> HybridCrackBridge::appendFile(const std::string& path, const std::string& contents) {
+  return async<void>([&] {
+    return [path = text(path), contents = text(contents)] {
+      static const auto method = java<void(jstring, jstring)>("appendFile");
+      method(bridge(), path.get(), contents.get());
+    };
+  });
+}
+
 std::shared_ptr<Promise<bool>> HybridCrackBridge::deleteFile(const std::string& path) {
   return async<bool>([&] {
     return [path = text(path)] {
@@ -245,6 +254,15 @@ std::shared_ptr<Promise<std::string>> HybridCrackBridge::saveTextToDownloads(con
     return [name = text(name), contents = text(contents), mimeType = text(mimeType.value_or("text/plain"))] {
       static const auto method = java<jstring(jstring, jstring, jstring)>("saveTextToDownloads");
       return method(bridge(), name.get(), contents.get(), mimeType.get())->toStdString();
+    };
+  });
+}
+
+std::shared_ptr<Promise<std::string>> HybridCrackBridge::moveFileToDownloads(const std::string& path, const std::string& name, const std::string& mimeType) {
+  return async<std::string>([&] {
+    return [path = text(path), name = text(name), mimeType = text(mimeType)] {
+      static const auto method = java<jstring(jstring, jstring, jstring)>("moveFileToDownloads");
+      return method(bridge(), path.get(), name.get(), mimeType.get())->toStdString();
     };
   });
 }

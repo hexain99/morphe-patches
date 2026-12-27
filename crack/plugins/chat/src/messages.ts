@@ -9,6 +9,9 @@
 //   history. So before one goes out, the plugins that add to rerolls are asked again for the
 //   message it answers, and their new blocks take the place of their old ones. The blocks of the
 //   other plugins stay as they are, and a reroll counts as no turn.
+// - A reply of the story has room for far more than a message, so a plugin can have the chat's last
+//   replies hold its text for the message going out. That text is a block of the reply's record, whose
+//   `original` is the reply as the story wrote it, and leaves with the first piece of the next reply.
 // - Other plugins ask what the player typed for a stored message, and the chat's screen what to
 //   show in place of a message whose block leaves with the reply.
 //
@@ -51,16 +54,25 @@
 // taken out in a few turns of its chat is left as it is, and its record kept, so what it holds is still
 // known. However often it fails within one turn, as while the connection is gone, counts once. Edits of one message run one after another. The records are stored, so a block is still taken out after the app restarts, and
 // whether its plugin is switched on or even running does not matter for that.
-import type { Block, Draft, Receipt, Room, Snapshot } from './api.ts';
-import { assemble } from './compose.ts';
+import type { AbortSignalLike } from '@azure/abort-controller';
+import { REPLY_LIMIT } from './api.ts';
+import type { Addition, Block, Draft, Receipt, Room, Snapshot } from './api.ts';
+import { assemble, SEPARATOR } from './compose.ts';
 import type { Plan } from './coordinator.ts';
-import { lastOfPlayer } from '../../lib/crack-chat.ts';
+import { isEventMessage, lastOfPlayer } from '../../lib/crack-chat.ts';
 import { errorMessage } from '../../lib/util.ts';
 
 /** How many records are kept at most. The oldest go first: their blocks stay in their messages. */
 const KEPT = 300;
 /** In how many of its chat's turns taking a block out may fail before its message is left as it is. */
 const ATTEMPTS = 5;
+/** The turns of a block that a reply holds for a message not stored yet, which counts as a turn once it is. */
+const AHEAD = -1;
+const UNHELD = '직전 답변에 넣지 못했습니다.';
+const TOO_LATE = '제때 넣지 못했습니다.';
+const NO_ROOM = '직전 답변에 넣을 공간이 부족합니다.';
+const NO_REPLY = '넣을 수 있는 직전 답변이 없습니다.';
+const NO_RECORDS = '메시지 기록을 읽지 못했습니다.';
 
 type Cleanup = Snapshot['cleanup'];
 
@@ -70,7 +82,7 @@ export interface Held {
   position: 'before' | 'after';
   text: string;
   cleanup: Cleanup;
-  /** How many messages the player sent in the chat since. */
+  /** How many messages the player sent in the chat since. Below 0 while a reply holds the block for a message not stored yet. */
   turns: number;
 }
 
@@ -89,7 +101,7 @@ interface Written {
 
 /** `blocks` and `text` are the message as Crack is last known to have stored it. */
 export interface Tracked extends MessageRef, Written {
-  /** What the player typed. */
+  /** What the player typed, or the story wrote. */
   original: string;
   /** What the last edit wrote when it failed, which Crack may have stored all the same. */
   tried: Written | null;
@@ -152,9 +164,30 @@ export interface Sent {
   cleanup: Plan['cleanup'];
 }
 
+/** What a plugin has a reply hold in at most `maxLength`, or null when nothing fits. */
+export type Write = (maxLength: number) => string | null;
+
 export interface Messages {
   /** A message of the player's is going out in the chat. Returns the exchange it starts. */
   sending(room: Room): Exchange;
+  /**
+   * Has replies of the chat hold a plugin's text for the message about to go out. When one cannot be
+   * edited or `signal` aborts, takes the text out of the others and rejects with a reason for the player.
+   */
+  addToReplies(
+    pluginId: string,
+    room: Room,
+    additions: ReadonlyArray<Addition>,
+    signal: AbortSignalLike,
+  ): Promise<void>;
+  /** `addToReplies` for the one reply a message going out answers: `prevMessageId`, or the chat's newest message. */
+  addToLastReply(
+    pluginId: string,
+    room: Room,
+    prevMessageId: string | undefined,
+    write: Write,
+    signal: AbortSignalLike,
+  ): Promise<void>;
   /** Crack refused the exchange's message, or never stored it. */
   refused(exchange: Exchange): void;
   /** Crack stored a message of the player's. Every stored message counts as a turn of its chat. */
@@ -215,6 +248,9 @@ const assembled = (original: string, blocks: ReadonlyArray<Held>) =>
 const withReply = (block: Held) => block.cleanup === 'firstChunk';
 const expired = ({ cleanup, turns }: Held) =>
   typeof cleanup === 'object' && turns >= cleanup.afterTurns;
+const ahead = (block: Held) => block.turns < 0;
+/** Whether the block should be gone by the player's latest message: a reply that never started leaves its blocks to it. */
+const overdue = (block: Held) => expired(block) || (withReply(block) && block.turns > 0);
 /** Every block the message may hold. */
 const blocksOf = ({ blocks, tried }: Tracked) => [...blocks, ...(tried?.blocks ?? [])];
 /** The record of the message when it reads `content`, or undefined when that is not as recorded. */
@@ -423,7 +459,7 @@ export function createMessages(deps: MessagesDeps): Messages {
   /**
    * Takes out what should have left while the player was away. Crack sends the pieces of a reply
    * still being written to a player who comes back, but nothing of one written meanwhile. So a
-   * block that leaves with the reply goes now when anything follows its message.
+   * block that leaves with the reply goes now, unless its message is the player's and still the last.
    */
   async function catchUp(room: Room): Promise<void> {
     await loaded;
@@ -441,7 +477,8 @@ export function createMessages(deps: MessagesDeps): Messages {
       return;
     }
     const recent = await deps.recent(room);
-    const newest = recent[recent.length - 1]?.id;
+    const newest =
+      lastOfPlayer(recent) === recent.length - 1 ? recent[recent.length - 1]?.id : undefined;
     for (const [record, blocks] of late) {
       if (record.messageId !== newest) {
         // A reroll may have given the message new blocks since, which its own reply takes out.
@@ -461,6 +498,77 @@ export function createMessages(deps: MessagesDeps): Messages {
       .filter((record) => record.messageId === ref.messageId && record.room.kind === ref.room.kind)
       .map((record) => reading(record, content))
       .find((record) => record !== undefined);
+  }
+
+  /** Has one reply hold a plugin's text. Resolves to why it does not, or to '' when it does. */
+  async function hold(
+    ref: MessageRef,
+    pluginId: string,
+    write: Write,
+    signal: AbortSignalLike,
+  ): Promise<string> {
+    let problem = UNHELD;
+    await next(ref, async (store) => {
+      const current = signal.aborted ? null : await deps.read(ref.room, ref.messageId);
+      if (!current || signal.aborted) {
+        return;
+      }
+      const record = sourceOf(ref, current.content);
+      const original = record?.original ?? current.content;
+      const had = record?.blocks ?? [];
+      const others = had.filter((block) => block.pluginId !== pluginId);
+      const room = REPLY_LIMIT - render(original, others).length - SEPARATOR.length;
+      const text = write(room);
+      if (!text || text.length > room) {
+        problem = NO_ROOM;
+        return;
+      }
+      const blocks: ReadonlyArray<Held> = [
+        ...others,
+        { pluginId, position: 'after', text, cleanup: 'firstChunk', turns: AHEAD },
+      ];
+      const tried = { blocks, text: render(original, blocks) };
+      // Stored before the edit, so that an app that closes in between still knows what to take out.
+      store({ ...ref, original, blocks: had, text: current.content, tried, attempts: 0 });
+      await writing;
+      const result = await edit(ref, tried.text);
+      if (!result.ok) {
+        // The record stays: an edit whose answer was lost is found when the reply comes.
+        deps.warn(
+          `Cannot add to reply ${ref.messageId}: ${result.error || `HTTP ${result.status}`}`,
+        );
+        return;
+      }
+      store({ ...ref, original, ...tried, tried: null, attempts: 0 });
+      problem = '';
+    });
+    return problem;
+  }
+
+  /** Has the replies hold what the plugin writes for each, or none of them. */
+  async function holdAll(
+    pluginId: string,
+    room: Room,
+    writes: ReadonlyArray<[messageId: string, write: Write]>,
+    signal: AbortSignalLike,
+  ): Promise<void> {
+    await loaded;
+    if (!writable) {
+      throw new Error(NO_RECORDS);
+    }
+    const holding: Array<MessageRef> = [];
+    for (const [messageId, write] of writes) {
+      const ref: MessageRef = { room, messageId };
+      const problem = await hold(ref, pluginId, write, signal);
+      if (!problem) {
+        holding.push(ref);
+      }
+      if (problem || signal.aborted) {
+        const added = (block: Held) => block.pluginId === pluginId && withReply(block);
+        await Promise.all(holding.map((each) => takeOut(each, added)));
+        throw new Error(signal.aborted ? TOO_LATE : problem);
+      }
+    }
   }
 
   async function attach(
@@ -561,8 +669,33 @@ export function createMessages(deps: MessagesDeps): Messages {
       return exchange;
     },
 
+    async addToLastReply(pluginId, room, prevMessageId, write, signal) {
+      // An event's direction is listed as a message of its own after the reply that holds it.
+      const recent = (await deps.recent(room)).filter(({ kind }) => kind !== 'eventDirection');
+      const reply = prevMessageId
+        ? recent.find(({ id }) => id === prevMessageId)
+        : recent[recent.length - 1];
+      if (reply?.role !== 'assistant' || isEventMessage(reply)) {
+        throw new Error(NO_REPLY);
+      }
+      await holdAll(pluginId, room, [[reply.id, write]], signal);
+    },
+
+    addToReplies: (pluginId, room, additions, signal) =>
+      holdAll(
+        pluginId,
+        room,
+        additions.map(({ messageId, text }) => [messageId, () => text]),
+        signal,
+      ),
+
     refused(exchange) {
       over(exchange);
+      for (const record of of(exchange.room)) {
+        if (blocksOf(record).some(ahead)) {
+          void takeOut(record, ahead);
+        }
+      }
     },
 
     turn(room, messageId) {
@@ -576,9 +709,8 @@ export function createMessages(deps: MessagesDeps): Messages {
         records.set(refKey(record), counted);
         failing.delete(refKey(record));
         changed.push(counted);
-        // A reply that never started leaves its blocks to the next message.
-        if (blocksOf(counted).some((block) => withReply(block) || expired(block))) {
-          void takeOut(record, (block) => withReply(block) || expired(block));
+        if (blocksOf(counted).some(overdue)) {
+          void takeOut(record, overdue);
         }
       }
       save(changed);

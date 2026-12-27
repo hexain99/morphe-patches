@@ -4,7 +4,18 @@
 import { findDesignSystem } from './crack.ts';
 import type { IconProps } from './crack.ts';
 import { crackExport } from './modules.ts';
-import { createContext, Fragment, h, useContext, useEffect, useState } from './react.ts';
+import {
+  childrenOf,
+  createContext,
+  Fragment,
+  h,
+  isElement,
+  replaceElement,
+  useContext,
+  useEffect,
+  useState,
+  withChildren,
+} from './react.ts';
 import type { Context } from 'react';
 import type { LayoutChangeEvent } from 'react-native';
 import type { EdgeInsets } from 'react-native-safe-area-context';
@@ -166,6 +177,52 @@ export function AboveChatInput(props: { bar: Node; children?: Node }): Node {
           props.children,
         )
       : props.children,
+  );
+}
+
+/** Crack's buttons under a story chat's input that a plugin's button can follow. */
+type InputAnchor = 'ShortcutPanelTriggerActionButton' | 'EditCancelActionButton';
+
+/**
+ * The row of buttons under a story chat's input (ChatInput's `ExpandedArea`, module 8275) with
+ * `button` after `anchor`: Crack's shortcuts button, or its cancel button while the player edits.
+ * A row without the anchor comes back as it is. `resetTrigger` is ChatInput's own ResetTrigger,
+ * which Crack wraps the anchor in.
+ */
+export function withInputButton(
+  expandedArea: Node,
+  button: Node,
+  resetTrigger: unknown,
+  anchor: InputAnchor,
+): Node {
+  const anchorButton = crackExport(anchor);
+  if (anchorButton === undefined) {
+    return expandedArea;
+  }
+  const tooltip = crackExport('ShortcutTooltip');
+  const isSlot = (node: Node): boolean => {
+    if (!isElement(node)) {
+      return false;
+    }
+    if (node.type === anchorButton) {
+      return true;
+    }
+    if (node.type !== resetTrigger && (tooltip === undefined || node.type !== tooltip)) {
+      return false;
+    }
+    const children = childrenOf(node);
+    return children.length === 1 && isSlot(children[0]);
+  };
+  return (
+    replaceElement(
+      expandedArea,
+      (element) => childrenOf(element).some(isSlot),
+      (element) => {
+        const children = childrenOf(element);
+        const after = children.findIndex(isSlot) + 1;
+        return withChildren(element, ...children.slice(0, after), button, ...children.slice(after));
+      },
+    ) ?? expandedArea
   );
 }
 

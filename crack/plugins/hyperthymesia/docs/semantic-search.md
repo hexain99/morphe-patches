@@ -9,11 +9,30 @@ Hyperthymesia can find memories by semantic search (`의미 검색`) using one s
 - Under **"의미 검색"** on the shared screen, the player picks one model for every chat. Without one, chats find memories by words only.
 - Deleting the on-device model currently in use turns semantic search off.
 
+## How close a memory must be
+
+Once a model is chosen, **"기억을 떠올리는 기준"** under it sets how close a memory must be to be recalled, for every chat. It has five steps: "아주 느슨", "느슨", "기본" (the default), "엄격", and "아주 엄격". Looser recalls more often and brings unrelated memories more often. Stricter recalls only what is clearly close and misses more.
+
+- **Per model:** models spread their scores differently, so a step is not one number. Each model has its own cutoff for each step, chosen for a like effect on the [test set](../scripts/eval/README.md#the-test-set). The step stays when the model changes.
+
+  | Model | 아주 느슨 | 느슨 | 기본 | 엄격 | 아주 엄격 |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Ko-SRoBERTa | 0.29 | 0.32 | 0.37 | 0.45 | 0.53 |
+  | Korean E5 small | 0.39 | 0.41 | 0.46 | 0.51 | 0.57 |
+  | ALBERT small | 0.46 | 0.53 | 0.59 | 0.63 | 0.69 |
+  | EmbeddingGemma 2 | 0.82 | 0.83 | 0.85 | 0.86 | 0.87 |
+  | Gemini Embedding 2 | 0.78 | 0.79 | 0.80 | 0.85 | 0.87 |
+  | OpenAI text-embedding-3-small | 0.35 | 0.37 | 0.39 | 0.44 | 0.52 |
+
+- **What follows it:** recall from the draft, from the message of a reroll, and from the AI's last reply, and the sentences "답변을 기억과 대조" pairs with memories.
+- **What does not:** the ranking for "대화에서 배우기" and "기억에 대해 묻기", which has no cutoff, `@` search, the always-on list, and what the graph links to a recalled memory.
+- **When it applies:** at once. A draft on screen is searched again, and nothing recalled under the old step stays meanwhile. No memory is encoded again.
+
 ## How semantic search changes recall and checking
 
 While a model is turned on, semantic search replaces word matching in automatic recall and **never falls back to word matching**:
 
-- Only the nearest entry above the model's cutoff among entries that have a vector is recalled, through the same coverage/freshness checks and with what the graph links to it. Nothing is recalled by the draft's words.
+- Only the nearest entry above the [cutoff](#how-close-a-memory-must-be) among entries that have a vector is recalled, through the same coverage/freshness checks and with what the graph links to it. Nothing is recalled by the draft's words.
 - Entries without a vector yet are not recalled.
 - A draft or reroll message that cannot be encoded (because the model is paused, failed, or a cloud request failed) recalls nothing; the 의미 검색 row shows why.
 - `@` search stays by words.
@@ -78,8 +97,8 @@ The source float packs are kept at `models/float/<pack>/`.
 
 Cloud packs send data off the device instead of downloading files (see [Data sent to cloud models](data-sent.md)):
 
-- **Gemini Embedding 2 (`gemini-embedding-2`, 768 dimensions, cutoff 0.80):** sends entries' titles and bodies (32 per call, up to four calls at once), drafts rested 800 ms, (when enabled) replies or reply sentences, and the completed turns a learning chat with more than 120 known rows reads, through the Gemini connection picked for the pack.
-- **OpenAI `text-embedding-3-small` (768 dimensions, cutoff 0.39):** sent the same way through the OpenAI API or OpenAI-compatible connection picked for it. `text-embedding-3-large` is not offered.
+- **Gemini Embedding 2 (`gemini-embedding-2`, 768 dimensions):** sends entries' titles and bodies (32 per call, up to four calls at once), drafts rested 800 ms, (when enabled) replies or reply sentences, and the completed turns a learning chat with more than 120 known rows reads, through the Gemini connection picked for the pack.
+- **OpenAI `text-embedding-3-small` (768 dimensions):** sent the same way through the OpenAI API or OpenAI-compatible connection picked for it. `text-embedding-3-large` is not offered.
 
 Until a connection is picked for a cloud pack, or after it is removed, nothing is sent; no other connection stands in.
 

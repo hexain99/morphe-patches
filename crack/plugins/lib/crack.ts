@@ -9,6 +9,7 @@ import type Clipboard from '@react-native-clipboard/clipboard';
 import type {
   BottomSheetModal,
   BottomSheetModalProps,
+  BottomSheetScrollView,
   BottomSheetView,
   useBottomSheetInternal,
 } from '@gorhom/bottom-sheet';
@@ -622,6 +623,8 @@ export interface BottomSheet {
     children?: Node;
   }>;
   BottomSheetView: typeof BottomSheetView;
+  /** A ScrollView whose drags the sheet leaves alone until it is scrolled to its top. */
+  BottomSheetScrollView: typeof BottomSheetScrollView;
   /** A hook for the sheet's content. A text box sets `target` to itself while it has focus, so the sheet makes room for the keyboard. */
   useBottomSheetInternal: typeof useBottomSheetInternal;
 }
@@ -630,7 +633,12 @@ function isThemedSheet(exports: unknown): exports is Pick<BottomSheet, 'ThemedBo
   return isRecord(exports) && exports.ThemedBottomSheetModal != null;
 }
 
-const GORHOM_EXPORTS = ['BottomSheetModal', 'BottomSheetView', 'useBottomSheetInternal'] as const;
+const GORHOM_EXPORTS = [
+  'BottomSheetModal',
+  'BottomSheetView',
+  'BottomSheetScrollView',
+  'useBottomSheetInternal',
+] as const;
 
 function isGorhom(exports: unknown): exports is Omit<BottomSheet, 'ThemedBottomSheetModal'> {
   return isRecord(exports) && GORHOM_EXPORTS.every((name) => exports[name] != null);
@@ -652,11 +660,30 @@ export function findBottomSheet(): BottomSheet | undefined {
       bottomSheet = {
         ThemedBottomSheetModal: themed.ThemedBottomSheetModal,
         BottomSheetView: gorhom.BottomSheetView,
+        BottomSheetScrollView: gorhom.BottomSheetScrollView,
         useBottomSheetInternal: gorhom.useBottomSheetInternal,
       };
     }
   }
   return bottomSheet;
+}
+
+/**
+ * A hook for a text box in a sheet's content: the props that tell the sheet it has focus, so the
+ * sheet moves up with the keyboard. Crack's own sheets use text boxes that do this themselves.
+ */
+export function useSheetFocus(sheet: BottomSheet): Pick<TextInputProps, 'onFocus' | 'onBlur'> {
+  const { animatedKeyboardState } = sheet.useBottomSheetInternal();
+  return {
+    onFocus({ nativeEvent: { target } }) {
+      animatedKeyboardState.set((state) => ({ ...state, target }));
+    },
+    onBlur({ nativeEvent: { target } }) {
+      if (animatedKeyboardState.get().target === target) {
+        animatedKeyboardState.set((state) => ({ ...state, target: undefined }));
+      }
+    },
+  };
 }
 
 type ScreenLayout = Component<{ children?: Node }>;
