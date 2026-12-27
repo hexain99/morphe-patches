@@ -246,12 +246,8 @@ export function spendingStore(
         refreshed = true;
         showHistory();
       }
-      while (!own.complete) {
-        await own.readOlder(api, isCurrent);
-        if (!isCurrent()) {
-          return;
-        }
-        showHistory();
+      if (!own.complete) {
+        await own.readOlder(api, isCurrent, () => showHistory());
       }
     },
     (error) => {
