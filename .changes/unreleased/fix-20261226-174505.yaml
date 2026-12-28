@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - Hyperthymesia:** Fix memories not being recalled for names that start like an everyday word, such as 우리엘 or 이미지'
+time: 2026-12-26T17:45:05.979914526Z

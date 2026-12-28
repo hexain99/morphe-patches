@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - External image gallery:** Fix false warnings in drafts, problems with adding and removing variables, and the image viewer reloading while you drag its strip'
+time: 2026-12-26T17:44:55.945209778Z
