@@ -17,18 +17,10 @@ export interface EditWatcher {
 /** Watches patchChatMessage and deleteChatMessage, now when their modules have loaded or else when they load. Returns the undo. */
 export function watchEdits(watcher: EditWatcher): () => void {
   const undo = [
-    watchCrackCall(
+    watchCrackCall<{ chatId: string; messageId: string; message: string }, unknown>(
       'patchChatMessage',
       (message) => watcher.warn(message),
-      ({ chatId, messageId, message }) => {
-        if (
-          typeof chatId === 'string' &&
-          typeof messageId === 'string' &&
-          typeof message === 'string'
-        ) {
-          watcher.onEdited(chatId, messageId, message);
-        }
-      },
+      ({ chatId, messageId, message }) => watcher.onEdited(chatId, messageId, message),
     ),
     watchDeletions(
       (message) => watcher.warn(message),

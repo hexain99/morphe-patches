@@ -22,6 +22,20 @@ export function startedAt(id: string): number | undefined {
   return /^[0-9a-f]{24}$/i.test(id) ? Number.parseInt(id.slice(0, 8), 16) * 1000 : undefined;
 }
 
+/** A row of the usage history. */
+export interface UsageRow {
+  /** "chat" for a reply. */
+  kind: string;
+  date: string;
+  title: string;
+  balance: { total: number; free: number };
+  /** Such as { type: "thinking", body: "7%" }. */
+  usageAdditionalInfos?: Array<{ type: string; body: string }>;
+  /** Of what the account received: when it expires, and "paid" for what it bought. */
+  expiredAt?: string;
+  consumedType?: string;
+}
+
 /**
  * Crack's answer for a page of what the account spent, received, or let expire, from 1, newest first. A
  * page past the end is empty.
@@ -30,5 +44,5 @@ export const requestUsagePage = (
   request: CrackRequest,
   page: number,
   type: 'consumed' | 'rewarded' | 'expired' = 'consumed',
-): Promise<unknown> =>
+): Promise<Array<UsageRow>> =>
   request('CrackCash', 'get', '/cash/history', { limit: USAGE_PAGE_SIZE, page, type });

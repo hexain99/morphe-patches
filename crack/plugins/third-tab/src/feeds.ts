@@ -4,7 +4,7 @@
 // without it. It gives a creator's posts in the order asked for, a page at a time, with a cursor to
 // the next page. So a page of the merged list takes the first of the creators' next posts over and
 // over, and reads on in a creator's feed when all of what was read of it is in the list.
-import { isRecord } from '../../lib/util.ts';
+import { statusOf } from '../../lib/crack-chat.ts';
 
 /** The orders Crack's server gives posts in. */
 export type Sort = 'createdAt.desc' | 'likeCount.desc';
@@ -81,10 +81,7 @@ const COMES_BEFORE: Record<Sort, (a: Feed, b: Feed) => boolean> = {
 };
 
 /** Whether Crack's API found nothing at the address, as for the feed of a creator who left. */
-function isNotFound(error: unknown): boolean {
-  const metadata = isRecord(error) ? error.metadata : undefined;
-  return isRecord(metadata) && metadata.statusCode === 404;
-}
+const isNotFound = (error: unknown) => statusOf(error) === 404;
 
 async function followedUsers(api: CrackApi, profileId: string): Promise<Array<string>> {
   const users = new Set<string>();

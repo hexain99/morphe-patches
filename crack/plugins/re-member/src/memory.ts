@@ -5,10 +5,9 @@
 // that wrote the memory until the player's next message, which each page says as `isFreeEditable`, and
 // can cost crackers after that.
 import type { QueryClient } from '@tanstack/react-query';
-import { payload } from '../../lib/crack-chat.ts';
 import type { CrackRequest } from '../../lib/crack-chat.ts';
 import { crackExport } from '../../lib/modules.ts';
-import { cursorTrail, isRecord, text } from '../../lib/util.ts';
+import { cursorTrail, isRecord } from '../../lib/util.ts';
 import type { Memory } from './notes.ts';
 
 export type MemoryType = 'shortTerm' | 'relationship' | 'goal' | 'longTerm';
@@ -22,57 +21,52 @@ export interface MemoryItem extends Memory {
 
 interface Page {
   items: Array<MemoryItem>;
-  cursor: unknown;
+  cursor: string | null | undefined;
   free: boolean;
 }
 
 const PAGE_SIZE = 20;
 const pathOf = (chatId: string) => `/v3/chats/${chatId}/summaries`;
 
-type Json = Record<string, unknown>;
-const isPage = (value: Json): value is Json & { summaries: Array<unknown> } =>
-  Array.isArray(value.summaries);
-const isVersion = (value: Json): value is Json & { version: string } =>
-  typeof value.version === 'string';
-
-function itemOf(value: unknown): Array<MemoryItem> {
-  if (!isRecord(value) || typeof value._id !== 'string') {
-    return [];
-  }
-  return [
-    {
-      id: value._id,
-      title: text(value.title),
-      summary: text(value.summary),
-      generated: value.createdBy === 'assistant',
-      fresh: value.isNew === true || value.badge === 'N',
-    },
-  ];
+/** A page of one type of memory as Crack's API answers it. */
+interface SummaryPage {
+  summaries: Array<{
+    _id: string;
+    title?: string;
+    summary: string;
+    createdBy: string;
+    isNew?: boolean;
+    badge?: string;
+  }>;
+  isFreeEditable?: boolean;
+  nextCursor?: string | null;
 }
+
+const itemOf = (item: SummaryPage['summaries'][number]): MemoryItem => ({
+  id: item._id,
+  title: item.title ?? '',
+  summary: item.summary,
+  generated: item.createdBy === 'assistant',
+  fresh: !!item.isNew || item.badge === 'N',
+});
 
 export async function memoryPage(
   request: CrackRequest,
   chatId: string,
   type: MemoryType,
-  cursor?: unknown,
+  cursor?: string,
 ): Promise<Page> {
-  const page = payload(
-    await request('CrackGen', 'get', pathOf(chatId), {
-      type,
-      filter: 'all',
-      ...(type === 'longTerm' || type === 'shortTerm' ? { orderBy: 'newest' } : null),
-      limit: PAGE_SIZE,
-      ...(cursor ? { cursor } : null),
-    }),
-    isPage,
-  );
-  if (!page) {
-    throw new Error('크랙 요약 메모리의 응답 형식이 다릅니다.');
-  }
+  const page = await request<SummaryPage>('CrackGen', 'get', pathOf(chatId), {
+    type,
+    filter: 'all',
+    ...(type === 'longTerm' || type === 'shortTerm' ? { orderBy: 'newest' } : null),
+    limit: PAGE_SIZE,
+    ...(cursor ? { cursor } : null),
+  });
   return {
-    items: page.summaries.flatMap(itemOf),
+    items: page.summaries.map(itemOf),
     cursor: page.nextCursor,
-    free: page.isFreeEditable === true,
+    free: !!page.isFreeEditable,
   };
 }
 
@@ -96,8 +90,12 @@ export async function memoriesOf(
 
 /** Whether the chat keeps its memory as items, and not as the one summary of an older chat, whose every edit costs crackers. */
 export async function hasItems(request: CrackRequest, chatId: string): Promise<boolean> {
-  const body = await request('CrackGen', 'get', `${pathOf(chatId)}/version`);
-  return payload(body, isVersion)?.version === 'v2';
+  const { version } = await request<{ version: string }>(
+    'CrackGen',
+    'get',
+    `${pathOf(chatId)}/version`,
+  );
+  return version === 'v2';
 }
 
 /** Rewrites one memory. Only for a caller that has just seen that this is free. */

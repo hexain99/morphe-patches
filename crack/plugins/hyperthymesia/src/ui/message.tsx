@@ -53,35 +53,24 @@ import {
   useStored,
 } from '../../../lib/react.ts';
 import type { Node } from '../../../lib/react.ts';
-import { errorMessage, isRecord } from '../../../lib/util.ts';
+import type { StoryMessage } from '../../../lib/crack-chat.ts';
+import { errorMessage } from '../../../lib/util.ts';
 
 /** The props of EpisodeChatMessage the wrapper reads. Crack passes more, which the wrapper passes on. */
 interface MessageRowProps {
-  messageGroup?: unknown;
-}
-
-/** The player's message in a row, or null for a row of the story's. */
-function userMessage(messageGroup: unknown): { _id: string; content: string } | null {
-  if (!Array.isArray(messageGroup)) {
-    return null;
-  }
-  const message: unknown = messageGroup.find(
-    (each: unknown) => isRecord(each) && each.role === 'user',
-  );
-  return isRecord(message) && typeof message._id === 'string' && typeof message.content === 'string'
-    ? { _id: message._id, content: message.content }
-    : null;
+  messageGroup: ReadonlyArray<StoryMessage>;
 }
 
 /** The row's reply that the continuity check flagged, as long as it still reads as it was checked. */
-function flagged(app: App, chatId: string | null, messageGroup: unknown): Flag | undefined {
-  if (chatId === null || !app.continuity || !Array.isArray(messageGroup)) {
+function flagged(
+  app: App,
+  chatId: string | null,
+  messageGroup: MessageRowProps['messageGroup'],
+): Flag | undefined {
+  if (chatId === null || !app.continuity) {
     return undefined;
   }
-  for (const each of messageGroup as Array<unknown>) {
-    if (!isRecord(each) || typeof each._id !== 'string') {
-      continue;
-    }
+  for (const each of messageGroup) {
     const flag = app.continuity.flag(chatId, each._id);
     if (flag && each.content === flag.reply) {
       return flag;
@@ -104,9 +93,8 @@ type Reroll = (options: Record<string, boolean>) => void;
 
 /** A hook: Crack's reroll of the story chat being drawn, or undefined when it cannot be found. */
 function useReroll(): Reroll | undefined {
-  const useSocketAction = crackHook<{ handleReroll?: Reroll } | null>('useEpisodeChatSocketAction');
-  const reroll = useSocketAction()?.handleReroll;
-  return typeof reroll === 'function' ? reroll : undefined;
+  const useSocketAction = crackHook<{ handleReroll: Reroll } | null>('useEpisodeChatSocketAction');
+  return useSocketAction()?.handleReroll;
 }
 
 /**
@@ -171,7 +159,7 @@ function inspectFlag(
 
 /** The props of MessageWrapper the wrapper reads. */
 interface MessageWrapperProps {
-  role?: unknown;
+  role?: string;
   children?: Node;
 }
 
@@ -202,13 +190,12 @@ function lineOf(item: LogItem): string {
   return item.cause === 'reset' ? line : `기억 · ${line}`;
 }
 
-let useDataState: (() => unknown) | undefined;
+let useDataState: (() => { sortOrder: string } | undefined) | undefined;
 
 /** A hook: the order the story chat's list is sorted in. Crack's hook throws outside a story chat. */
 function useSortOrder(): string {
-  useDataState ??= crackHook<unknown>('useEpisodeChatDataState');
-  const state = useDataState();
-  return isRecord(state) && state.sortOrder === 'asc' ? 'asc' : 'desc';
+  useDataState ??= crackHook<{ sortOrder: string }>('useEpisodeChatDataState');
+  return useDataState()?.sortOrder ?? 'desc';
 }
 
 /** The changes to the chat's memories after one message. */
@@ -273,10 +260,8 @@ function StepLine(props: { text: string; mark: string; onPress(): void }) {
 }
 
 /** The IDs of a row's messages, the oldest first: the versions of one reply, or one message. */
-const idsOf = (messageGroup: unknown): Array<string> =>
-  (Array.isArray(messageGroup) ? messageGroup : [])
-    .flatMap((each: unknown) => (isRecord(each) && typeof each._id === 'string' ? [each._id] : []))
-    .sort();
+const idsOf = (messageGroup: MessageRowProps['messageGroup']): Array<string> =>
+  messageGroup.map(({ _id }) => _id).sort();
 
 /** Wraps Crack's EpisodeChatMessage, MessageWrapper, and ChatBubble. Returns the undo. */
 export function installMessageUi(app: App): () => void {
@@ -284,18 +269,18 @@ export function installMessageUi(app: App): () => void {
   const unwrapRow = wrapFunction<MessageRowProps>('EpisodeChatMessage', (EpisodeChatMessage) => {
     function HyperthymesiaChatMessage(props: MessageRowProps) {
       const chatId = useChatIdOfScreen();
-      const message = userMessage(props.messageGroup);
+      const message = props.messageGroup.find(({ role }) => role === 'user');
       const messageId = message ? message._id : null;
       // The row also takes what editing and copying start from out of its messages, so they get the typed text too.
       const typed = useStored(app.messages, () =>
         chatId !== null && message
-          ? app.messages?.shown(storyRoom(chatId), message._id, message.content)
+          ? app.messages?.shown(storyRoom(chatId), message._id, message.content ?? '')
           : undefined,
       );
       const messageGroup =
-        typed !== undefined && Array.isArray(props.messageGroup)
-          ? props.messageGroup.map((each: unknown) =>
-              isRecord(each) && each._id === messageId ? { ...each, content: typed } : each,
+        typed !== undefined
+          ? props.messageGroup.map((each) =>
+              each._id === messageId ? { ...each, content: typed } : each,
             )
           : props.messageGroup;
       const reminders = useStored(app.deliveries, () =>
@@ -312,14 +297,7 @@ export function installMessageUi(app: App): () => void {
       }, [chatId, messageId]);
       const inspect =
         flag && chatId !== null
-          ? () =>
-              inspectFlag(
-                app,
-                chatId,
-                flag,
-                reroll,
-                Array.isArray(props.messageGroup) ? props.messageGroup.length : 0,
-              )
+          ? () => inspectFlag(app, chatId, flag, reroll, props.messageGroup.length)
           : undefined;
       // One view, because an inverted list lays the parts of a row out from the bottom up.
       const { View } = native();

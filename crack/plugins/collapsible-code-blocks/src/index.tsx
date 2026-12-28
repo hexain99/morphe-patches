@@ -30,7 +30,8 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { crackHook } from '../../lib/chat-screen.ts';
 import { crack, crackIcon, findDesignSystem } from '../../lib/crack.ts';
-import { idOf, isMessagePage, withDirections } from '../../lib/crack-chat.ts';
+import { withDirections } from '../../lib/crack-chat.ts';
+import type { MessageListData } from '../../lib/crack-chat.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
 import { Note, Section } from '../../lib/kit.tsx';
 import { crackExport } from '../../lib/modules.ts';
@@ -147,7 +148,7 @@ interface Message {
 
 interface MessageGroupProps {
   isMostRecentMessage?: boolean;
-  messageGroup?: ReadonlyArray<Message | null | undefined>;
+  messageGroup?: ReadonlyArray<Message>;
 }
 
 /** What useEpisodeChatDataState (module 7092) gives, as far as the plugin reads it. */
@@ -169,31 +170,20 @@ interface CharacterChat {
  * messages are not loaded, as in a list opened at a search result. As in Crack's list, a direction
  * message counts only when it follows no reply.
  */
-function newestStoryReply(data: unknown, sortOrder: string): string {
-  const pages: ReadonlyArray<unknown> =
-    isRecord(data) && Array.isArray(data.pages) ? data.pages : [];
+function newestStoryReply(data: MessageListData | undefined, sortOrder: string): string {
   const newestFirst = <T,>(list: ReadonlyArray<T>) =>
     sortOrder === 'asc' ? [...list].reverse() : list;
   let direction = '';
-  for (const [at, page] of newestFirst(pages).entries()) {
-    if (!isMessagePage(page)) {
-      continue;
-    }
-    const newer =
-      sortOrder === 'asc'
-        ? page.nextCursor
-        : isRecord(page.__cursorMeta) && page.__cursorMeta.previousCursor;
+  for (const [at, page] of newestFirst(data?.pages ?? []).entries()) {
+    const newer = sortOrder === 'asc' ? page.nextCursor : page.__cursorMeta?.previousCursor;
     if (at === 0 && newer) {
       return '';
     }
     for (const message of withDirections(newestFirst(page.messages))) {
-      if (!isRecord(message)) {
-        continue;
-      }
       if (message.kind === 'eventDirection') {
-        direction ||= idOf(message);
+        direction ||= message._id;
       } else if (message.role === 'assistant') {
-        return idOf(message);
+        return message._id;
       } else if (direction) {
         return direction;
       }
@@ -320,9 +310,12 @@ palace.plugin({
               return false;
             }
             const { chatId, sortOrder } = chat;
-            const data = queries()?.getQueryData(['getChatMessageListV2', { chatId, sortOrder }]);
+            const data = queries()?.getQueryData<MessageListData>([
+              'getChatMessageListV2',
+              { chatId, sortOrder },
+            ]);
             const newest = newestStoryReply(data, sortOrder);
-            return !!newest && messageGroup.some((message) => message?._id === newest);
+            return !!newest && messageGroup.some((message) => message._id === newest);
           });
           return (
             <latestReply.Provider value={isReply ? !!isMostRecentMessage || isNewest : undefined}>

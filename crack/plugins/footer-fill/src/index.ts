@@ -63,13 +63,12 @@ palace.plugin({
           event.kind !== 'replied' ||
           !event.ok ||
           event.room.kind === 'character' ||
-          event.data.isContinuallyGeneratable !== true
+          !event.data.isContinuallyGeneratable
         ) {
           return;
         }
-        const reply = toMessage(event.data);
-        if (reply && !isEventMessage(reply)) {
-          filler.onReply(event.room.chatId, reply);
+        if (!isEventMessage(event.data)) {
+          filler.onReply(event.room.chatId, toMessage(event.data));
         }
       }),
     );

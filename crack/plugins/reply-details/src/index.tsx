@@ -75,7 +75,7 @@ const SWITCH = '이 채팅에서 답변 정보 보기';
 const SwitchIcon = crackIcon('informationCircleStroke');
 
 /** Crack's hook for a story chat's messages. */
-type UseMessageList = (chatId?: string) => UseInfiniteQueryResult<Array<Message | null>>;
+type UseMessageList = (chatId?: string) => UseInfiniteQueryResult<Array<Message>>;
 
 /** What Crack's hook for the message being drawn gives. */
 interface MessageState {
@@ -107,7 +107,7 @@ interface ChatState {
   /** The story's name, which the usage history lists its charges under. */
   title: string;
   /** The messages Crack has loaded. */
-  loaded: Array<Message | null>;
+  loaded: Array<Message>;
   /** What each reply that is not looked up again cost, null without a charge. Undefined until it is read. */
   settled: Map<string, number | null> | undefined;
   /** How often each other reply's charge was looked for. */
@@ -294,27 +294,22 @@ palace.plugin({
       const follow = cursorTrail();
 
       const next = (cursor: string | undefined): Promise<void> =>
-        Promise.resolve(fetchPage({ chatId, cursor, limit: PAGE_SIZE, sortOrder: 'desc' })).then(
-          (response) => {
-            let reachedSeen = false;
-            for (const message of (response && response.messages) || []) {
-              if (!message) {
-                continue;
-              }
-              if (chat.ids.has(message._id)) {
-                reachedSeen = true;
-              } else {
-                fresh.push(message);
-              }
+        fetchPage({ chatId, cursor, limit: PAGE_SIZE, sortOrder: 'desc' }).then((response) => {
+          let reachedSeen = false;
+          for (const message of response.messages) {
+            if (chat.ids.has(message._id)) {
+              reachedSeen = true;
+            } else {
+              fresh.push(message);
             }
-            const nextCursor = response && response.nextCursor;
-            if (reachedSeen || !nextCursor) {
-              return;
-            }
-            follow(nextCursor);
-            return next(nextCursor);
-          },
-        );
+          }
+          const { nextCursor } = response;
+          if (reachedSeen || !nextCursor) {
+            return;
+          }
+          follow(nextCursor);
+          return next(nextCursor);
+        });
 
       void next(undefined)
         .then(() => {
@@ -492,7 +487,7 @@ palace.plugin({
         return after(exports, 'useGetEpisodeChatMessageList', (result, args) => {
           const chatId = args[0];
           const { data } = result;
-          if (typeof chatId !== 'string' || !chatId || !Array.isArray(data)) {
+          if (!chatId || !data) {
             return;
           }
           const chat = chatState(chatId);

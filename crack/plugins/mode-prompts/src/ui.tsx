@@ -154,7 +154,7 @@ export function installSettingsUi({ prompts, list, warn }: SettingsUiDeps): {
   const undos = [
     screen.register(),
     editor.register(),
-    registerSettingRow(TITLE, () => screen.open(), AFTER),
+    registerSettingRow(TITLE, () => screen.open(), { after: AFTER }),
   ];
   return {
     open: () => screen.open(),

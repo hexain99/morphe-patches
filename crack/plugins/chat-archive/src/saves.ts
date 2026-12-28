@@ -4,13 +4,13 @@ import { uid } from 'uid/single';
 import { keepRunning } from '../../lib/background.ts';
 import type { ScreenChat } from '../../lib/chat-screen.ts';
 import { showToast } from '../../lib/crack.ts';
-import { BASES, payload, statusOf } from '../../lib/crack-chat.ts';
-import type { CrackRequest } from '../../lib/crack-chat.ts';
-import { cursorTrail, errorMessage, formatCount, isRecord, text } from '../../lib/util.ts';
+import { BASES, statusOf } from '../../lib/crack-chat.ts';
+import type { CrackRequest, CrackRoom } from '../../lib/crack-chat.ts';
+import { cursorTrail, errorMessage, formatCount } from '../../lib/util.ts';
 import { ARCHIVE_END, archivePicture, archiveStart, toArchive } from './archive.ts';
 import type { Memories, Memory } from './archive.ts';
 import { downloadImage, imagesIn } from './images.ts';
-import { createJob, isUserError, STOPPED, userError } from './job.ts';
+import { createJob, isUserError, STOPPED } from './job.ts';
 import type { Job } from './job.ts';
 import type { Settings } from './settings.ts';
 import { readTurns } from './timeline.ts';
@@ -103,25 +103,18 @@ function describe(error: unknown): string {
 
 /** The chat's name and user note, from its room. */
 async function readRoom(job: Job, chat: ScreenChat): Promise<{ title: string; note: string }> {
-  const room = payload(
-    await job.request(BASES[chat.kind](chat.chatId)),
-    (value): value is Record<string, unknown> => value._id != null,
-  );
-  if (!room) {
-    throw userError('채팅방 정보를 읽을 수 없습니다.');
-  }
-  const places = [room.story, room.character, room].filter(isRecord);
-  const names = [...places.slice(0, -1).map((place) => text(place.name)), text(room.title)];
-  const note = places.map((place) => place.userNote).find((each) => each != null);
+  const { story, character, title } = await job.request<CrackRoom>(BASES[chat.kind](chat.chatId));
+  const names = [story?.name, character?.name, title];
   return {
-    title: names.map((name) => name.trim()).find(Boolean) ?? '크랙 대화',
-    note: isRecord(note) ? text(note.content) : text(note),
+    title: names.map((name) => name?.trim()).find(Boolean) ?? '크랙 대화',
+    note: story?.userNote?.content ?? '',
   };
 }
 
-const isSummaryPage = (
-  value: Record<string, unknown>,
-): value is { summaries: Array<unknown>; nextCursor?: unknown } => Array.isArray(value.summaries);
+interface SummaryPage {
+  summaries: Array<{ title?: string; summary: string }>;
+  nextCursor?: string | null;
+}
 
 /** One kind of Crack's memory of the chat, oldest first. A character chat has one list, without kinds. */
 async function readMemory(
@@ -132,7 +125,7 @@ async function readMemory(
   const label = MEMORY_LABELS[kind];
   const follow = cursorTrail();
   const memories: Array<Memory> = [];
-  let cursor: unknown;
+  let cursor: string | null | undefined;
   do {
     if (cursor) {
       follow(cursor);
@@ -148,16 +141,13 @@ async function readMemory(
             ...(kind === 'long' ? { filter: 'all' } : null),
             ...(cursor ? { cursor } : null),
           };
-    const page = payload(
-      await job.request(`${BASES[chat.kind](chat.chatId)}/summaries`, params),
-      isSummaryPage,
+    const page: SummaryPage = await job.request(
+      `${BASES[chat.kind](chat.chatId)}/summaries`,
+      params,
     );
-    if (!page) {
-      throw userError('응답 형식을 인식하지 못했습니다.');
-    }
-    for (const item of page.summaries.filter(isRecord)) {
-      if (text(item.summary) || text(item.title)) {
-        memories.push({ title: text(item.title) || label, body: text(item.summary) });
+    for (const { title, summary } of page.summaries) {
+      if (summary || title) {
+        memories.push({ title: title || label, body: summary });
       }
     }
     job.notify(`${label} 읽는 중`, `${formatCount(memories.length)}개`);

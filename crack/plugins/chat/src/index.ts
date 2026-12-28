@@ -15,36 +15,13 @@ import { createMessages } from './messages.ts';
 import { migrations } from './migrations.ts';
 import { createRooms } from './rooms.ts';
 import { createSocketHooks } from './socket.ts';
+import type { SocketModule } from './socket.ts';
 import { recordStore, roomStore } from './store.ts';
 import { installSettingsUi } from './ui.tsx';
 import { showToast } from '../../lib/crack.ts';
 import { createCrackChat, nativeCrackRequest, nativeShowMessage } from '../../lib/crack-chat.ts';
 import { openDatabase } from '../../lib/database.ts';
 import { watchCrackCall } from '../../lib/modules.ts';
-import { isRecord } from '../../lib/util.ts';
-
-/** Socket.IO's client module, as far as the hook needs it. */
-interface SocketModule {
-  Socket: {
-    prototype: {
-      emit(...args: Array<unknown>): unknown;
-      emitEvent?(event: Array<unknown>): void;
-    };
-  };
-}
-
-function isSocketModule(exports: unknown): exports is SocketModule {
-  // socket.io-client exports its io function, with io, Manager, and Socket on it.
-  if (typeof exports !== 'function' && !isRecord(exports)) {
-    return false;
-  }
-  const Socket = 'Socket' in exports ? exports.Socket : undefined;
-  if (typeof Socket !== 'function') {
-    return false;
-  }
-  const prototype: unknown = Socket.prototype;
-  return isRecord(prototype) && typeof prototype.emit === 'function';
-}
 
 /** How many of a chat's newest messages are read to find the one a reroll answers. */
 const REROLL_READ = 20;
@@ -106,11 +83,11 @@ palace.plugin({
     onCleanup(messages.onChange((room) => coordinator.invalidate(room)));
     // Only a story chat can be branched (modules 8144, 8155, and 8306).
     onCleanup(
-      watchCrackCall('postChatByBranch', warn, ({ chatId }, answer) => {
-        if (typeof chatId === 'string' && isRecord(answer) && typeof answer._id === 'string') {
-          messages.branched({ chatId, kind: 'episode' }, answer._id);
-        }
-      }),
+      watchCrackCall<{ chatId: string }, { _id: string }>(
+        'postChatByBranch',
+        warn,
+        ({ chatId }, branch) => messages.branched({ chatId, kind: 'episode' }, branch._id),
+      ),
     );
 
     onCleanup(installSettingsUi({ coordinator, rooms, warn }));
@@ -139,25 +116,18 @@ palace.plugin({
 
     let unhook: { emit: () => void; received: () => void } | null = null;
     const stopWaiting = palace.modules.getModules(
-      palace.modules.withProps('io', 'Manager', 'Socket'),
-      (exports) => {
-        if (unhook || !isSocketModule(exports)) {
+      palace.modules.withProps<SocketModule>('io', 'Manager', 'Socket'),
+      ({ Socket: { prototype } }) => {
+        if (unhook) {
           return;
         }
-        const { prototype } = exports.Socket;
-        const unhookEmit = palace.patcher.instead(prototype, 'emit', hooks.emit);
-        let unhookReceived = () => {};
-        if (typeof prototype.emitEvent === 'function') {
-          unhookReceived = palace.patcher.before(prototype, 'emitEvent', function (args) {
-            // emitEvent takes one list: the event's name and what came with it.
-            if (Array.isArray(args[0])) {
-              hooks.received.call(this, args[0]);
-            }
-          });
-        } else {
-          warn('This Socket.IO client has no emitEvent, so no block learns that it is stored');
-        }
-        unhook = { emit: unhookEmit, received: unhookReceived };
+        unhook = {
+          emit: palace.patcher.instead(prototype, 'emit', hooks.emit),
+          // emitEvent takes one list: the event's name and what came with it.
+          received: palace.patcher.before(prototype, 'emitEvent', function ([event]) {
+            hooks.received.call(this, event);
+          }),
+        };
       },
     );
     onCleanup(() => {

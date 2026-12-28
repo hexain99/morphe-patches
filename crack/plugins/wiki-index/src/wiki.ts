@@ -4,8 +4,7 @@
 import type { AbortSignalLike } from '@azure/abort-controller';
 import { statusOf } from '../../lib/crack-chat.ts';
 import type { CrackRequest } from '../../lib/crack-chat.ts';
-import { dataOf } from '../../lib/story-wiki.ts';
-import { isRecord, sleep, text } from '../../lib/util.ts';
+import { sleep } from '../../lib/util.ts';
 
 export interface Doc {
   id: string;
@@ -48,6 +47,28 @@ const TOO_SLOW = '크랙의 응답이 너무 늦습니다.';
 export const sameEdition = (a: Edition, b: Edition): boolean =>
   a.story === b.story && a.main === b.main && a.version === b.version;
 
+/** A story as Crack's API gives it, as far as its wiki needs it. */
+interface StoryAnswer {
+  _id: string;
+  name: string;
+  wiki?: { available: boolean; mainDocumentId?: string | null; hasContent?: boolean } | null;
+  snapshotId?: string;
+  updatedAt?: string;
+}
+
+/** What the request for any page of a wiki answers. */
+interface PageAnswer {
+  document: {
+    documentId: string;
+    title: string;
+    content: string;
+    isMain: boolean;
+    isSpoilerPage?: boolean;
+  };
+  mainDocument: { documentId: string };
+  story: { storyId: string };
+}
+
 const STOPPED = '중단했습니다.';
 function check(signal: AbortSignalLike | undefined): void {
   if (signal?.aborted) {
@@ -73,16 +94,16 @@ function reasonOf(status: number): string {
 }
 
 /** What Crack answers. Rejects with a message for the player, whose `status` is Crack's. */
-async function get(
+async function get<Answer>(
   request: CrackRequest,
   path: string,
   signal?: AbortSignalLike,
-): Promise<Record<string, unknown>> {
+): Promise<Answer> {
   for (let pass = 1; ; pass++) {
     check(signal);
-    let data: Record<string, unknown> | null;
+    let data: Answer;
     try {
-      data = dataOf(await bounded(request('Crack', 'get', path), REQUEST_MS, TOO_SLOW));
+      data = await bounded(request<Answer>('Crack', 'get', path), REQUEST_MS, TOO_SLOW);
     } catch (error) {
       check(signal);
       const status = statusOf(error);
@@ -93,9 +114,6 @@ async function get(
       continue;
     }
     check(signal);
-    if (!data) {
-      throw new Error('크랙이 위키를 알 수 없는 형식으로 보냈습니다.');
-    }
     return data;
   }
 }
@@ -105,19 +123,18 @@ export async function readEdition(
   story: string,
   signal?: AbortSignalLike,
 ): Promise<Edition> {
-  const data = await get(request, `/stories/${story}`, signal);
+  const data = await get<StoryAnswer>(request, `/stories/${story}`, signal);
   if (data._id !== story) {
     throw new Error('크랙이 다른 작품의 정보를 보냈습니다.');
   }
-  const name = text(data.name);
+  const { name, wiki } = data;
   if (/세이프티\s*필터\s*적용\s*스토리/.test(name)) {
     throw new Error('세이프티 필터가 작품을 가려 위키를 읽지 않았습니다.');
   }
-  const { wiki } = data;
-  if (!isRecord(wiki) || wiki.available !== true) {
+  if (!wiki?.available) {
     throw new Error('현재 계정에서 이 작품의 위키를 열 수 없습니다.');
   }
-  const main = text(wiki.mainDocumentId);
+  const main = wiki.mainDocumentId;
   if (wiki.hasContent === false || !main) {
     throw new Error('작성된 위키가 없습니다.');
   }
@@ -125,7 +142,7 @@ export async function readEdition(
     story,
     name: name || '작품',
     main,
-    version: text(data.snapshotId) || text(data.updatedAt),
+    version: data.snapshotId || data.updatedAt || '',
   };
 }
 
@@ -137,29 +154,24 @@ function linksOf(markdown: string): Set<string> {
 }
 
 /** The page in an answer, or null when it is one of another story. */
-function docOf(data: Record<string, unknown>, edition: Edition, id: string): Doc | null {
-  const { document, mainDocument, story } = data;
-  const owner = isRecord(story) ? text(story.storyId) : '';
-  if (owner && owner !== edition.story) {
+function docOf(answer: PageAnswer, edition: Edition, id: string): Doc | null {
+  const { document, mainDocument, story } = answer;
+  if (story.storyId !== edition.story) {
     return null;
   }
   const main = id === edition.main;
   if (
-    !owner ||
-    !isRecord(document) ||
-    !isRecord(mainDocument) ||
     mainDocument.documentId !== edition.main ||
     document.documentId !== id ||
-    document.isMain !== main ||
-    typeof document.content !== 'string'
+    document.isMain !== main
   ) {
     throw new Error('작품 또는 문서 정보가 일치하지 않습니다.');
   }
   return {
     id,
-    title: text(document.title) || (main ? '본문' : '제목 없음'),
+    title: document.title || (main ? '본문' : '제목 없음'),
     content: document.content,
-    spoiler: document.isSpoilerPage === true,
+    spoiler: !!document.isSpoilerPage,
     main,
   };
 }
@@ -180,7 +192,11 @@ export async function readWork(
 ): Promise<Work> {
   const { before, signal, progress } = options;
   const edition = await readEdition(request, story, signal);
-  const main = docOf(await get(request, `/stories/${story}/wiki`, signal), edition, edition.main);
+  const main = docOf(
+    await get<PageAnswer>(request, `/stories/${story}/wiki`, signal),
+    edition,
+    edition.main,
+  );
   if (!main) {
     throw new Error('작품 또는 문서 정보가 일치하지 않습니다.');
   }
@@ -207,7 +223,8 @@ export async function readWork(
   const read = async (id: string) => {
     try {
       return (
-        kept.get(id) ?? docOf(await get(request, `/wiki/documents/${id}`, signal), edition, id)
+        kept.get(id) ??
+        docOf(await get<PageAnswer>(request, `/wiki/documents/${id}`, signal), edition, id)
       );
     } catch (error) {
       check(signal);

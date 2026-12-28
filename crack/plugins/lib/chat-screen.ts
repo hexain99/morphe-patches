@@ -20,7 +20,7 @@ import type { Context } from 'react';
 import type { LayoutChangeEvent } from 'react-native';
 import type { EdgeInsets } from 'react-native-safe-area-context';
 import type { Component, Node } from './react.ts';
-import { isRecord } from './util.ts';
+import type { StoryMessage } from './crack-chat.ts';
 
 /** Which of Crack's two chat products a chat belongs to. They have separate message APIs. */
 export type ChatKind = 'episode' | 'character';
@@ -81,67 +81,62 @@ function useCrackComponent<Props>(name: string): Component<Props> | undefined {
   return component;
 }
 
+/** A route of Crack's navigator, with the params of the screens of chats. */
+export interface ScreenRoute {
+  name: string;
+  params?: {
+    /** Absent on a chat's screen until the chat is made. */
+    chatId?: string;
+    baseSetId?: string;
+    characterInfo?: { characterId: string; characterName: string };
+  };
+}
+
 /** Crack's hook for the current screen's route, found when a chat's screen first renders. */
-let useRootRoute: (() => object | undefined) | undefined;
+let useRootRoute: (() => ScreenRoute | undefined) | undefined;
 
 /** A hook: the route of the screen that is showing, or undefined when Crack's hook for it cannot be found. */
-export function useScreenRoute(): object | undefined {
+export function useScreenRoute(): ScreenRoute | undefined {
   if (!useRootRoute) {
-    useRootRoute = crackHook<object>('useRootRoute');
+    useRootRoute = crackHook<ScreenRoute>('useRootRoute');
   }
   return useRootRoute();
 }
 
 /** A hook: the ID of the chat whose screen is showing, or null on a screen that is not a chat's. */
 export function useChatIdOfScreen(): string | null {
-  const route = useScreenRoute();
-  const params = isRecord(route) ? route.params : null;
-  return isRecord(params) && typeof params.chatId === 'string' && params.chatId
-    ? params.chatId
-    : null;
+  return useScreenRoute()?.params?.chatId ?? null;
 }
 
 /** A hook: the chat whose settings screen, or own screen, is showing, with its kind, or null on any other screen. */
 export function useChatOfSettingsScreen(): ScreenChat | null {
   const route = useScreenRoute();
-  if (!isRecord(route)) {
-    return null;
-  }
-  const { params } = route;
-  if (!isRecord(params) || typeof params.chatId !== 'string' || !params.chatId) {
+  const { chatId, baseSetId, characterInfo } = route?.params ?? {};
+  if (!route || !chatId) {
     return null;
   }
   // Crack opens an episode chat's own screen with its base set or without, as from its recent chats
   // and from links, so that screen's name tells its kind. The chat's settings screen gets the
   // story's character with the chat; a character chat's only an ID.
   // The character's ID is the story's: Crack's settings screen asks for the story with it.
-  const { characterInfo } = params;
-  const storyId = isRecord(characterInfo) ? characterInfo.characterId : undefined;
   return {
-    chatId: params.chatId,
+    chatId,
     kind:
-      route.name === 'EpisodeChatScreen' || characterInfo || params.baseSetId
-        ? 'episode'
-        : 'character',
-    ...(typeof storyId === 'string' && storyId ? { storyId } : null),
+      route.name === 'EpisodeChatScreen' || characterInfo || baseSetId ? 'episode' : 'character',
+    ...(characterInfo ? { storyId: characterInfo.characterId } : null),
   };
 }
 
 /**
  * A hook: the stored message the player is editing in a story chat's input, their own or a reply
- * (modules 7092 and 8275), or null. Its fields are as Crack holds them, unchecked.
+ * (modules 7092 and 8275), or null.
  * Crack's hook throws outside a story chat, so call it only there, under an ErrorBoundary.
  */
-export function useEditedMessage(): { id: unknown; role: unknown; content: unknown } | null {
-  const useDataState = crackHook<unknown>('useEpisodeChatDataState');
-  const state = useDataState();
-  return isRecord(state) && isRecord(state.editingMessage)
-    ? {
-        id: state.editingMessage._id,
-        role: state.editingMessage.role,
-        content: state.editingMessage.content,
-      }
-    : null;
+export function useEditedMessage(): StoryMessage | null {
+  const useDataState = crackHook<{ editingMessage?: StoryMessage | null }>(
+    'useEpisodeChatDataState',
+  );
+  return useDataState()?.editingMessage ?? null;
 }
 
 /**

@@ -32,7 +32,7 @@ export interface ComposerUiDeps {
 
 /** The props of ChatInput the wrapper reads. Crack passes more, which the wrapper passes on. */
 interface ChatInputProps {
-  inputValue?: unknown;
+  inputValue?: string;
 }
 
 /** The props of Crack's send button the hold reads (InputActionButton, module 8280). */
@@ -252,12 +252,12 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
         return <ChatInput {...inputProps} />;
       }
       const room: Room = { chatId: chat.chatId, kind: chat.kind };
-      const original = typeof inputProps.inputValue === 'string' ? inputProps.inputValue : '';
-      // An edit of a reply, or of a message Crack names no ID for, is Crack's alone.
+      const original = inputProps.inputValue ?? '';
+      // An edit of a reply is Crack's alone.
       const draft: Draft | null = !edited
         ? { kind: 'draft', room, original }
-        : edited.role === 'user' && typeof edited.id === 'string'
-          ? { kind: 'edit', room, original, messageId: edited.id }
+        : edited.role === 'user'
+          ? { kind: 'edit', room, original, messageId: edited._id }
           : null;
       drafts.set(keyOf(room), draft);
       return (

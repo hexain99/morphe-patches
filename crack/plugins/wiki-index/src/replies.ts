@@ -4,7 +4,7 @@ import { REPLY_LIMIT } from '../../chat/src/api.ts';
 import type { Addition } from '../../chat/src/api.ts';
 import { hasNote } from '../../lib/reply-notes.ts';
 import { compact, withoutNotes, wrap } from './select.ts';
-import { isRecord, text } from '../../lib/util.ts';
+import type { StoryMessage } from '../../lib/crack-chat.ts';
 
 const MOST_REPLIES = 6;
 /** The least room worth using in one of several replies. */
@@ -23,33 +23,38 @@ export interface Row {
   reroll: boolean;
 }
 
-const DONE = new Set<unknown>(['end', 'completed', 'complete', 'done', 'success']);
-const UNDONE = new Set<unknown>(['start', 'error', 'timeout', 'pending', 'generating']);
-const SCENES = new Set<unknown>(['eventDirection', 'eventEntry', 'epilogue']);
+/** A message of a page of the chat, with what else says whether its text can be changed. */
+export interface ListedMessage extends StoryMessage {
+  error?: unknown;
+  reroll?: boolean;
+  isEditable?: boolean;
+  canEdit?: boolean;
+  isPrologue?: boolean;
+}
 
-export function toRow(raw: unknown): Row | null {
-  if (!isRecord(raw) || !text(raw._id)) {
-    return null;
-  }
-  const content = text(raw.content);
-  const { kind, role, status } = raw;
+const DONE = new Set(['end', 'completed', 'complete', 'done', 'success']);
+const UNDONE = new Set(['start', 'error', 'timeout', 'pending', 'generating']);
+const SCENES = new Set(['eventDirection', 'eventEntry', 'epilogue']);
+
+export function toRow(raw: ListedMessage): Row {
+  const { content = '', kind = '', role, status } = raw;
   const gone = !!raw.error || !!raw.isDeleted;
   return {
-    id: text(raw._id),
-    role: text(role),
+    id: raw._id,
+    role,
     content,
-    turn: text(raw.parentTurnId),
+    turn: raw.parentTurnId ?? '',
     editable:
       role === 'assistant' &&
       !gone &&
       !SCENES.has(kind) &&
-      (status == null || DONE.has(status)) &&
+      (!status || DONE.has(status)) &&
       raw.isEditable !== false &&
       raw.canEdit !== false &&
       !raw.isPrologue &&
       !!content.trim(),
-    said: !gone && !UNDONE.has(status) && kind !== 'eventDirection' && !!content,
-    reroll: raw.reroll === true,
+    said: !gone && !(status && UNDONE.has(status)) && kind !== 'eventDirection' && !!content,
+    reroll: !!raw.reroll,
   };
 }
 

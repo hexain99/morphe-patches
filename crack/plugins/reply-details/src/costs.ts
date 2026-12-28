@@ -18,7 +18,7 @@ import {
   startedAt,
   USAGE_PAGE_SIZE,
 } from '../../lib/usage-history.ts';
-import { isRecord } from '../../lib/util.ts';
+import type { UsageRow } from '../../lib/usage-history.ts';
 
 interface Charge {
   at: number;
@@ -56,28 +56,15 @@ export function pricedReplies(messages: ReadonlyArray<{ _id: string }>): Array<P
   return replies;
 }
 
-function toCharge(row: unknown): Charge {
-  const at = isRecord(row) && typeof row.date === 'string' ? Date.parse(row.date) : Number.NaN;
-  if (!isRecord(row) || Number.isNaN(at)) {
-    throw new Error('Unknown row in the usage history');
-  }
-  const total = isRecord(row.balance) ? row.balance.total : undefined;
-  return row.kind === 'chat' && typeof row.title === 'string' && typeof total === 'number'
-    ? { at, title: row.title, total }
-    : { at, title: null, total: 0 };
-}
+const toCharge = ({ kind, date, title, balance }: UsageRow): Charge => ({
+  at: Date.parse(date),
+  ...(kind === 'chat' ? { title, total: balance.total } : { title: null, total: 0 }),
+});
 
-export function usageHistory(request: CrackRequest): ReadPage {
-  return async (page) => {
-    const body = await requestUsagePage(request, page);
-    // Crack's client may already have unwrapped {result, data}.
-    const rows = isRecord(body) ? body.data : body;
-    if (!Array.isArray(rows)) {
-      throw new Error('Unknown answer from the usage history');
-    }
-    return rows.map(toCharge);
-  };
-}
+export const usageHistory =
+  (request: CrackRequest): ReadPage =>
+  async (page) =>
+    (await requestUsagePage(request, page)).map(toCharge);
 
 /** What each of `replies`, newest first, cost, by ID, less those without a charge. */
 type FindCosts = (

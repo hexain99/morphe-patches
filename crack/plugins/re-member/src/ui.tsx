@@ -4,7 +4,7 @@
 // there and from the brain button under a story chat's input.
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { master as brain } from '@master/icons/data/native/24/sharp/brain';
-import { SETTINGS_PLACE, SETTINGS_TITLE } from '../../ai/src/api.ts';
+import { SETTINGS_PLACE } from '../../ai/src/api.ts';
 import type { Ai } from '../../ai/src/api.ts';
 import { REPLY_LIMIT } from '../../chat/src/api.ts';
 import type { Chat, Room } from '../../chat/src/api.ts';
@@ -791,7 +791,7 @@ export function createScreens(deps: () => UiDeps) {
         shared.register(),
         room.register(),
         installPickButton(deps),
-        registerSettingRow(PLUGIN.name, () => shared.open(), SETTINGS_TITLE),
+        registerSettingRow(PLUGIN.name, () => shared.open(), { group: 'memory' }),
         registerChatSettingRow({
           section: MEMORY_SECTION_TITLE,
           title: ROW_TITLE,

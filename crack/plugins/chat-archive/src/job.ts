@@ -13,7 +13,7 @@ export interface Job {
   /** Tells the user what the save is doing, and how much of it is done, from 0 to 1, when that is known. */
   notify(step: string, detail: string, portion?: number): void;
   /** Reads from Crack's chat API, and again when it fails in a way that may pass. */
-  request(path: string, params?: Record<string, unknown>): Promise<unknown>;
+  request<Answer>(path: string, params?: Record<string, unknown>): Promise<Answer>;
   statusOf(error: unknown): number;
 }
 
@@ -48,11 +48,11 @@ export function createJob(
       job.check();
     },
     notify,
-    async request(path, params) {
+    async request<Answer>(path: string, params?: Record<string, unknown>) {
       for (let attempt = 1; ; attempt++) {
         job.check();
         try {
-          const answer = await request('CrackGen', 'get', path, params);
+          const answer = await request<Answer>('CrackGen', 'get', path, params);
           job.check();
           return answer;
         } catch (error) {

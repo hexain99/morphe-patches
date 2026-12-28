@@ -3,9 +3,9 @@
 // since the last summary: since the reply the plugin or the player set as the last one summarized, or
 // else since the reply that came with Crack's update before this one. When neither is known, the
 // newest twenty are read.
-import { isEventMessage, isMessagePage, payload } from '../../lib/crack-chat.ts';
-import type { CrackRequest } from '../../lib/crack-chat.ts';
-import { cursorTrail, isRecord, text } from '../../lib/util.ts';
+import { isEventMessage } from '../../lib/crack-chat.ts';
+import type { CrackRequest, MessagePage, StoryMessage } from '../../lib/crack-chat.ts';
+import { cursorTrail } from '../../lib/util.ts';
 import { hasNote } from '../../lib/reply-notes.ts';
 import { withoutNotes } from './notes.ts';
 
@@ -49,21 +49,21 @@ interface Turn {
 }
 
 /** What identifies the turn of a stored reply, or null when the message is no reply. */
-export const turnKeyOf = (reply: Readonly<Record<string, unknown>>): string =>
-  text(reply.parentTurnId) || text(reply._id);
+export const turnKeyOf = (reply: Pick<StoryMessage, '_id' | 'parentTurnId'>): string =>
+  reply.parentTurnId || reply._id;
 
 /** Turns of a chat's messages, newest first, and the story's opening once `complete` says the messages reach it. */
 function groupTurns(
-  messages: ReadonlyArray<Record<string, unknown>>,
+  messages: ReadonlyArray<StoryMessage>,
   complete: boolean,
 ): { turns: Array<Turn>; opening?: Turn } {
   const turns: Array<Turn> = [];
   let pending: { turn: Turn; numbered: boolean; selected: boolean } | undefined;
   for (const message of messages) {
-    if (message.isDeleted === true || isEventMessage({ kind: text(message.kind) })) {
+    if (message.isDeleted || isEventMessage(message)) {
       continue;
     }
-    const line = { id: text(message._id), content: text(message.content) };
+    const line = { id: message._id, content: message.content ?? '' };
     if (message.role === 'user') {
       if (pending) {
         turns.push({ ...pending.turn, user: line });
@@ -74,7 +74,7 @@ function groupTurns(
     if (message.role !== 'assistant') {
       continue;
     }
-    const selected = message.isSelected === true;
+    const selected = !!message.isSelected;
     if (pending && pending.numbered && pending.turn.key === message.parentTurnId) {
       // A regenerated reply. The newest counts, unless the player went back to an older one.
       if (selected && !pending.selected) {
@@ -110,32 +110,24 @@ async function readBack(
   enough: (turns: ReadonlyArray<Turn>) => boolean,
 ): Promise<History> {
   const follow = cursorTrail();
-  const messages: Array<Record<string, unknown>> = [];
-  let cursor: unknown;
+  const messages: Array<StoryMessage> = [];
+  let cursor: string | undefined;
   for (let pages = 0; pages < MOST_PAGES; pages++) {
-    const page = payload(
-      await request('CrackGen', 'get', `/v3/chats/${chatId}/messages`, {
-        limit: PAGE_SIZE,
-        sortOrder: 'desc',
-        ...(cursor ? { cursor } : null),
-      }),
-      isMessagePage,
-    );
-    if (!page) {
-      throw new Error('대화 기록의 응답 형식이 다릅니다.');
-    }
-    messages.push(...page.messages.filter(isRecord));
-    if (
-      messages.find((message) => !isEventMessage({ kind: text(message.kind) }))?.role === 'user'
-    ) {
+    const page = await request<MessagePage>('CrackGen', 'get', `/v3/chats/${chatId}/messages`, {
+      limit: PAGE_SIZE,
+      sortOrder: 'desc',
+      ...(cursor ? { cursor } : null),
+    });
+    messages.push(...page.messages);
+    if (messages.find((message) => !isEventMessage(message))?.role === 'user') {
       throw new Error('최신 답변이 완성되어야 요약할 수 있습니다.');
     }
-    const complete = !page.nextCursor;
-    const found = groupTurns(messages, complete);
-    if (complete || enough(found.turns)) {
-      return { ...found, complete };
+    const next = page.nextCursor;
+    const found = groupTurns(messages, !next);
+    if (!next || enough(found.turns)) {
+      return { ...found, complete: !next };
     }
-    cursor = page.nextCursor;
+    cursor = next;
     follow(cursor);
   }
   throw new Error(

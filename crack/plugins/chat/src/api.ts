@@ -5,6 +5,7 @@
 import type { AbortSignalLike } from '@azure/abort-controller';
 import type { ScreenChat } from '../../lib/chat-screen.ts';
 import type { IconProps } from '../../lib/crack.ts';
+import type { StoryMessage } from '../../lib/crack-chat.ts';
 import type { Detail } from '../../lib/kit.tsx';
 import type { Component } from '../../lib/react.ts';
 
@@ -60,8 +61,8 @@ export type ChatEvent = Readonly<
       | { kind: 'reroll'; by: 'reroll' | 'autoPlay' }
       /** Crack's server took the reroll or autoPlay, or refused it. */
       | { kind: 'rerolled'; by: 'reroll' | 'autoPlay'; accepted: boolean }
-      /** A reply is written, or failed when not `ok`. `data` is the stored message as Crack sent it, unchecked. */
-      | { kind: 'replied'; ok: boolean; data: Readonly<Record<string, unknown>> }
+      /** A reply is written, or failed when not `ok`. `data` is the stored message as Crack sent it. */
+      | { kind: 'replied'; ok: boolean; data: Readonly<StoryMessage> }
       /** A story event was entered, and its scene follows the newest reply. No reply need come with it. */
       | { kind: 'staged' }
     )

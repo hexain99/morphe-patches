@@ -24,7 +24,7 @@ import { getAi } from '../../ai/src/api.ts';
 import type { Ai } from '../../ai/src/api.ts';
 import { showToast } from '../../lib/crack.ts';
 import { watchCrackCall } from '../../lib/modules.ts';
-import { errorMessage, isRecord } from '../../lib/util.ts';
+import { errorMessage } from '../../lib/util.ts';
 
 palace.plugin({
   id: 'hyperthymesia',
@@ -136,20 +136,10 @@ palace.plugin({
             return app.sessions.rewritten(chatId);
           case 'replied': {
             const { _id: id, content, parentTurnId, isSummaryCreated } = event.data;
-            if (
-              event.ok &&
-              typeof id === 'string' &&
-              typeof content === 'string' &&
-              content.trim()
-            ) {
-              app.continuity?.replied(
-                chatId,
-                id,
-                content,
-                typeof parentTurnId === 'string' ? parentTurnId : undefined,
-              );
+            if (event.ok && content?.trim()) {
+              app.continuity?.replied(chatId, id, content, parentTurnId);
             }
-            app.sessions.replied(chatId, isSummaryCreated === true);
+            app.sessions.replied(chatId, !!isSummaryCreated);
             void app.learner.wake(chatId);
           }
         }
@@ -170,20 +160,17 @@ palace.plugin({
     });
     onCleanup(unwatchEdits);
     onCleanup(
-      watchCrackCall('postChatByBranch', warn, ({ chatId, messageId }, answer) => {
-        if (
-          typeof chatId === 'string' &&
-          typeof messageId === 'string' &&
-          isRecord(answer) &&
-          typeof answer._id === 'string'
-        ) {
+      watchCrackCall<{ chatId: string; messageId: string }, { _id: string }>(
+        'postChatByBranch',
+        warn,
+        ({ chatId, messageId }, branch) => {
           app
-            .branched(chatId, answer._id, messageId)
+            .branched(chatId, branch._id, messageId)
             .catch((error: unknown) =>
               warn(`Cannot copy what a branch's messages were sent with: ${errorMessage(error)}`),
             );
-        }
-      }),
+        },
+      ),
     );
     onCleanup(installSettingsUi(app));
     if (ai) {

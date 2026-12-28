@@ -8,7 +8,8 @@
 // { messages, nextCursor }, from the newest for "desc" and from the oldest for "asc" (modules 4986
 // and 5500). A story chat's reply names its turn with parentTurnId, a character chat's with
 // parentMessageId; regenerations share it and the opening message has none.
-import { BASES, isEventMessage, isMessagePage, markdownOf, payload } from '../../lib/crack-chat.ts';
+import { BASES, isEventMessage, markdownOf } from '../../lib/crack-chat.ts';
+import type { MessagePage, StoryMessage } from '../../lib/crack-chat.ts';
 import type { ScreenChat } from '../../lib/chat-screen.ts';
 import { cursorTrail, formatCount, isRecord, text } from '../../lib/util.ts';
 import { publicImage } from './images.ts';
@@ -43,18 +44,20 @@ const PAGE_SIZE = 100;
 const SMALL_PAGE_SIZE = 20;
 const PAGE_PAUSE_MS = 135;
 
+/** A stored message with the pictures it holds beside its text, whose form Crack's bundle does not show. */
+type StoredMessage = StoryMessage & { imageUrl?: unknown; images?: unknown };
+
 /** The addresses of the pictures a message holds beside its text. */
-function attachedImages(message: Record<string, unknown>): Array<string> {
+function attachedImages(message: StoredMessage): Array<string> {
   const images: Array<unknown> = Array.isArray(message.images) ? message.images : [];
   return [message.imageUrl, ...images]
     .map((image) => (isRecord(image) ? text(image.url) || text(image.imageUrl) : text(image)))
     .filter(publicImage);
 }
 
-function readMessage(message: Record<string, unknown>): Message | null {
-  const id = text(message._id);
-  const role = text(message.role);
-  if (!id || role === 'system') {
+function readMessage(message: StoredMessage): Message | null {
+  const { _id: id, role } = message;
+  if (role === 'system') {
     return null;
   }
   const body = markdownOf(message);
@@ -63,21 +66,20 @@ function readMessage(message: Record<string, unknown>): Message | null {
     id,
     role: role === 'user' ? 'user' : 'assistant',
     raw: [body, ...images.map((url) => `![](<${url}>)`)].filter(Boolean).join('\n'),
-    parent: text(message.parentTurnId) || text(message.parentMessageId),
-    event: isEventMessage({ kind: text(message.kind) }),
+    parent: message.parentTurnId || message.parentMessageId || '',
+    event: isEventMessage(message),
   };
 }
 
 /** The messages as an archive has them, from what the server listed oldest first. */
-function readMessages(listed: ReadonlyArray<unknown>): Array<Message> {
-  const records = listed.filter(isRecord);
+function readMessages(records: ReadonlyArray<StoredMessage>): Array<Message> {
   const seen = new Set<string>();
   const ids = new Set(records.map((record) => record._id));
   return records
     .flatMap((record) => {
       // A story event's direction message, which the list leaves out, follows the message that holds it.
       const direction = record.directionMessage;
-      return isRecord(direction) && !ids.has(direction._id) ? [record, direction] : [record];
+      return direction && !ids.has(direction._id) ? [record, direction] : [record];
     })
     .flatMap((record) => {
       const message = readMessage(record);
@@ -134,15 +136,15 @@ async function fetchMessages(
   sortOrder: 'asc' | 'desc',
   enough: (messages: Array<Message>) => boolean,
 ): Promise<{ messages: Array<Message>; whole: boolean }> {
-  const listed: Array<unknown> = [];
+  const listed: Array<StoredMessage> = [];
   const follow = cursorTrail();
   const oldestFirst = () => readMessages(sortOrder === 'asc' ? listed : listed.slice().reverse());
-  let cursor: unknown;
+  let cursor: string | null | undefined;
   let limit = PAGE_SIZE;
   while (true) {
     const params = { limit, sortOrder, ...(cursor ? { cursor } : null) };
-    const answer = await job
-      .request(`${BASES[chat.kind](chat.chatId)}/messages`, params)
+    const page = await job
+      .request<MessagePage<StoredMessage>>(`${BASES[chat.kind](chat.chatId)}/messages`, params)
       .catch((error: unknown) => {
         if (limit === SMALL_PAGE_SIZE || ![400, 413, 422].includes(job.statusOf(error))) {
           throw error;
@@ -150,12 +152,8 @@ async function fetchMessages(
         limit = SMALL_PAGE_SIZE;
         return null;
       });
-    if (answer === null) {
+    if (page === null) {
       continue;
-    }
-    const page = payload(answer, isMessagePage);
-    if (!page) {
-      throw userError('메시지 목록을 찾을 수 없습니다.');
     }
     listed.push(...page.messages);
     job.notify('대화 읽는 중', `${formatCount(listed.length)}개 메시지 확인`);

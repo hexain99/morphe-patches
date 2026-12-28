@@ -5,14 +5,13 @@
 import type { AbortSignalLike } from '@azure/abort-controller';
 import { REPLY_LIMIT } from '../../chat/src/api.ts';
 import type { Addition } from '../../chat/src/api.ts';
-import { BASES, idOf, isMessagePage, payload } from '../../lib/crack-chat.ts';
-import type { CrackRequest } from '../../lib/crack-chat.ts';
+import { BASES } from '../../lib/crack-chat.ts';
+import type { CrackRequest, CrackRoom, MessagePage } from '../../lib/crack-chat.ts';
 import { hasNote } from '../../lib/reply-notes.ts';
-import { dataOf } from '../../lib/story-wiki.ts';
 import { errorMessage } from '../../lib/util.ts';
 import type { Library } from './library.ts';
 import { historyOf, placeWhole, repliesOf, roomOf, toRow } from './replies.ts';
-import type { Row } from './replies.ts';
+import type { ListedMessage, Row } from './replies.ts';
 import { choose, fullText, lettersOf, makeIndex, wrap } from './select.ts';
 import type { Index, Selection } from './select.ts';
 import { choiceOf, ruleOf, ruleProblem } from './settings.ts';
@@ -76,12 +75,11 @@ export function createInjector(deps: {
     if (known) {
       return known;
     }
-    const asked = request('CrackGen', 'get', BASES.episode(chatId)).then((body) => {
-      const story = idOf(dataOf(body)?.story);
+    const asked = request<CrackRoom>('CrackGen', 'get', BASES.episode(chatId)).then(({ story }) => {
       if (!story) {
         throw new Error('이 채팅의 작품을 찾지 못했습니다.');
       }
-      return story;
+      return story._id;
     });
     stories.set(chatId, asked);
     asked.catch(() => stories.delete(chatId));
@@ -89,20 +87,14 @@ export function createInjector(deps: {
   }
 
   /** A page of the chat's messages, newest first, and what the next one is asked for with. */
-  async function pageOf(chatId: string, cursor?: unknown) {
-    const body = await request('CrackGen', 'get', `${BASES.episode(chatId)}/messages`, {
-      limit: PAGE,
-      sortOrder: 'desc',
-      ...(cursor === undefined ? null : { cursor }),
-    });
-    const page = payload(body, isMessagePage);
-    if (!page) {
-      throw new Error('크랙이 대화를 알 수 없는 형식으로 보냈습니다.');
-    }
-    return {
-      rows: page.messages.map(toRow).filter((row) => row !== null),
-      cursor: page.nextCursor,
-    };
+  async function pageOf(chatId: string, cursor?: string) {
+    const page = await request<MessagePage<ListedMessage>>(
+      'CrackGen',
+      'get',
+      `${BASES.episode(chatId)}/messages`,
+      { limit: PAGE, sortOrder: 'desc', ...(cursor === undefined ? null : { cursor }) },
+    );
+    return { rows: page.messages.map(toRow), cursor: page.nextCursor };
   }
 
   /** What the chat's latest messages say, reading on while rerolled replies leave too few. */

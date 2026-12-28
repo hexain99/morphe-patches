@@ -7,7 +7,7 @@ Hyperthymesia puts what every chat shares on one screen in Crack's settings and 
 Two rows open the screens:
 
 - **Chat settings:** "Hyperthymesia 설정" appears in a solo story chat's settings (character chats and party chats do not show it).
-- **Shared settings:** "Hyperthymesia 설정" also appears in Crack's own settings, directly under "AI 연결 설정". The chat page links to the same screen through "모든 채팅 공통 설정".
+- **Shared settings:** "Hyperthymesia 설정" also appears in Crack's own settings, in the group it shares with "RE-Member" below the other plugins' rows. The chat page links to the same screen through "모든 채팅 공통 설정".
 
 ## Chat settings screen
 
