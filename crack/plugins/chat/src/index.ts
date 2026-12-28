@@ -84,7 +84,7 @@ palace.plugin({
     });
     onCleanup(messages.onChange((room) => coordinator.invalidate(room)));
     onCleanup(installShown(messages));
-    // Only a story chat can be branched (modules 8144, 8155, and 8306).
+    // Only a story chat can be branched (modules 8112, 8123, and 8274).
     onCleanup(
       watchCrackCall<{ chatId: string }, { _id: string }>(
         'postChatByBranch',

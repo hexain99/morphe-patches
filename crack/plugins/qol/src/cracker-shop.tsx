@@ -16,7 +16,7 @@
 //     with. That page goes back through Crack's server, which completes the payment and then
 //     redirects to `redirectUrl` with a `result`: success, fail, or cancel. The web's own result page
 //     reports a failure when no page opened it, so it never gets to load here.
-//   - WebviewScreen (module 9629) draws the route's `url` in a CoreWebView (module 6532) under a
+//   - WebviewScreen (module 9597) draws the route's `url` in a CoreWebView (module 6532) under a
 //     header, and goes back when the page reaches one of `exitOnUrls`.
 //   - The IAP controller tells its listeners of a verified purchase through notifyFlow. They show
 //     that the purchase is complete and read the balance again.

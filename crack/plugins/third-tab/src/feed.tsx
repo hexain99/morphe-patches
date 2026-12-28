@@ -1,9 +1,9 @@
 // The 피드 tab: the posts of every creator the user follows, looking as a creator's own 피드 tab does.
 //
 // In Crack:
-//   - FeedList (module 8499) is the 피드 tab of a creator's page: a FlatList of FeedItems under a
+//   - FeedList (module 8467) is the 피드 tab of a creator's page: a FlatList of FeedItems under a
 //     SortView titled 게시글.
-//   - FeedItem (module 8502) is a post's card, with its likes, comments, poll, and menu. It loads with
+//   - FeedItem (module 8470) is a post's card, with its likes, comments, poll, and menu. It loads with
 //     the first creator's page the user opens, so findFeedItem may have to load it.
 //   - A card that links to a story or character counts as seen while it is on screen, which it can do
 //     only inside an ImpressionTrackingProvider (module 4216) that follows the list's scrolling.

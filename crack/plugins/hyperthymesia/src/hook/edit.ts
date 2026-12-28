@@ -1,7 +1,7 @@
 // Watches the player's edits and deletions of a story chat's stored messages, the player's own or
 // the story's replies. Crack sends an edit with patchChatMessage({ chatId, messageId, message }), a
 // PATCH of /v3/chats/<chatId>/messages/<messageId>, which resolves once the server stored the change
-// and rejects when it refused it (modules 8072, 8085, and 8086). This plugin's own edits go to
+// and rejects when it refused it (modules 8040, 8053, and 8054). This plugin's own edits go to
 // Crack's API client directly and are not seen here.
 import { watchDeletions } from '../../../lib/crack-chat.ts';
 import { watchCrackCall } from '../../../lib/modules.ts';

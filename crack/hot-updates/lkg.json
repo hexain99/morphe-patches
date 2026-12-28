@@ -2,12 +2,12 @@
   "appVersion": "2.2.13",
   "channel": "crack-prod",
   "minBundleId": "01a2a1bd-3939-7000-8000-000000000000",
-  "bundleId": "01a2a6e4-170d-7b5e-8724-f95cf15692d8",
-  "message": "refactor(root): 크랙 DS uikit · overlay-kit 이관을 2.2.13 OTA 에 반영한다 (→ ota(crack)/2.2.13) [r:100] (#3274)",
+  "bundleId": "01a2bb88-66ed-72ee-95e6-88e047b1cd75",
+  "message": "fix(crack): 인앱 결제 서버 검증에 currency·price 를 함께 보낸다 [tc:qa,force] (#3089)",
   "shouldForceUpdate": true,
-  "fileUrl": "https://hot-updater.wrtn.ai/01a2a6e4-170d-7b5e-8724-f95cf15692d8/bundle.zip",
-  "fileHash": "98e67947df2f0a34781be946e5bc6d16868a6ab6f338315b35908ccb233aa7a9",
-  "manifestFileHash": "0535aa15c0c333e6d8f6feceff2ee35959916eb961079c7d2f487e17492a5a40",
+  "fileUrl": "https://hot-updater.wrtn.ai/01a2bb88-66ed-72ee-95e6-88e047b1cd75/bundle.zip",
+  "fileHash": "4853125a9133ea5c8a57352c0dd45710ad328a685196743b4ca0922c3ae9a760",
+  "manifestFileHash": "7e690e5ce851de9a55858022f706b1fde9bc389823b77137ed75223711554181",
   "hermesBytecodeVersion": 96,
-  "fetchedAt": "2026-12-24T07:43:52.554Z"
+  "fetchedAt": "2026-12-28T11:03:05.182Z"
 }

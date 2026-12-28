@@ -10,7 +10,7 @@
 //   - DevToolsScreen lists the tools, each row opening one of those screens. Its "Storybook" row
 //     opens StorybookScreen, whose stories render the *ExampleScreen components (ButtonExampleScreen,
 //     DialogExampleScreen, ...), and its "사건 지도 (RN 뷰어)" row opens PlotEventMapDebugScreen
-//     (module 11184), a viewer of story chat's event map drawn from sample data.
+//     (module 11153), a viewer of story chat's event map drawn from sample data.
 //   - App, DevHubHost, and DevHubMenu also read it, but act only on switches in the developer tools
 //     that are off by default (the DEV button, the event and API log panels).
 //

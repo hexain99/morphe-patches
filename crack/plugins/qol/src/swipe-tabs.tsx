@@ -2,9 +2,8 @@
 // follows the finger with the tab next to it at its side.
 //
 // In Crack:
-//   - ContentDetailShell (module 7545) draws the redesigned pages: one list that scrolls the top of
-//     the page, the tab bar, which sticks, and the tabs' contents. The older pages have a pager that
-//     swipes already.
+//   - ContentDetailShell (module 7540) draws the pages: one list that scrolls the top of the page, the
+//     tab bar, which sticks, and the tabs' contents.
 //   - Its body, a component the module keeps to itself, takes the shell's props with `scrollRef`,
 //     `scrollY`, and `pinY`, how far the page scrolls until the tab bar sticks. It draws the contents
 //     in the element with the key `tabBodies`: one page for each tab opened so far, with the tab's key,
@@ -15,9 +14,8 @@
 //     moves with the swipe in its place.
 //   - TabsSwipeGuard (module 2663) goes around a list that scrolls sideways, and keeps the swipes on it
 //     from the pager around it where TabsSwipeContext says that there is one. Crack left it off two
-//     lists of these pages: similar stories (SimilarStoriesSection, module 7685) and the tables of the
-//     wiki (WikiTable, module 7591). The older pages draw both in a pager of their own, and there they
-//     stay as Crack made them.
+//     lists of these pages: similar stories (SimilarStoriesSection, module 7680) and the tables of the
+//     wiki (WikiTable, module 7587).
 import type { Context, PropsWithChildren } from 'react';
 import type { SharedValue } from 'react-native-reanimated';
 import { crackExport } from '../../lib/modules.ts';

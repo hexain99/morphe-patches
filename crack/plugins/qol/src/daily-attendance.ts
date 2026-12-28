@@ -39,7 +39,7 @@ function koreanDay(): string {
   return new Date(Date.now() + KOREA_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-/** Whether Crack's API refused because the user has yet to verify their identity (module 6928). */
+/** Whether Crack's API refused because the user has yet to verify their identity (module 6927). */
 function needsVerification(error: unknown): boolean {
   const metadata = isRecord(error) ? error.metadata : undefined;
   const response = isRecord(metadata) ? metadata.response : undefined;
