@@ -3,7 +3,7 @@
 //
 // The file is written in pieces, since one with many pictures is too large to hold in memory: first
 // the chat, then each picture as it arrives, in an element of its own, and the reader last.
-import { APP, ENGINE, ICON, STYLES, VERSION } from './upstream/reader.ts';
+import type { Reader } from './reader.ts';
 import type { Settings } from './settings.ts';
 import type { Turn } from './timeline.ts';
 
@@ -86,6 +86,7 @@ const MESSAGES_A_PIECE = 500;
 
 /** The file up to its pictures, in pieces. */
 export function* archiveStart(
+  { version, icon, css }: Reader,
   { title, chapters, messages }: Archive,
   memory: Memories,
   imageCount: number,
@@ -94,7 +95,7 @@ export function* archiveStart(
   const { commands, view, readMode, preset, palette, theme, font, showCode } = settings;
   const look = { commands, view, readMode, preset, palette, theme, font, showCode };
   const chat = {
-    version: VERSION,
+    version,
     title,
     chapters,
     marks: [],
@@ -103,7 +104,7 @@ export function* archiveStart(
     memory,
     images: {},
   };
-  yield `<!doctype html><html lang="ko" data-theme="${theme}"><head><meta charset="utf-8"><meta name="generator" content="${VERSION}"><link rel="icon" href="${ICON}"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>${escape(title)} · C4</title><style id="visual">${STYLES}</style></head><body><div id="app"></div><div id="layer" hidden></div><div id="toast" role="status"></div><noscript>이 파일을 자바스크립트가 허용된 웹 브라우저에서 열어 주세요.</noscript><script id="payload" type="application/json">${json(chat).slice(0, -1)},"messages":[`;
+  yield `<!doctype html><html lang="ko" data-theme="${theme}"><head><meta charset="utf-8"><meta name="generator" content="${version}"><link rel="icon" href="${icon}"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>${escape(title)} · C4</title><style id="visual">${css}</style></head><body><div id="app"></div><div id="layer" hidden></div><div id="toast" role="status"></div><noscript>이 파일을 자바스크립트가 허용된 웹 브라우저에서 열어 주세요.</noscript><script id="payload" type="application/json">${json(chat).slice(0, -1)},"messages":[`;
   for (let at = 0; at < messages.length; at += MESSAGES_A_PIECE) {
     yield (at ? ',' : '') + json(messages.slice(at, at + MESSAGES_A_PIECE)).slice(1, -1);
   }
@@ -115,4 +116,5 @@ export const archivePicture = (address: string, data: string): string =>
   `<script type="application/json" class="storedPicture">${json([address, data])}</script>`;
 
 /** The file's end, after its pictures. */
-export const ARCHIVE_END = `<script id="engine" type="text/javascript">${ENGINE}</script><script id="run" type="text/javascript">${APP}</script></body></html>`;
+export const archiveEnd = ({ engine, app }: Reader): string =>
+  `<script id="engine" type="text/javascript">${engine}</script><script id="run" type="text/javascript">${app}</script></body></html>`;

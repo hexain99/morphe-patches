@@ -129,12 +129,12 @@ function turnsOf(messages: ReadonlyArray<Message>, fromStart: boolean): Array<Tu
 
 const answeredOf = (turns: ReadonlyArray<Turn>) => turns.filter((turn) => turn.answered);
 
-/** Fetches a chat's messages page by page from one of its ends, until there are no more or `enough` says so. */
+/** Fetches a chat's messages page by page from one of its ends, until there are no more or `enough`, if given, says so. */
 async function fetchMessages(
   job: Job,
   chat: ScreenChat,
   sortOrder: 'asc' | 'desc',
-  enough: (messages: Array<Message>) => boolean,
+  enough?: (messages: Array<Message>) => boolean,
 ): Promise<{ messages: Array<Message>; whole: boolean }> {
   const listed: Array<StoredMessage> = [];
   const follow = cursorTrail();
@@ -161,9 +161,11 @@ async function fetchMessages(
     if (!cursor) {
       return { messages: oldestFirst(), whole: true };
     }
-    const messages = oldestFirst();
-    if (enough(messages)) {
-      return { messages, whole: false };
+    if (enough) {
+      const messages = oldestFirst();
+      if (enough(messages)) {
+        return { messages, whole: false };
+      }
     }
     follow(cursor);
     await job.pause(PAGE_PAUSE_MS);
@@ -187,7 +189,7 @@ async function newestTurns(job: Job, chat: ScreenChat, count: number): Promise<A
 /** Reads the turns of the range, oldest first. Reads no more of the chat than it takes to find them. */
 export async function readTurns(job: Job, chat: ScreenChat, range: Range): Promise<Array<Turn>> {
   if (range.scope === 'all') {
-    const { messages } = await fetchMessages(job, chat, 'desc', () => false);
+    const { messages } = await fetchMessages(job, chat, 'desc');
     const turns = turnsOf(messages, true);
     if (!turns.length) {
       throw userError('저장할 대화가 없습니다.');

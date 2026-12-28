@@ -26,7 +26,7 @@ The best three pairs go in one request (15 s timeout) to the shared decision con
 The surest answer of at least **0.9** places a **"연속성 확인 · 1"** pill under the reply (or under its bubble in the bubble layout).
 
 - Tapping the pill opens a dialog showing the flagged sentence, the memory it contradicts, and **"무시"**.
-- In a chat that allowed reminders ("메시지에 기억 붙여 보내기"), the dialog also offers **"기억 붙여 다시 생성"**. This triggers Crack's own reroll with the flagged memory attached as an automatic reminder ahead of what the reroll recalls, even while "다시 생성에도 기억 붙이기" is off. The message's pill then reads "자동" and its dialog notes that the continuity check's repair attached it; a later reroll recalls afresh. Past Crack's five replies per message, it shows Crack's toast (`리롤 횟수를 초과했습니다`) instead.
+- In a chat that allowed reminders ("메시지에 기억 붙여 보내기"), the dialog also offers **"기억 붙여 다시 생성"**. This triggers Crack's own reroll with the flagged memory attached as an automatic reminder ahead of what the reroll recalls. The message's pill then reads "자동" and its dialog notes that the continuity check's repair attached it; a later reroll recalls afresh. Past Crack's five replies per message, it shows Crack's toast (`리롤 횟수를 초과했습니다`) instead.
 
 ## Lifecycle
 

@@ -4,7 +4,8 @@
 // message Crack sends is held until the blocks of those contributors are put together with it
 // (coordinator.ts, socket.ts); above the chat's input, what they would add to the draft shows as
 // chips, and Send is held while a pick cannot go out as shown (composer.tsx); and what each stored message holds is recorded, so every block is
-// taken out again in its own time and a reroll is given new ones (messages.ts). A plugin whose text
+// taken out again in its own time and a reroll is given new ones (messages.ts), while the chat's screen
+// leaves out those that go with the reply (shown.tsx). A plugin whose text
 // is too long for a message has the chat's last replies hold it, recorded and taken out the same way.
 // The patches that
 // embed a contributing plugin embed this one too.
@@ -14,6 +15,7 @@ import { createCoordinator } from './coordinator.ts';
 import { createMessages } from './messages.ts';
 import { migrations } from './migrations.ts';
 import { createRooms } from './rooms.ts';
+import { installShown } from './shown.tsx';
 import { createSocketHooks } from './socket.ts';
 import type { SocketModule } from './socket.ts';
 import { recordStore, roomStore } from './store.ts';
@@ -45,8 +47,8 @@ palace.plugin({
     const coordinator = createCoordinator({
       priority: (room, plugins, defaultOn) => rooms.priority(room, plugins, defaultOn),
       loading: () => (rooms.state() === 'loading' ? rooms.loaded : null),
-      addToReply: (pluginId, { room, prevMessageId }, write, signal) =>
-        messages.addToLastReply(pluginId, room, prevMessageId, write, signal),
+      addToReply: (pluginId, draft, write, signal) =>
+        messages.addToReplyBefore(pluginId, draft, write, signal),
       warn,
     });
     onCleanup(rooms.onChange((room) => coordinator.invalidate(room)));
@@ -81,6 +83,7 @@ palace.plugin({
       warn,
     });
     onCleanup(messages.onChange((room) => coordinator.invalidate(room)));
+    onCleanup(installShown(messages));
     // Only a story chat can be branched (modules 8144, 8155, and 8306).
     onCleanup(
       watchCrackCall<{ chatId: string }, { _id: string }>(
@@ -110,7 +113,6 @@ palace.plugin({
       onChange: (listener) => coordinator.onChange(listener),
       holds: (room, messageId, content) => messages.holds(room, messageId, content),
       typed: (room, messageId, content) => messages.typed(room, messageId, content),
-      shown: (room, messageId, content) => messages.shown(room, messageId, content),
     };
     expose(api);
 

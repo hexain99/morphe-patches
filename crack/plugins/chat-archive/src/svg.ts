@@ -1,8 +1,9 @@
 // Makes an SVG picture safe to keep in an archive: without scripts, event handlers, animations, and
 // anything it would load from elsewhere. It keeps the still XHTML that cards hold in foreignObject,
 // and pictures embedded in it. The rules are the userscript's, which has the browser parse the XML.
-import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
-import type { Document, Element, Node } from '@xmldom/xmldom';
+//
+// The parser checks that the XML is well-formed but knows no namespaces, so they are resolved here.
+import { parseXml, XmlElement, XmlText } from '@rgrove/parse-xml';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const XHTML = 'http://www.w3.org/1999/xhtml';
@@ -21,14 +22,6 @@ const isUnsafeStyle = (css: string) =>
     css.replace(/\/\*[\s\S]*?\*\//g, ''),
   );
 
-function parse(xml: string): Document {
-  return new DOMParser({
-    onError(_level, message) {
-      throw new Error(message);
-    },
-  }).parseFromString(xml, 'image/svg+xml');
-}
-
 /** The styles of a style element without what they load, or '' when that is not enough to make them safe. */
 function safeStyles(css: string): string {
   const kept = css
@@ -37,41 +30,71 @@ function safeStyles(css: string): string {
   return isUnsafeStyle(kept) ? '' : kept;
 }
 
-function cleanElement(element: Element): void {
-  const tag = element.localName ?? '';
-  const allowed =
-    element.namespaceURI === SVG
-      ? !BLOCKED_SVG.test(tag)
-      : element.namespaceURI === XHTML && SAFE_HTML.test(tag);
-  if (!allowed) {
-    element.parentNode?.removeChild(element);
-    return;
+/** Text as XML writes it, in an element or in a quoted attribute. */
+const escape = (text: string) =>
+  text.replace(/[&<>"\t\n\r]/g, (character) => `&#${character.charCodeAt(0)};`);
+
+/** Namespaces by prefix, with the default one under ''. */
+type Scope = Record<string, string>;
+
+const isDeclaration = (name: string) => name === 'xmlns' || name.startsWith('xmlns:');
+
+/** The namespace and the local name of a name. Throws when its prefix is not declared. */
+function resolve(name: string, scope: Scope): [namespace: string, local: string] {
+  const colon = name.indexOf(':');
+  const local = name.slice(colon + 1);
+  if (colon < 0) {
+    return [scope[''], local];
   }
-  if (tag.toLowerCase() === 'style') {
-    element.textContent = safeStyles(element.textContent ?? '');
+  const namespace = colon && scope[name.slice(0, colon)];
+  if (!namespace || !local || local.includes(':')) {
+    throw new Error(`Bad name ${name}`);
   }
-  for (const attribute of Array.from(element.attributes)) {
-    const name = (attribute.localName ?? attribute.name).toLowerCase();
-    const value = attribute.value.trim();
-    const unsafe =
-      BLOCKED_ATTRIBUTE.test(name) ||
-      (/^(?:href|src)$/.test(name) ? !SAFE_REFERENCE.test(value) : isUnsafeStyle(value));
-    if (unsafe) {
-      element.removeAttributeNode(attribute);
+  return [namespace, local];
+}
+
+function isUnsafeAttribute(local: string, written: string): boolean {
+  const name = local.toLowerCase();
+  const value = written.trim();
+  return (
+    BLOCKED_ATTRIBUTE.test(name) ||
+    (/^(?:href|src)$/.test(name) ? !SAFE_REFERENCE.test(value) : isUnsafeStyle(value))
+  );
+}
+
+/** An element as XML without what is not safe, or '' when nothing of it may stay. */
+function write(element: XmlElement, outer: Scope): string {
+  const attributes = Object.entries(element.attributes);
+  const scope = { ...outer };
+  for (const [name, value] of attributes) {
+    if (isDeclaration(name)) {
+      scope[name.slice('xmlns:'.length)] = value;
     }
   }
-}
-
-/** Every node under one, depth first, itself first. */
-function nodesOf(node: Node): Array<Node> {
-  const nodes = [node];
-  for (let child = node.firstChild; child; child = child.nextSibling) {
-    nodes.push(...nodesOf(child));
+  const [namespace, tag] = resolve(element.name, scope);
+  const start = attributes
+    .filter(
+      ([name, value]) => isDeclaration(name) || !isUnsafeAttribute(resolve(name, scope)[1], value),
+    )
+    .map(([name, value]) => ` ${name}="${escape(value)}"`)
+    .join('');
+  // Also of an element that goes, since a bad name anywhere means the picture is no XML.
+  const children = element.children.map((child) =>
+    child instanceof XmlElement
+      ? write(child, scope)
+      : child instanceof XmlText
+        ? escape(child.text)
+        : '',
+  );
+  const allowed =
+    namespace === SVG ? !BLOCKED_SVG.test(tag) : namespace === XHTML && SAFE_HTML.test(tag);
+  if (!allowed) {
+    return '';
   }
-  return nodes;
+  const content =
+    tag.toLowerCase() === 'style' ? escape(safeStyles(element.text)) : children.join('');
+  return `<${element.name}${start}>${content}</${element.name}>`;
 }
-
-const isElementNode = (node: Node): node is Element => node.nodeType === node.ELEMENT_NODE;
 
 /** The SVG as a picture that stands on its own, or '' when the text is no SVG. */
 export function staticSvg(source: string): string {
@@ -90,20 +113,12 @@ export function staticSvg(source: string): string {
     return '';
   }
   try {
-    const root = parse(
+    const { root } = parseXml(
       /\sxmlns\s*=/.test(tag) ? body : body.replace(/^<svg/, `<svg xmlns="${SVG}"`),
-    ).documentElement;
-    if (root?.localName !== 'svg' || root.namespaceURI !== SVG) {
-      return '';
-    }
-    for (const node of nodesOf(root)) {
-      if (isElementNode(node)) {
-        cleanElement(node);
-      } else if (node.nodeType === node.PROCESSING_INSTRUCTION_NODE) {
-        node.parentNode?.removeChild(node);
-      }
-    }
-    return new XMLSerializer().serializeToString(root);
+    );
+    return root?.attributes.xmlns === SVG
+      ? write(root, { '': '', xml: 'http://www.w3.org/XML/1998/namespace' })
+      : '';
   } catch {
     return '';
   }

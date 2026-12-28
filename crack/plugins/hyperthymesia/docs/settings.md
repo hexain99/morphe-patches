@@ -69,7 +69,7 @@ The shared screen manages everything chats have in common:
 - **"새 채팅" → "새 채팅에서 Hyperthymesia 사용"**: sets whether chats nobody explicitly switched use Hyperthymesia. Hidden in an app without the lore injector.
 - **"메시지에 기억 사용"**: four shared switches:
   - "메시지에 기억 붙여 보내기" (chats may override under "이 채팅만 따로")
-  - "다시 생성에도 기억 붙이기"
+  - "AI의 직전 답변에 붙이기" ([Attaching to the AI's last reply](recall.md#attaching-to-the-ais-last-reply))
   - "연결된 기억은 판단 모델로 확인"
   - "AI 답변으로도 기억 찾기"
 - **"답변 확인" → "답변을 기억과 대조"**: shared switch for the continuity check (see [Continuity check](continuity-check.md)).

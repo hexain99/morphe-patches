@@ -9,7 +9,7 @@
 // own state.
 import type { AbortSignalLike } from '@azure/abort-controller';
 import { REPLY_LIMIT } from './api.ts';
-import type { Chat, Chip, Contributor, Draft, Fit, Room, Snapshot } from './api.ts';
+import type { Block, Chat, Chip, Contributor, Draft, Fit, Room, Snapshot } from './api.ts';
 import { compose, reserved } from './compose.ts';
 import type { Composition } from './compose.ts';
 import type { Write } from './messages.ts';
@@ -49,7 +49,12 @@ export interface Plan {
   chips: ReadonlyArray<PlannedChip>;
   /** When the block of each plugin that offered one leaves its message. */
   cleanup: ReadonlyMap<string, Snapshot['cleanup']>;
+  /** The blocks the reply before the message holds for it. */
+  onReply: ReadonlyArray<{ id: string; block: Block }>;
 }
+
+/** A draft that a reply is written to: a message going out, or a stored one for a reroll. */
+export type Answering = Draft & { kind: 'send' | 'reroll' };
 
 export interface CoordinatorDeps {
   /**
@@ -66,7 +71,7 @@ export interface CoordinatorDeps {
   /** Has the reply that the draft's message answers hold what the plugin writes. Rejects when it does not. */
   addToReply(
     pluginId: string,
-    draft: Draft & { kind: 'send' },
+    draft: Answering,
     write: Write,
     signal: AbortSignalLike,
   ): Promise<void>;
@@ -75,7 +80,7 @@ export interface CoordinatorDeps {
 
 export interface Coordinator extends Omit<
   Chat,
-  'holds' | 'typed' | 'shown' | 'onEvent' | 'hold' | 'addToReplies'
+  'holds' | 'typed' | 'onEvent' | 'hold' | 'addToReplies'
 > {
   /** The plan for a draft from what the contributors hold now. Starts no work. */
   plan(draft: Draft): Plan;
@@ -95,7 +100,7 @@ export interface Coordinator extends Omit<
    * `base`: the blocks are put around it and get the space it leaves. Only `asked` are asked, and
    * no `onSend` listener is told.
    */
-  reroll(draft: Draft, base: string, asked: ReadonlyArray<string>): Promise<Plan>;
+  reroll(draft: Answering, base: string, asked: ReadonlyArray<string>): Promise<Plan>;
   /** The plugins switched on in the room that add to the message a reroll or an autoPlay answers. */
   rerolling(room: Room, by: 'reroll' | 'autoPlay'): ReadonlyArray<string>;
   /** Tells a plugin what became of its block in a stored message. */
@@ -260,7 +265,7 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
     const cleanup = new Map(
       offers.map(({ registration, snapshot }) => [registration.id, snapshot.cleanup]),
     );
-    return { composition: sent, problems, chips, cleanup };
+    return { composition: sent, problems, chips, cleanup, onReply: [] };
   }
 
   /**
@@ -379,11 +384,22 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
     }
   }
 
-  /** Has the last reply hold the plan's blocks that go there, one after another, each in the space left. */
-  async function placeInReply(draft: Draft & { kind: 'send' }, offers: ReadonlyArray<Offer>) {
+  /**
+   * Has the reply before the draft's message hold the plan's blocks that go there, one after
+   * another, each in the space left. Resolves to those it holds.
+   */
+  async function placeInReply(
+    draft: Answering,
+    offers: ReadonlyArray<Offer>,
+  ): Promise<Plan['onReply']> {
+    const placed: Array<Plan['onReply'][number]> = [];
     for (const { registration, fit } of offers) {
       const { id, working } = registration;
-      const write: Write = (maxLength) => fit?.(maxLength)?.text ?? null;
+      let block = null as Block | null;
+      const write: Write = (maxLength) => {
+        block = fit?.(maxLength) ?? null;
+        return block?.text ?? null;
+      };
       const controller = new AbortController();
       working.add(controller);
       const timer = setTimeout(() => controller.abort(), REPLY_MS);
@@ -393,12 +409,15 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
       try {
         if (write(REPLY_LIMIT)) {
           await Promise.race([deps.addToReply(id, draft, write, controller.signal), late]);
+          if (block) {
+            placed.push({ id, block });
+          }
         }
       } catch (error) {
         deps.warn(`Sending a message without the block of ${id}: ${errorMessage(error)}`);
         tell(registration, {
           room: draft.room,
-          messageId: draft.prevMessageId ?? '',
+          messageId: (draft.kind === 'send' && draft.prevMessageId) || '',
           what: 'unadded',
         });
       } finally {
@@ -406,6 +425,17 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
         working.delete(controller);
       }
     }
+    return placed;
+  }
+
+  /** The plan, once the reply before the draft's message holds the blocks that go there. */
+  function place(draft: Draft, plan: Plan): Plan | Promise<Plan> {
+    const offers = (plan.composition ? sending.get(plan)?.offers : undefined)?.filter(
+      (offer) => offer.position === 'reply' && valid(offer, draft.room),
+    );
+    return (draft.kind === 'send' || draft.kind === 'reroll') && offers?.length
+      ? placeInReply(draft, offers).then((onReply) => Object.assign(plan, { onReply }))
+      : plan;
   }
 
   return {
@@ -454,19 +484,13 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
       const plan = () => planned(draft, draft.original);
       const loading = deps.loading?.();
       const made = loading ? loading.then(plan, plan) : plan();
-      const place = (ready: Plan): Plan | Promise<Plan> => {
-        const offers = (ready.composition ? sending.get(ready)?.offers : undefined)?.filter(
-          (offer) => offer.position === 'reply' && valid(offer, draft.room),
-        );
-        return draft.kind === 'send' && offers?.length
-          ? placeInReply(draft, offers).then(() => ready)
-          : ready;
-      };
       // After the listeners, whose texts for the reply may not be cut to the space left.
       const settled = waits.length ? Promise.all(waits).then(() => made) : made;
-      return settled instanceof Promise ? settled.then(place) : place(settled);
+      return settled instanceof Promise
+        ? settled.then((ready) => place(draft, ready))
+        : place(draft, settled);
     },
-    reroll: async (draft, base, asked) => planned(draft, base, asked),
+    reroll: async (draft, base, asked) => place(draft, await planned(draft, base, asked)),
     rerolling: (room, by) =>
       supporting(room).flatMap(({ id, contributor }) => {
         try {
@@ -527,7 +551,10 @@ export function createCoordinator(deps: CoordinatorDeps): Coordinator {
       if (!made || made.offers.every((offer) => valid(offer, made.draft.room))) {
         return plan;
       }
-      return leaving(made.draft, made.base, made.offers, made.problems);
+      return {
+        ...leaving(made.draft, made.base, made.offers, made.problems),
+        onReply: plan.onReply,
+      };
     },
     stop() {
       for (const { working } of registrations.values()) {

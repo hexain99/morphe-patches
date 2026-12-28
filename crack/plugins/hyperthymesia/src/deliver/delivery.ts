@@ -17,7 +17,10 @@
 // is, only when the chat's last message is the player's.
 //
 // A repair is a reroll the player starts from a continuity flag: it is given what a reroll is, with
-// the flagged entries ahead as automatic reminders, even in a chat whose rerolls otherwise get none.
+// the flagged entries ahead as automatic reminders.
+//
+// With the switch for it on, the reply before a message holds the message's block in its place, for a
+// send, a reroll, and an autoPlay alike, and the chat plugin takes it out at the same time.
 //
 // Sending reads only what is in memory and waits on nothing. Taking the block out can fail or come
 // late: a refused edit, or a reply written while the player is away, leaves the reminder in the
@@ -62,14 +65,11 @@ export interface Delivery {
   reroll(chatId: string): void;
   /** Crack took the reroll or the autoPlay, or refused it. */
   rerolled(chatId: string, by: 'reroll' | 'autoPlay', accepted: boolean): void;
-  /** Whether a stored message of the chat can be given picks for the next reroll of its reply. */
-  repicks(chatId: string): boolean;
-  /** Whether the chat's newest reply can be regenerated with entries it missed, which needs its permission for reminders. */
-  repairs(chatId: string): boolean;
+  /** Whether the chat's messages are given reminders now, also for a reroll of the reply to one. */
+  reminds(chatId: string): boolean;
   /**
    * The player asked to regenerate the newest reply with these entries, by node ID, too: the next
-   * reroll is given them ahead of what it recalls, even while rerolls get no reminders otherwise. A
-   * send before that reroll drops them.
+   * reroll is given them ahead of what it recalls. A send before that reroll drops them.
    */
   repair(chatId: string, nodeIds: ReadonlyArray<string>): void;
   /**
@@ -91,8 +91,8 @@ export interface DeliveryDeps {
   ours(chatId: string): boolean;
   /** Whether the chat uses this plugin and its player allowed reminders in its messages. */
   consented(chatId: string): boolean;
-  /** Whether the chat's rerolls get reminders too. */
-  rerolls(chatId: string): boolean;
+  /** Whether the reply before a message holds its reminders. */
+  inReply(): boolean;
   composer: Pick<Composer, 'state' | 'send' | 'remind'>;
   log: Pick<DeliveryLog, 'sent' | 'edited' | 'forget' | 'record'>;
   /** The note a message's reminders start with. */
@@ -143,8 +143,11 @@ function grouped(chips: ReadonlyArray<Chip>): Array<Chip> {
 
 const CLEANUP_FAILED =
   '기억을 메시지에서 지우지 못했습니다 — 보낸 메시지에 [OOC 기억]이 남아 있습니다. 메시지를 수정해 지울 수 있습니다.';
+const CLEANUP_FAILED_IN_REPLY =
+  '기억을 답변에서 지우지 못했습니다 — AI 답변에 [OOC 기억]이 남아 있습니다. 답변을 수정해 지울 수 있습니다.';
 const PICKS_LEFT_OUT = '고른 기억을 붙이지 못했습니다 — 메시지는 쓴 그대로 보냈습니다.';
 const REROLL_UNREMINDED = '기억을 메시지에 붙이지 못했습니다 — 기억 없이 다시 생성합니다.';
+const UNREMINDED = '기억을 붙이지 못했습니다 — 이번 답변은 기억 없이 생성합니다.';
 
 /** How long a reroll waits for its reminders at most. */
 const REROLL_WAIT_MS = 10_000;
@@ -219,8 +222,6 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
       }
       return chosen.length && blockText(chosen).length <= maxLength ? block(chatId, chosen) : null;
     };
-  const repicks = (chatId: string) => deps.consented(chatId) && deps.rerolls(chatId);
-  const repairs = (chatId: string) => deps.consented(chatId);
   function keep(
     chatId: string,
     messageId: string,
@@ -264,13 +265,12 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     const { chatId } = draft.room;
     const repaired = repairing.get(chatId) || [];
     repairing.delete(chatId);
-    const allowed = () => (repaired.length ? repairs(chatId) : repicks(chatId));
-    if (!allowed()) {
+    if (!deps.consented(chatId)) {
       return null;
     }
     return {
       chips: [],
-      current: allowed,
+      current: () => deps.consented(chatId),
       cleanup: 'firstChunk',
       wait: REROLL_WAIT_MS,
       async prepare() {
@@ -292,7 +292,7 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
           record?.excluded || [],
           repaired,
         );
-        if (!preview || !allowed()) {
+        if (!preview || !deps.consented(chatId)) {
           return () => null;
         }
         if (preview.problem) {
@@ -354,19 +354,18 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
       }
       // What the input holds: shown, and never sent from here.
       const { preview, editing } = deps.composer.state(chatId);
-      const shows =
-        draft.kind === 'edit'
-          ? editing === draft.messageId && repicks(chatId)
-          : editing === null && deps.consented(chatId);
-      return preview && shows ? offered(chatId, preview) : null;
+      const shows = editing === (draft.kind === 'edit' ? draft.messageId : null);
+      return preview && shows && deps.consented(chatId) ? offered(chatId, preview) : null;
     },
 
-    rerolls: (chatId, by) =>
-      by === 'reroll'
-        ? repicks(chatId) || (repairs(chatId) && repairing.has(chatId))
-        : repicks(chatId) && !deps.answered(chatId),
+    rerolls: (chatId, by) => deps.consented(chatId) && (by === 'reroll' || !deps.answered(chatId)),
 
-    block: (what) => deps.alert(what === 'unadded' ? REROLL_UNREMINDED : CLEANUP_FAILED),
+    block(what) {
+      const [unadded, stuck] = deps.inReply()
+        ? [UNREMINDED, CLEANUP_FAILED_IN_REPLY]
+        : [REROLL_UNREMINDED, CLEANUP_FAILED];
+      deps.alert(what === 'unadded' ? unadded : stuck);
+    },
 
     reroll(chatId) {
       given.delete(chatId);
@@ -386,9 +385,7 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
       );
     },
 
-    repicks,
-
-    repairs,
+    reminds: (chatId) => deps.consented(chatId),
 
     repair(chatId, entries) {
       repairing.set(chatId, entries);
@@ -396,7 +393,7 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
 
     confirmed(chatId, messageId, edit) {
       confirmed.delete(chatId);
-      if (!repicks(chatId)) {
+      if (!deps.consented(chatId)) {
         return;
       }
       const reminders = inChips(edit.preview);

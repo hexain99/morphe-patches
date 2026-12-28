@@ -12,6 +12,7 @@ import { installOldStoryPage } from './old-story-page.ts';
 import { installScrolledPress } from './scrolled-press.ts';
 import { installSeasonalIcons } from './seasonal-icons.ts';
 import { openSettings, storedSwitch } from './settings.ts';
+import { installSingleComment } from './single-comment.ts';
 import { installSvgParams } from './svg-params.tsx';
 import { installSwipeTabs } from './swipe-tabs.tsx';
 import { installThumbnailPreview } from './thumbnail-preview.tsx';
@@ -42,5 +43,6 @@ palace.plugin({
     installSvgParams(api);
     installComposerGuard(api);
     installScrolledPress(api);
+    installSingleComment(api);
   },
 });

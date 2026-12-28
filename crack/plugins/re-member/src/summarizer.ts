@@ -2,71 +2,31 @@
 // model: reads the cards and the turns to summarize, has the model write the cards anew, and stores
 // them at once or once the player has looked them over.
 //
-// Crack takes a rewritten card for free only until the player's next message (memory.ts), so the
-// plugin never writes outside that window: anything the player asks for that writes on in the chat
-// drops the draft and stops the work, the server is asked again right before each write, and while
-// cards are being stored the player's message waits for them. What the cards read before is kept
-// before the first write, so the player can put it back within the same window.
-import * as v from 'valibot';
+// Crack takes a rewritten card for free only until the player's next message (memory.ts). When the
+// player writes on in the chat, the draft is dropped and the work stops, except while cards are being
+// stored (replacement.ts), for which the player's message waits.
 import type { Ai } from '../../ai/src/api.ts';
 import type { Room } from '../../chat/src/api.ts';
 import type { CrackRequest } from '../../lib/crack-chat.ts';
 import type { StoredDocuments } from '../../lib/documents.ts';
 import { errorMessage } from '../../lib/util.ts';
-import { hasItems, memoriesOf, memoryPage, rewrite } from './memory.ts';
+import { hasItems, memoryPage } from './memory.ts';
 import { hasNote } from '../../lib/reply-notes.ts';
+import { createRecords } from './records.ts';
+import type { Backup } from './records.ts';
+import { createReplacement, mustBeFinished, same } from './replacement.ts';
+import type { Draft } from './replacement.ts';
 import { instructionsOf, ownOf, roomOf, SUMMARY, writerChoice } from './settings.ts';
 import type { Settings } from './settings.ts';
-import { CARD_NAMES, CARD_TYPES, cardsOf, countsOf, problemsOf, writeCards } from './summary.ts';
-import type { Card, Memories, Written } from './summary.ts';
+import { cardsOf, countsOf, problemsOf, writeCards } from './summary.ts';
+import type { Card, Written } from './summary.ts';
 import { checkpointFor, rangeOf } from './turns.ts';
-import type { Checkpoint } from './turns.ts';
 
 const TIMEOUT_MS = 180_000;
 const LONG_TERM = 10;
 const MOST_UPDATES = 6;
 
 const LEFT = '새 메시지를 보내 이번 요약의 무료 수정 기간이 끝났습니다.';
-const NOT_FREE =
-  '지금은 무료로 수정할 수 없습니다. 크랙이 요약한 뒤 다음 메시지를 보내기 전까지만 무료입니다.';
-const CHANGED = '카드가 달라졌습니다. 직접 편집한 내용이 덮이지 않도록 중단했습니다.';
-const UNFINISHED = '이 카드들의 저장이 중단된 기록이 있습니다. 먼저 원복해 주세요.';
-
-const writtenSchema = v.object({ title: v.string(), summary: v.string() });
-const checkpointSchema = v.union([
-  v.object({ after: v.string() }),
-  v.object({ start: v.literal(true) }),
-]);
-const backupSchema = v.object({
-  at: v.number(),
-  cards: v.array(
-    v.object({
-      type: v.picklist(CARD_TYPES),
-      id: v.string(),
-      before: writtenSchema,
-      after: writtenSchema,
-    }),
-  ),
-  previous: v.nullable(checkpointSchema),
-  next: checkpointSchema,
-  /** 'pending' from before the first card is written until all are read back. */
-  phase: v.picklist(['pending', 'complete', 'restored']),
-});
-export type Backup = v.InferOutput<typeof backupSchema>;
-
-/** What is kept of a chat between starts of the app. */
-const keptSchema = v.object({
-  checkpoint: v.nullable(checkpointSchema),
-  /** The turns whose replies came with an update of Crack's, newest first. */
-  updates: v.array(v.string()),
-  backup: v.optional(backupSchema),
-});
-type Kept = v.InferOutput<typeof keptSchema>;
-
-export interface Draft {
-  cards: ReadonlyArray<Card>;
-  next: Checkpoint;
-}
 
 export interface Status {
   title: string;
@@ -108,14 +68,9 @@ interface Session {
   job?: Job;
   /** Whether the player wrote on since the last update that this app saw. */
   left: boolean;
-  record?: Promise<Kept>;
 }
 
 const isAmong = (cards: ReadonlyArray<Card>, id: string) => cards.some((card) => card.id === id);
-/** Whether storing some of the cards was cut short, so that what they read first is only in the backup. */
-const isUnfinished = (backup: Backup | undefined, cards: ReadonlyArray<Card>) =>
-  backup?.phase === 'pending' && backup.cards.some(({ id }) => isAmong(cards, id));
-const same = (a: Written, b: Written) => a.title === b.title && a.summary === b.summary;
 
 export type Summarizer = ReturnType<typeof createSummarizer>;
 
@@ -138,28 +93,9 @@ export function createSummarizer(deps: SummarizerDeps) {
   const say = (chatId: string, title: string, detail = '', tone: Status['tone'] = 'plain') =>
     show(chatId, { status: { title, detail, tone } });
 
-  function recordOf(chatId: string): Promise<Kept> {
-    const session = sessionOf(chatId);
-    session.record ??= documents.read(`chat:${chatId}`).then(
-      (stored) => {
-        const record = stored
-          ? v.parse(keptSchema, JSON.parse(stored))
-          : { checkpoint: null, updates: [] };
-        show(chatId, { backup: record.backup ?? null });
-        return record;
-      },
-      (error: unknown) => {
-        session.record = undefined;
-        throw error;
-      },
-    );
-    return session.record;
-  }
-  async function keep(chatId: string, change: Partial<Kept>): Promise<void> {
-    const record = Object.assign(await recordOf(chatId), change);
-    show(chatId, { backup: record.backup ?? null });
-    await documents.write(`chat:${chatId}`, JSON.stringify(record));
-  }
+  const records = createRecords(documents, (chatId, { backup }) =>
+    show(chatId, { backup: backup ?? null }),
+  );
 
   /** Runs one piece of work for the chat at a time. Resolves to whether it was done. */
   async function run(
@@ -195,108 +131,6 @@ export function createSummarizer(deps: SummarizerDeps) {
     }
   }
 
-  const mustBeOpen = (chatId: string, free: boolean) => {
-    if (!free || sessionOf(chatId).left) {
-      throw new Error(NOT_FREE);
-    }
-  };
-
-  /** Crack's cards as they are now, while they are free to change. */
-  async function readCards(chatId: string, check: () => void): Promise<Memories> {
-    const memories = { shortTerm: [], relationship: [], goal: [] } as Record<
-      (typeof CARD_TYPES)[number],
-      Awaited<ReturnType<typeof memoriesOf>>['items']
-    >;
-    for (const type of CARD_TYPES) {
-      const { items, free } = await memoriesOf(request, chatId, type);
-      check();
-      mustBeOpen(chatId, free);
-      memories[type] = items;
-    }
-    return memories;
-  }
-
-  /**
-   * Stores the backup's cards as they were rewritten, or as they were before when `restore`, each
-   * only while Crack still has the other text, and reads all of them back. The caller keeps the
-   * player's message waiting.
-   */
-  async function store(chatId: string, cards: Backup['cards'], restore: boolean): Promise<void> {
-    const from = (card: Backup['cards'][number]) => (restore ? card.after : card.before);
-    const to = (card: Backup['cards'][number]) => (restore ? card.before : card.after);
-    for (const [at, card] of cards.entries()) {
-      const { items, free } = await memoriesOf(request, chatId, card.type);
-      if (!free) {
-        throw new Error(NOT_FREE);
-      }
-      const now = items.find(({ id }) => id === card.id);
-      if (!now || (!same(now, from(card)) && !same(now, to(card)))) {
-        throw new Error(CHANGED);
-      }
-      if (same(now, to(card))) {
-        continue;
-      }
-      say(
-        chatId,
-        restore ? '원본 복원 중' : '새 카드 저장 중',
-        `${CARD_NAMES[card.type]} · ${at + 1} / ${cards.length}`,
-      );
-      const { title, summary } = to(card);
-      await rewrite(
-        request,
-        chatId,
-        card.id,
-        card.type === 'goal' ? { summary } : { title, summary },
-      );
-    }
-    for (const type of CARD_TYPES) {
-      const { items } = await memoriesOf(request, chatId, type);
-      const wrong = cards.some(
-        (card) =>
-          card.type === type && !items.some((item) => item.id === card.id && same(item, to(card))),
-      );
-      if (wrong) {
-        throw new Error(
-          `저장된 ${CARD_NAMES[type]}의 제목 또는 본문이 다릅니다. 백업을 확인하세요.`,
-        );
-      }
-    }
-  }
-
-  /** Checks that nothing changed since the cards were read, then replaces them. */
-  async function replace(room: Room, { cards, next }: Draft, check: () => void): Promise<void> {
-    const { chatId } = room;
-    const wrong = cards.find((card) => problemsOf(card).length);
-    if (wrong) {
-      throw new Error(`${CARD_NAMES[wrong.type]} ${wrong.key} · ${problemsOf(wrong).join(' · ')}`);
-    }
-    const record = await recordOf(chatId);
-    if (isUnfinished(record.backup, cards)) {
-      throw new Error(UNFINISHED);
-    }
-    const now = await readCards(chatId, check);
-    if (
-      cards.some((card) => !now[card.type].some((i) => i.id === card.id && same(i, card.before)))
-    ) {
-      throw new Error(CHANGED);
-    }
-    const backup: Backup = {
-      at: Date.now(),
-      cards: cards.map(({ type, id, before, after }) => ({ type, id, before, after })),
-      previous: record.checkpoint,
-      next,
-      phase: 'pending',
-    };
-    await keep(chatId, { backup });
-    check();
-    mustBeOpen(chatId, true);
-    await storing(room, async () => {
-      await store(chatId, backup.cards, false);
-      await keep(chatId, { checkpoint: next, backup: { ...backup, phase: 'complete' } });
-    });
-    say(chatId, '교체 완료', `${countsOf(cards)} 대조 완료`, 'ok');
-  }
-
   /** Runs work that changes cards, for which the player's next message waits. */
   async function storing(room: Room, work: () => Promise<void>): Promise<void> {
     show(room.chatId, { busy: 'storing' });
@@ -311,6 +145,18 @@ export function createSummarizer(deps: SummarizerDeps) {
     }
   }
 
+  const replacement = createReplacement({
+    request,
+    records,
+    hasLeft: (chatId) => sessionOf(chatId).left,
+    storing,
+    progress: say,
+  });
+  async function replace(room: Room, draft: Draft, check: () => void): Promise<void> {
+    await replacement.replace(room, draft, check);
+    say(room.chatId, '교체 완료', `${countsOf(draft.cards)} 대조 완료`, 'ok');
+  }
+
   /** What the summary is written from. */
   async function read(room: Room, check: () => void) {
     const { chatId } = room;
@@ -318,8 +164,8 @@ export function createSummarizer(deps: SummarizerDeps) {
     if (!(await hasItems(request, chatId))) {
       throw new Error('이전 방식의 요약 메모리는 고칠 때마다 크래커가 들어 교체하지 않습니다.');
     }
-    const record = await recordOf(chatId);
-    const memories = await readCards(chatId, check);
+    const record = await records.read(chatId);
+    const memories = await replacement.readCards(chatId, check);
     const cards = cardsOf(memories);
     const { prefix } = deps.settings();
     const range = await rangeOf(request, chatId, {
@@ -358,9 +204,7 @@ export function createSummarizer(deps: SummarizerDeps) {
     };
     connection();
     const { record, range, sources } = await read(room, check);
-    if (isUnfinished(record.backup, sources.cards)) {
-      throw new Error(UNFINISHED);
-    }
+    mustBeFinished(record.backup, sources.cards);
     if (!range.count) {
       throw new Error(`새로 요약할 대화가 없습니다. ${range.note}`);
     }
@@ -422,19 +266,20 @@ export function createSummarizer(deps: SummarizerDeps) {
     },
     /** Reads what is kept of the chat, for a screen to show. */
     open: (chatId: string) =>
-      recordOf(chatId).catch((error: unknown) =>
-        say(chatId, '요약 기록을 읽지 못함', errorMessage(error), 'error'),
-      ),
+      records
+        .read(chatId)
+        .catch((error: unknown) =>
+          say(chatId, '요약 기록을 읽지 못함', errorMessage(error), 'error'),
+        ),
     /** Crack finished a reply that it updated the memory with. */
     async updated(room: Room, turnKey: string): Promise<void> {
       const { chatId } = room;
       sessionOf(chatId).left = false;
       const { mode } = ownOf(deps.settings(), chatId);
       try {
-        const { updates } = await recordOf(chatId);
-        await keep(chatId, {
+        await records.change(chatId, ({ updates }) => ({
           updates: [turnKey, ...updates.filter((key) => key !== turnKey)].slice(0, MOST_UPDATES),
-        });
+        }));
       } catch (error) {
         deps.warn(`Cannot keep the update of chat ${chatId}: ${errorMessage(error)}`);
       }
@@ -505,29 +350,15 @@ export function createSummarizer(deps: SummarizerDeps) {
     /** Puts back what the last replaced cards read before. */
     restore: (room: Room) =>
       run(room, 'reading', async (check) => {
-        const { chatId } = room;
-        const { backup, checkpoint } = await recordOf(chatId);
-        if (!backup || backup.phase === 'restored') {
-          throw new Error('원복할 백업이 없습니다.');
-        }
-        await readCards(chatId, check);
-        await storing(room, async () => {
-          await store(chatId, backup.cards, true);
-          // A range the player set since then stays.
-          const moved = JSON.stringify(checkpoint) !== JSON.stringify(backup.next);
-          await keep(chatId, {
-            checkpoint: moved ? checkpoint : backup.previous,
-            backup: { ...backup, phase: 'restored' },
-          });
-        });
-        say(chatId, '원복 완료', `${backup.cards.length}개 카드 대조 완료`, 'ok');
+        const count = await replacement.restore(room, check);
+        say(room.chatId, '원복 완료', `${count}개 카드 대조 완료`, 'ok');
       }),
     /** Has the next summary be of `count` turns, or start over from now for 0. */
     setCount: (room: Room, count: number) =>
       run(room, 'reading', async (check) => {
         const checkpoint = await checkpointFor(request, room.chatId, count);
         check();
-        await keep(room.chatId, { checkpoint });
+        await records.change(room.chatId, () => ({ checkpoint }));
         show(room.chatId, { draft: null });
         say(
           room.chatId,

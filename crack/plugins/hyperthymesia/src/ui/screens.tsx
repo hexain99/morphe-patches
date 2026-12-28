@@ -89,6 +89,9 @@ const EVERY_ROOM_NOTE = '입력창 위에 필요한 기억이 보이고, @로 �
 const CONSENT_LABEL = '메시지에 기억 붙여 보내기';
 const CONSENT_NOTE =
   '입력창 위의 기억을 [OOC 기억] 블록으로 붙여 보내고, 답변이 시작되면 원래 메시지로 되돌립니다.';
+const IN_REPLY_LABEL = 'AI의 직전 답변에 붙이기';
+const IN_REPLY_NOTE =
+  '기억을 내 메시지가 아니라 AI의 직전 답변 뒤에 붙입니다. 메시지 글자 수를 쓰지 않고, 답변이 시작되면 지웁니다.';
 const CHECK_LABEL = '연결된 기억은 판단 모델로 확인';
 const CHECK_NOTE =
   '쓰던 메시지를 판단 모델로 보내, 연결된 기억 중 관계있는 것만 입력창 위에 보입니다.';
@@ -113,8 +116,6 @@ const REPLY_CHECK_LACKS = {
   ai: 'AI 플러그인이 없는 앱이라 쓸 수 없습니다.',
   decider: 'API 키가 있는 판단 모델 연결이 없습니다. 아래 판단 모델에서 고르면 켤 수 있습니다.',
 };
-const REROLL_LABEL = '다시 생성에도 기억 붙이기';
-const REROLL_NOTE = '다시 생성할 때도 메시지에 맞는 기억을 다시 찾아 붙입니다.';
 const LEARN_LABEL = '대화에서 배우기';
 const LEARN_NOTE =
   '끝난 턴을 고른 AI 연결에 보내 인물, 사건, 약속을 이 기기에 적어 둡니다. 요청마다 그 연결의 요금이나 한도가 쓰입니다.';
@@ -2720,7 +2721,7 @@ function Shared(props: SharedParams & { visits: number }) {
   const chosen = useLearnModel(app);
   const byDefault = useStored(app.choices, () => app.choices.byDefault());
   const consented = useStored(app.consents, () => app.consents.common());
-  const rerolling = useStored(app.rerolls, () => app.rerolls.common());
+  const inReply = useStored(app.inReply, () => app.inReply.common());
   const checking = useStored(app.recallChecks, () => app.recallChecks.common());
   const replyRecalling = useStored(app.replyRecalls, () => app.replyRecalls.common());
   const replyChecking = useStored(app.replyChecks, () => app.replyChecks.common());
@@ -2747,7 +2748,7 @@ function Shared(props: SharedParams & { visits: number }) {
   )?.pack;
   const where = found ? (found.cloud ? 'cloud' : 'device') : null;
   const toggle =
-    (store: Pick<App['rerolls'], 'setCommon'>) =>
+    (store: Pick<App['consents'], 'setCommon'>) =>
     (on: boolean): void =>
       act(() => store.setCommon(on));
   const learnEvery = (on: boolean) =>
@@ -2801,10 +2802,10 @@ function Shared(props: SharedParams & { visits: number }) {
           onValueChange={toggle(app.consents)}
         />
         <Switch
-          label={REROLL_LABEL}
-          description={REROLL_NOTE}
-          value={rerolling}
-          onValueChange={toggle(app.rerolls)}
+          label={IN_REPLY_LABEL}
+          description={IN_REPLY_NOTE}
+          value={inReply}
+          onValueChange={toggle(app.inReply)}
         />
         <Switch
           label={CHECK_LABEL}

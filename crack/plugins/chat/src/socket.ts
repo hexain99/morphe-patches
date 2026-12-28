@@ -161,6 +161,8 @@ interface Send {
         at: 'out';
         text: string;
         attempt: Attempt | undefined;
+        /** The blocks the reply before the message holds for it. */
+        onReply: Plan['onReply'];
         exchange: Exchange;
       }
     | { at: 'over' };
@@ -243,6 +245,7 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
       text: composition?.text ?? send.original,
       attempt:
         plan && composition?.blocks.length ? { composition, cleanup: plan.cleanup } : undefined,
+      onReply: plan?.onReply ?? [],
       exchange: deps.messages.sending(send.room),
     };
     const { chatId } = send.room;
@@ -276,7 +279,9 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
   }
 
   const blocksOut = () =>
-    [...out.values()].some((waiting) => waiting.some((send) => send.phase.attempt));
+    [...out.values()].some((waiting) =>
+      waiting.some(({ phase }) => phase.attempt || phase.onReply.length),
+    );
 
   /** draining → stopped. */
   function drained(): void {
@@ -350,7 +355,7 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
       return;
     }
     const send = waiting[at];
-    const { attempt, exchange } = send.phase;
+    const { attempt, onReply, exchange } = send.phase;
     over(send, 'stored');
     guarded('a stored message', () =>
       deps.messages.stored(
@@ -360,7 +365,7 @@ export function createSocketHooks(deps: SocketDeps): SocketHooks {
         attempt && { original: send.original, ...attempt },
       ),
     );
-    for (const placed of attempt?.composition.blocks ?? []) {
+    for (const placed of [...(attempt?.composition.blocks ?? []), ...onReply]) {
       try {
         placed.block.stored?.({ kind: 'send', messageId });
       } catch (error) {

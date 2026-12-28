@@ -19,6 +19,14 @@ export interface PluginStatus {
   bytecodeVersion: number;
 }
 
+/** A file in the device's Download folder. */
+export interface SavedFile {
+  /** Where it is, for showing to the user. */
+  place: string;
+  /** Its content URI, which openFile and shareFile take. */
+  uri: string;
+}
+
 /** A value SQLite stores or returns. Booleans are stored as 1 and 0, and blobs are ArrayBuffers. */
 export type SqlValue = string | number | boolean | null | ArrayBuffer;
 
@@ -62,9 +70,13 @@ export interface CrackBridge extends HybridObject<{ android: 'c++' }> {
   saveTextToDownloads(name: string, text: string, mimeType?: string): Promise<string>;
   /**
    * Copies a file to the device's Download folder under that name and deletes the original, for a
-   * file too large to pass as one text. Answers where it is, as saveTextToDownloads does.
+   * file too large to pass as one text.
    */
-  moveFileToDownloads(path: string, name: string, mimeType: string): Promise<string>;
+  moveFileToDownloads(path: string, name: string, mimeType: string): Promise<SavedFile>;
+  /** Opens a file in an app for its type, which the user picks when there are several. Leaves out Android's HTML Viewer, which runs no JavaScript. */
+  openFile(uri: string, mimeType: string): Promise<void>;
+  /** Opens Android's share sheet with a file. */
+  shareFile(uri: string, mimeType: string): Promise<void>;
 
   pluginStatus(): Promise<PluginStatus>;
   /** Downloads a plugin, keeping it only with that SHA-256 and the app's bytecode version. Answers its size. */

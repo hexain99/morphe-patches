@@ -78,7 +78,7 @@ palace.plugin({
     onCleanup(
       outgoing.contribute('hyperthymesia', {
         name: UI_TITLE,
-        position: () => 'after',
+        position: () => (app.inReply.common() ? 'reply' : 'after'),
         // A character chat's messages are on another API, which this plugin does not read.
         supports: (room) => room.kind === 'episode',
         // A chat that allowed reminders before it had a switch in the chat plugin keeps sending them.
@@ -88,6 +88,7 @@ palace.plugin({
           const stops = [
             app.consents.onChange(() => invalidate(null)),
             app.choices.onChange(() => invalidate(null)),
+            app.inReply.onChange(() => invalidate(null)),
             app.composer.onChange(() => invalidate(null)),
             app.learner.onChange(() => invalidate(null)),
             app.semantic?.onChange(() => invalidate(null)) ?? (() => {}),

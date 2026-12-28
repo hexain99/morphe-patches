@@ -1,6 +1,6 @@
 // Saves a chat as one HTML file that reads and edits it in any browser. A port of the userscript
 // "C4 · Crack Chat arChiving Cabinet" 1.0.2 for crack.wrtn.ai: the same choices, and the same file,
-// with the userscript's own reader in it (upstream/reader.ts).
+// with the userscript's own reader in it (reader.ts).
 //
 // The settings screens of story and character chats get a row "대화 HTML로 보관", which opens the
 // screen that saves the chat. README.md says what differs from the userscript.

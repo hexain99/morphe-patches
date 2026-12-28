@@ -100,7 +100,7 @@ export type Block = Readonly<{
   chips: ReadonlyArray<Chip>;
   /**
    * Called at most once: after the message this block went out with is stored, or after Crack took
-   * the reroll this block was written onto its message for.
+   * the reroll this block was written for, also when the reply before the message holds the block.
    */
   stored?: (receipt: Receipt) => void;
 }>;
@@ -125,7 +125,7 @@ export type Snapshot = Readonly<{
   chips: ReadonlyArray<Chip>;
   /** Whether the snapshot still holds: the room's permission was not interrupted and its input did not change. */
   current: () => boolean;
-  /** Read as the message leaves, after `prepare`. */
+  /** Read as the message leaves, after `prepare`. The chat's screen never shows a block that leaves at the 'firstChunk'. */
   cleanup: 'firstChunk' | 'keep' | Readonly<{ afterTurns: number }>;
   /** The block of the player's picks alone. Its space is reserved before any plugin's turn. */
   minimum?: Block;
@@ -143,11 +143,10 @@ export interface Contributor {
   /** The name the player knows the plugin by. */
   name: string;
   /**
-   * Where the block goes: before or after what the player typed, or after the chat's last reply,
-   * which has room for far more and holds the block until the answer starts, whatever `cleanup` says.
-   * The space there is what the reply and `addToReplies` leave. No reroll is given a block for the
-   * reply, and `minimum` does not count for one. Asked with `snapshot`, and again once the
-   * snapshot's `prepare` is done.
+   * Where the block goes: before or after what the player typed, or after the reply the message
+   * answers, which has room for far more and holds the block until the answer starts, whatever
+   * `cleanup` says. The space there is what the reply and `addToReplies` leave, and `minimum` does
+   * not count for it. Asked with `snapshot`, and again once the snapshot's `prepare` is done.
    */
   position: (room: Room) => 'before' | 'after' | 'reply';
   /**
@@ -169,7 +168,7 @@ export interface Contributor {
   /**
    * That the plugin's block went wrong in a stored message: 'stuck' when it could not be taken out
    * as its `cleanup` said and is still there, and 'unadded' when it could not be written onto the
-   * message for a reroll, or onto the last reply for a message, which then goes out without it.
+   * message for a reroll, or onto the reply before a message, which then goes out without it.
    */
   edited?: (event: Readonly<{ room: Room; messageId: string; what: 'stuck' | 'unadded' }>) => void;
   /** Takes one chip out of the draft the input holds. Without it, the plugin's chips cannot be taken out. */
@@ -213,7 +212,7 @@ export interface Chat {
    * has room for far more than the message. For a listener of `onSend`, whose promise keeps the
    * message until this resolves. The text is a block with the cleanup 'firstChunk': it leaves when the
    * story starts its reply, also after the app was closed or the plugin stopped, and `typed` and
-   * `shown` give the reply without it. Rejects with a reason for the player when a reply cannot be
+   * the chat's screen give the reply without it. Rejects with a reason for the player when a reply cannot be
    * edited or `signal` aborts, and then no reply keeps the text.
    */
   addToReplies: (
@@ -250,12 +249,6 @@ export interface Chat {
    * Also answers for a message a branch copied, while it reads exactly as the chat it came from has it.
    */
   typed: (room: Room, messageId: string, content: string) => string | undefined;
-  /**
-   * What the room's screen shows in place of `content` while the message holds a block that leaves
-   * with the reply: the message without such blocks. Undefined for any other text. `onChange` tells
-   * when the answer for a room's messages changes.
-   */
-  shown: (room: Room, messageId: string, content: string) => string | undefined;
 }
 
 /** The longest a reply is made, in UTF-16 units, with what a plugin adds. Crack's server takes longer edits, up to a length that is not known. */

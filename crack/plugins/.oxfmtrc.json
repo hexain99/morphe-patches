@@ -6,7 +6,6 @@
     "*.hbs",
     "*/src/migrations.ts",
     "lore-injector/src/upstream/prompts.ts",
-    "chat-archive/src/upstream/reader.ts",
     "usernote-ai/src/prompts.ts",
     "*/drizzle/**",
     "**/fixtures/**",

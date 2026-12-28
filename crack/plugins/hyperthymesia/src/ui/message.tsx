@@ -14,9 +14,6 @@
 // gets the records of the chat it was made from; the messages of one made elsewhere show none.
 // Tapping a pill opens the dialog a chip in the composer opens, with what the message went out with.
 //
-// The row also shows a message as typed while Crack still stores it with its `[OOC 기억]` block: from
-// the moment the message is stored until the edit that takes the block out has answered.
-//
 // A reply the continuity check flagged (check/continuity.ts) gets one pill under its text, or under its bubble, while the
 // reply still reads as it was checked. It opens to the sentence and the memory it contradicts, and
 // can be dismissed there. The flag is in memory only, so it is gone after a restart.
@@ -29,7 +26,6 @@
 // Under a row, in both layouts and outside what Crack draws of the message, a line each names the changes
 // to the chat's memories that happened after it (room/timeline.ts), but for the learning runs. A line
 // opens its step in the change history. A row with more than STEPS_SHOWN folds them into one line.
-import { storyRoom } from '../app.ts';
 import type { App } from '../app.ts';
 import type { Flag } from '../check/continuity.ts';
 import { statement } from '../compose/recall.ts';
@@ -83,7 +79,7 @@ const FLAG_LABEL = '연속성 확인 · 1';
 const FLAG_NOTE =
   '판단 모델이 이 문장이 기억과 어긋난다고 보았습니다. 이야기가 실제로 바뀐 것일 수도 있으니 직접 확인해 주세요.';
 const REPAIR_LABEL = '기억 붙여 다시 생성';
-const REPAIR_NOTE = `${REPAIR_LABEL}하면 이 기억을 메시지에 붙여 답변을 다시 생성합니다.`;
+const REPAIR_NOTE = `${REPAIR_LABEL}하면 이 기억을 붙여 답변을 다시 생성합니다.`;
 /** Crack's limit of replies to one message, and what its reroll button says past it (modules 8158 and 8144). */
 const REPLIES_PER_MESSAGE = 5;
 const TOO_MANY_REPLIES = '리롤 횟수를 초과했습니다';
@@ -109,7 +105,7 @@ function inspectFlag(
   replies: number,
 ): void {
   const { Typo, View, showDialog } = crack();
-  const repairs = reroll !== undefined && app.delivery.repairs(chatId);
+  const repairs = reroll !== undefined && app.delivery.reminds(chatId);
   const part = (label: string, text: string) => (
     <View gap={4}>
       <Typo size="xs" fontColor="mutedForeground">
@@ -271,18 +267,6 @@ export function installMessageUi(app: App): () => void {
       const chatId = useChatIdOfScreen();
       const message = props.messageGroup.find(({ role }) => role === 'user');
       const messageId = message ? message._id : null;
-      // The row also takes what editing and copying start from out of its messages, so they get the typed text too.
-      const typed = useStored(app.messages, () =>
-        chatId !== null && message
-          ? app.messages?.shown(storyRoom(chatId), message._id, message.content ?? '')
-          : undefined,
-      );
-      const messageGroup =
-        typed !== undefined
-          ? props.messageGroup.map((each) =>
-              each._id === messageId ? { ...each, content: typed } : each,
-            )
-          : props.messageGroup;
       const reminders = useStored(app.deliveries, () =>
         chatId !== null && messageId !== null
           ? app.deliveries.reminders(chatId, messageId)
@@ -310,7 +294,7 @@ export function installMessageUi(app: App): () => void {
                 : NONE
             }
           >
-            <EpisodeChatMessage {...props} messageGroup={messageGroup} />
+            <EpisodeChatMessage {...props} />
           </Sent.Provider>
           {chatId === null ? null : (
             <ErrorBoundary fallback={null}>

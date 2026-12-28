@@ -73,12 +73,16 @@ function daysLeft(time: number): number {
 
 const leftText = (days: number) => (days ? `${formatCount(days)}일 남음` : '오늘');
 
-/** What expires on each day, in the order of the grants. */
+/** What expires on each day, and how many its grants gave, in the order of the grants. */
 function byDay(grants: ReadonlyArray<Grant>) {
-  const days = new Map<number, { until: number; total: number; titles: Set<string> }>();
-  for (const { until, title, total } of grants) {
+  const days = new Map<
+    number,
+    { until: number; received: number; total: number; titles: Set<string> }
+  >();
+  for (const { until, title, received, total } of grants) {
     const left = daysLeft(until);
-    const day = days.get(left) ?? { until, total: 0, titles: new Set() };
+    const day = days.get(left) ?? { until, received: 0, total: 0, titles: new Set() };
+    day.received += received;
     day.total += total;
     day.titles.add(title);
     days.set(left, day);
@@ -182,7 +186,7 @@ function Chart(props: { period: Period; bars: ReadonlyArray<Bar> }) {
   );
 }
 
-/** A name with its crackers and a line as long as its share of the most expensive one. */
+/** A name with its crackers and a line filled up to the share, from 0 to 1. */
 function AmountRow(props: { label: string; note: string; total: number; share: number }) {
   const { Typo, View } = crack();
   return (
@@ -323,19 +327,17 @@ export function spendingScreens(store: SpendingStore) {
     );
   }
 
-  /** What expires on each day, the soonest first. */
+  /** What expires on each day, the soonest first, with a line for how much of it is left. */
   function ExpiryRows({ grants }: { grants: ReadonlyArray<Grant> }) {
-    const days = byDay(grants);
-    const most = days.reduce((max, [, { total }]) => Math.max(max, total), 0);
     return (
       <Fragment>
-        {days.map(([left, { until, total, titles }]) => (
+        {byDay(grants).map(([left, { until, received, total, titles }]) => (
           <AmountRow
             key={left}
             label={expiryText(until)}
             note={`${leftText(left)} · ${[...titles].join(', ')}`}
             total={total}
-            share={total / most}
+            share={total / received}
           />
         ))}
       </Fragment>

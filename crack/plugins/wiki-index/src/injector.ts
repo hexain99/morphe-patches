@@ -117,10 +117,25 @@ export function createInjector(deps: {
     return historyOf(rows, count, chosen);
   }
 
-  const wholeOf = (work: Work, rule: string): Selection => ({
-    extra: wrap(fullText(work), rule),
-    chosen: [],
-  });
+  /** How the wiki goes with a message of the chat, by the player's choices. */
+  function policyOf(work: Work, story: string, chatId: string) {
+    const settings = deps.settings();
+    const { mode, spoilers, spread } = choiceOf(settings, chatId);
+    const rule = ruleOf(settings, story);
+    return {
+      mode,
+      spread,
+      rule,
+      budget: settings.budget,
+      /** How many of the latest messages `select` is to be given. */
+      recent: mode === 'full' ? 0 : settings.recent,
+      /** What goes with the message. The whole wiki does whatever its length. */
+      select: (message: string, history: ReadonlyArray<string>, budget: number): Selection =>
+        mode === 'full'
+          ? { extra: wrap(fullText(work), rule), chosen: [] }
+          : choose(indexOf(work, spoilers), message, history, budget, rule),
+    };
+  }
 
   /** Adds the wiki. Resolves to what went, or to why nothing did. Rejects when something failed. */
   async function add(
@@ -137,10 +152,8 @@ export function createInjector(deps: {
       }
       return nothing('불러온 위키 없음');
     }
-    const settings = deps.settings();
-    const { mode, spoilers, spread } = choiceOf(settings, chatId);
-    const rule = ruleOf(settings, story);
-    const problem = ruleProblem(settings, story, mode);
+    const { mode, spread, rule, budget, recent, select } = policyOf(work, story, chatId);
+    const problem = ruleProblem(deps.settings(), story, mode);
     if (problem) {
       throw new Error(problem);
     }
@@ -156,30 +169,25 @@ export function createInjector(deps: {
     if (hasNote(reply.content)) {
       throw new Error('직전 답변에 이전 참고문이 남아 있습니다.');
     }
-    let selection: Selection;
-    let items: ReadonlyArray<Addition> | null;
-    if (mode === 'full') {
-      selection = wholeOf(work, rule);
-      items = placeWhole(fullText(work), rule, replies, spread);
-      if (!items) {
-        throw new Error(
-          spread
-            ? '최근 답변들에 위키 전체를 넣을 공간이 부족합니다.'
-            : '직전 답변에 위키 전체를 넣을 공간이 부족합니다.',
-        );
+    const history = await recentOf(chatId, page, recent, chosen);
+    const pick = (most: number) => select(message, history, most);
+    const selection = pick(Math.min(budget, roomOf(reply)));
+    if (!selection.extra) {
+      if (pick(REPLY_LIMIT).extra) {
+        throw new Error('직전 답변에 위키를 넣을 공간이 부족합니다.');
       }
-    } else {
-      const index = indexOf(work, spoilers);
-      const history = await recentOf(chatId, page, settings.recent, chosen);
-      const pick = (budget: number) => choose(index, message, history, budget, rule);
-      selection = pick(Math.min(settings.budget, roomOf(reply)));
-      if (!selection.extra) {
-        if (pick(REPLY_LIMIT).extra) {
-          throw new Error('직전 답변에 위키를 넣을 공간이 부족합니다.');
-        }
-        return nothing('관련 대목 없음');
-      }
-      items = [{ messageId: reply.id, text: selection.extra.trim() }];
+      return nothing('관련 대목 없음');
+    }
+    const items: ReadonlyArray<Addition> | null =
+      mode === 'full'
+        ? placeWhole(fullText(work), rule, replies, spread)
+        : [{ messageId: reply.id, text: selection.extra.trim() }];
+    if (!items) {
+      throw new Error(
+        spread
+          ? '최근 답변들에 위키 전체를 넣을 공간이 부족합니다.'
+          : '직전 답변에 위키 전체를 넣을 공간이 부족합니다.',
+      );
     }
     await deps.addToReplies(chatId, items, signal);
     const added = items.map((item) => item.text).join('');
@@ -207,16 +215,9 @@ export function createInjector(deps: {
       if (!work) {
         throw new Error('먼저 위키를 불러와 주세요.');
       }
-      const settings = deps.settings();
-      const { mode, spoilers } = choiceOf(settings, chatId);
-      const rule = ruleOf(settings, story);
-      if (mode === 'full') {
-        return wholeOf(work, rule);
-      }
-      const history = settings.recent
-        ? await recentOf(chatId, await pageOf(chatId), settings.recent)
-        : [];
-      return choose(indexOf(work, spoilers), message, history, settings.budget, rule);
+      const { budget, recent, select } = policyOf(work, story, chatId);
+      const history = recent ? await recentOf(chatId, await pageOf(chatId), recent) : [];
+      return select(message, history, budget);
     },
     last: (chatId) => last.get(chatId),
     onChange(listener) {

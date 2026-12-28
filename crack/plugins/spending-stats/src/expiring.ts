@@ -14,6 +14,8 @@ export interface Grant {
   /** When they expire. */
   until: number;
   title: string;
+  received: number;
+  /** How many are left: all of them, until what was spent is taken off. */
   total: number;
   paid: boolean;
 }

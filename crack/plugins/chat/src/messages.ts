@@ -10,10 +10,13 @@
 //   message it answers, and their new blocks take the place of their old ones. The blocks of the
 //   other plugins stay as they are, and a reroll counts as no turn.
 // - A reply of the story has room for far more than a message, so a plugin can have the chat's last
-//   replies hold its text for the message going out. That text is a block of the reply's record, whose
-//   `original` is the reply as the story wrote it, and leaves with the first piece of the next reply.
+//   replies hold its text for the message going out, or the reply before a message for a reroll.
+//   That text is a block of the reply's record, whose `original` is the reply as the story wrote
+//   it, and leaves with the first piece of the next reply.
 // - Other plugins ask what the player typed for a stored message, and the chat's screen what to
-//   show in place of a message whose block leaves with the reply.
+//   show in place of a message whose block leaves with the reply (shown.tsx). The screen gets an
+//   edited message's new text only after the record has changed, and a read of the chat that began
+//   before the edit brings the old one back, so the old text is kept until the player's next message.
 //
 // Crack says that a message is stored, that its reply has started, and that its reply is written
 // in any order, and names the message only in the first. So each message that goes out is followed
@@ -56,9 +59,9 @@
 // whether its plugin is switched on or even running does not matter for that.
 import type { AbortSignalLike } from '@azure/abort-controller';
 import { REPLY_LIMIT } from './api.ts';
-import type { Addition, Block, Draft, Receipt, Room, Snapshot } from './api.ts';
+import type { Addition, Block, Receipt, Room, Snapshot } from './api.ts';
 import { assemble, SEPARATOR } from './compose.ts';
-import type { Plan } from './coordinator.ts';
+import type { Answering, Plan } from './coordinator.ts';
 import { isEventMessage, lastOfPlayer } from '../../lib/crack-chat.ts';
 import { errorMessage } from '../../lib/util.ts';
 
@@ -142,7 +145,7 @@ export interface MessagesDeps {
   /** The plugins switched on in the room that add to the message a reroll or an autoPlay answers. */
   rerolling(room: Room, by: 'reroll' | 'autoPlay'): ReadonlyArray<string>;
   /** The plan `asked` make for a reroll's draft, for a message that already reads `base`, as it may be written now. */
-  plan(draft: Draft, base: string, asked: ReadonlyArray<string>): Promise<Plan>;
+  plan(draft: Answering, base: string, asked: ReadonlyArray<string>): Promise<Plan>;
   /** Tells a plugin what went wrong with its block. */
   tell(pluginId: string, event: { room: Room; messageId: string; what: Outcome }): void;
   warn(message: string): void;
@@ -180,11 +183,13 @@ export interface Messages {
     additions: ReadonlyArray<Addition>,
     signal: AbortSignalLike,
   ): Promise<void>;
-  /** `addToReplies` for the one reply a message going out answers: `prevMessageId`, or the chat's newest message. */
-  addToLastReply(
+  /**
+   * `addToReplies` for the one reply the draft's message answers: for a message going out
+   * `prevMessageId` or the chat's newest message, and for a reroll the one before its message.
+   */
+  addToReplyBefore(
     pluginId: string,
-    room: Room,
-    prevMessageId: string | undefined,
+    draft: Answering,
     write: Write,
     signal: AbortSignalLike,
   ): Promise<void>;
@@ -218,12 +223,16 @@ export interface Messages {
     messageId: string,
     content: string,
   ): { typed: string; plugins: ReadonlyArray<string> } | undefined;
-  /** What the player typed for the chat's message, also for one a branch copied that still reads as the record of another chat. */
+  /**
+   * What the player typed for the chat's message, also for one a branch copied that still reads as
+   * the record of another chat, and for the text a read brings that began before blocks were taken out.
+   */
   typed(room: Room, messageId: string, content: string): string | undefined;
   /**
    * What the chat shows in place of `content` for a message whose block leaves with the reply: the
-   * message without such blocks, until they are out. Undefined for any other text, and once taking
-   * them out has failed, so what stays in the message shows.
+   * message without such blocks, also while the chat still has the text from before they were taken
+   * out. Undefined for any other text, and once taking them out has failed, so what stays in the
+   * message shows.
    */
   shown(room: Room, messageId: string, content: string): string | undefined;
   /** Calls back with the room of a record that changed. Returns the undo. */
@@ -246,6 +255,12 @@ const assembled = (original: string, blocks: ReadonlyArray<Held>) =>
     })),
   );
 const withReply = (block: Held) => block.cleanup === 'firstChunk';
+/** The message without the blocks that leave with the reply, which the chat never shows. */
+const visible = (original: string, blocks: ReadonlyArray<Held>) =>
+  render(
+    original,
+    blocks.filter((block) => !withReply(block)),
+  );
 const expired = ({ cleanup, turns }: Held) =>
   typeof cleanup === 'object' && turns >= cleanup.afterTurns;
 const ahead = (block: Held) => block.turns < 0;
@@ -282,12 +297,17 @@ export function createMessages(deps: MessagesDeps): Messages {
   const turns = new Map<string, number>();
   /** By `refKey`, what resolves when the work on it so far is done. */
   const working = new Map<string, Promise<void>>();
-  /** Per chat with a reroll out: the message it answers and the blocks it was given, until Crack answers. */
-  const rerolls = new Map<string, { messageId: string; added: ReadonlyArray<[Held, Block]> }>();
+  /** Per chat with a reroll out: the message it answers, the blocks that was given, and those the reply before it holds, until Crack answers. */
+  const rerolls = new Map<
+    string,
+    { messageId: string; added: ReadonlyArray<[Held, Block]>; onReply: Plan['onReply'] }
+  >();
   /** By `refKey`, the messages that an edit has failed for since the last one Crack took and the player's last message in their chat. */
   const failing = new Set<string>();
   /** False until the stored records are read, and for good when they cannot be: nothing is written over them. */
   let writable = false;
+  /** By `refKey`, the text a message had before blocks were taken out of it since the player's last message, what shows in its place, and what it was made from. */
+  const replaced = new Map<string, { text: string; by: string; original: string }>();
   let writing: Promise<unknown> = Promise.resolve();
 
   const loaded = deps.store.read().then(
@@ -423,6 +443,11 @@ export function createMessages(deps: MessagesDeps): Messages {
           });
         }
       }
+      replaced.set(key, {
+        text: found.text,
+        by: visible(found.original, blocks),
+        original: found.original,
+      });
       deps.show(room, messageId, text);
       if (blocks.length) {
         store({ ...found, blocks, text, attempts: 0 });
@@ -506,6 +531,7 @@ export function createMessages(deps: MessagesDeps): Messages {
     pluginId: string,
     write: Write,
     signal: AbortSignalLike,
+    turns: number,
   ): Promise<string> {
     let problem = UNHELD;
     await next(ref, async (store) => {
@@ -525,7 +551,7 @@ export function createMessages(deps: MessagesDeps): Messages {
       }
       const blocks: ReadonlyArray<Held> = [
         ...others,
-        { pluginId, position: 'after', text, cleanup: 'firstChunk', turns: AHEAD },
+        { pluginId, position: 'after', text, cleanup: 'firstChunk', turns },
       ];
       const tried = { blocks, text: render(original, blocks) };
       // Stored before the edit, so that an app that closes in between still knows what to take out.
@@ -551,6 +577,7 @@ export function createMessages(deps: MessagesDeps): Messages {
     room: Room,
     writes: ReadonlyArray<[messageId: string, write: Write]>,
     signal: AbortSignalLike,
+    turns = AHEAD,
   ): Promise<void> {
     await loaded;
     if (!writable) {
@@ -559,7 +586,7 @@ export function createMessages(deps: MessagesDeps): Messages {
     const holding: Array<MessageRef> = [];
     for (const [messageId, write] of writes) {
       const ref: MessageRef = { room, messageId };
-      const problem = await hold(ref, pluginId, write, signal);
+      const problem = await hold(ref, pluginId, write, signal, turns);
       if (!problem) {
         holding.push(ref);
       }
@@ -610,6 +637,8 @@ export function createMessages(deps: MessagesDeps): Messages {
         render(original, staying),
         asked,
       );
+      const { onReply } = plan;
+      rerolls.set(keyOf(room), { messageId, added: [], onReply });
       const added = (plan.composition?.blocks ?? []).map((placed): [Held, Block] => [
         {
           pluginId: placed.id,
@@ -644,21 +673,14 @@ export function createMessages(deps: MessagesDeps): Messages {
           });
           return;
         }
-        deps.show(
-          room,
-          messageId,
-          render(
-            original,
-            blocks.filter((block) => !withReply(block)),
-          ),
-        );
+        deps.show(room, messageId, visible(original, blocks));
       }
       if (blocks.length) {
         store({ room, messageId, original, blocks, text, tried: null, attempts: 0 });
       } else if (own) {
         forget(own);
       }
-      rerolls.set(keyOf(room), { messageId, added });
+      rerolls.set(keyOf(room), { messageId, added, onReply });
     });
   }
 
@@ -669,16 +691,22 @@ export function createMessages(deps: MessagesDeps): Messages {
       return exchange;
     },
 
-    async addToLastReply(pluginId, room, prevMessageId, write, signal) {
+    async addToReplyBefore(pluginId, draft, write, signal) {
+      const { room } = draft;
       // An event's direction is listed as a message of its own after the reply that holds it.
       const recent = (await deps.recent(room)).filter(({ kind }) => kind !== 'eventDirection');
-      const reply = prevMessageId
-        ? recent.find(({ id }) => id === prevMessageId)
-        : recent[recent.length - 1];
+      const at =
+        draft.kind === 'reroll'
+          ? recent.findIndex(({ id }) => id === draft.messageId) - 1
+          : draft.prevMessageId
+            ? recent.findIndex(({ id }) => id === draft.prevMessageId)
+            : recent.length - 1;
+      const reply = at < 0 ? undefined : recent[at];
       if (reply?.role !== 'assistant' || isEventMessage(reply)) {
         throw new Error(NO_REPLY);
       }
-      await holdAll(pluginId, room, [[reply.id, write]], signal);
+      const turns = draft.kind === 'reroll' ? 0 : AHEAD;
+      await holdAll(pluginId, room, [[reply.id, write]], signal, turns);
     },
 
     addToReplies: (pluginId, room, additions, signal) =>
@@ -699,6 +727,7 @@ export function createMessages(deps: MessagesDeps): Messages {
     },
 
     turn(room, messageId) {
+      replaced.clear();
       turns.set(keyOf(room), (turns.get(keyOf(room)) ?? 0) + 1);
       const changed: Array<Tracked> = [];
       for (const record of of(room)) {
@@ -809,23 +838,26 @@ export function createMessages(deps: MessagesDeps): Messages {
       if (!decided) {
         return;
       }
-      const { messageId, added } = decided;
+      const { messageId, added, onReply } = decided;
       const given = new Set(added.map(([held]) => held.pluginId));
       if (!accepted) {
         void takeOut({ room, messageId }, (block) => given.has(block.pluginId));
-        return;
-      }
-      if (!records.has(refKey({ room, messageId }))) {
+        const held = (block: Held) =>
+          withReply(block) && onReply.some(({ id }) => id === block.pluginId);
+        of(room)
+          .filter((record) => blocksOf(record).some(held))
+          .forEach((record) => void takeOut(record, held));
         return;
       }
       const receipt: Receipt = { kind: 'reroll', messageId };
-      for (const [held, block] of added) {
+      const written = records.has(refKey({ room, messageId }))
+        ? added.map(([held, block]) => ({ id: held.pluginId, block }))
+        : [];
+      for (const { id, block } of [...written, ...onReply]) {
         try {
           block.stored?.(receipt);
         } catch (error) {
-          deps.warn(
-            `${held.pluginId} could not take note of its block for a reroll: ${errorMessage(error)}`,
-          );
+          deps.warn(`${id} could not take note of its block for a reroll: ${errorMessage(error)}`);
         }
       }
     },
@@ -838,18 +870,26 @@ export function createMessages(deps: MessagesDeps): Messages {
         : undefined;
     },
 
-    typed: (room, messageId, content) => sourceOf({ room, messageId }, content)?.original,
+    typed(room, messageId, content) {
+      const ref = { room, messageId };
+      const before = replaced.get(refKey(ref));
+      return (
+        sourceOf(ref, content)?.original ??
+        (before && same(before.text, content) ? before.original : undefined)
+      );
+    },
 
     shown(room, messageId, content) {
-      const own = records.get(refKey({ room, messageId }));
+      const key = refKey({ room, messageId });
+      const own = records.get(key);
       const record = own && reading(own, content);
-      if (!record || record.attempts || !record.blocks.some(withReply)) {
-        return undefined;
+      if (!record) {
+        const before = replaced.get(key);
+        return before && same(before.text, content) ? before.by : undefined;
       }
-      return render(
-        record.original,
-        record.blocks.filter((block) => !withReply(block)),
-      );
+      return record.attempts || !record.blocks.some(withReply)
+        ? undefined
+        : visible(record.original, record.blocks);
     },
 
     onChange(listener) {

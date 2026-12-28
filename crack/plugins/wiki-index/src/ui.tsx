@@ -142,7 +142,7 @@ export function installUi(deps: UiDeps): () => void {
               label={work || stored ? '새로고침' : '불러오기'}
               variant={work ? 'outline' : 'primary'}
               size="default"
-              onPress={run(() => library.load(story))}
+              onPress={run(() => library.load(story, room.chatId))}
             />
           )}
           {work?.errors.length && !reading ? (
@@ -150,7 +150,7 @@ export function installUi(deps: UiDeps): () => void {
               label="누락 재시도"
               variant="outline"
               size="default"
-              onPress={run(() => library.load(story, true))}
+              onPress={run(() => library.load(story, room.chatId, true))}
             />
           ) : null}
           {stored && !reading ? (

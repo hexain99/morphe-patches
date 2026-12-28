@@ -7,10 +7,13 @@
 // adds nothing to the message itself. The message waits until the chat plugin has had the reply hold
 // the text (injector.ts), which the chat plugin records and takes out like a block of a message.
 import { getChat } from '../../chat/src/api.ts';
+import type { ScreenRoute } from '../../lib/chat-screen.ts';
 import { nativeCrackRequest } from '../../lib/crack-chat.ts';
 import { showToast } from '../../lib/crack.ts';
 import { openDatabase } from '../../lib/database.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
+import { h, useEffect } from '../../lib/react.ts';
+import type { Component } from '../../lib/react.ts';
 import { hasNote } from '../../lib/reply-notes.ts';
 import { createSettingsStore } from '../../lib/settings.ts';
 import { sleep } from '../../lib/util.ts';
@@ -100,6 +103,20 @@ palace.plugin({
           entered(room.chatId).catch(() => {});
         }
       }),
+    );
+
+    // Crack also leaves and enters a chat on its socket when the login is renewed, so only its screen
+    // closing tells that the player left. The settings open over that screen, which stays.
+    onCleanup(
+      palace.react.wrapComponent<Component<{ route: ScreenRoute }>>(
+        'EpisodeChatScreen',
+        (Screen) =>
+          function WikiIndexChatScreen(props) {
+            const chatId = props.route.params?.chatId;
+            useEffect(() => (chatId ? () => library.leave(chatId) : undefined), [chatId]);
+            return h(Screen, props);
+          },
+      ),
     );
   },
 });

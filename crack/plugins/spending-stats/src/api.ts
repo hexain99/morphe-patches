@@ -114,6 +114,7 @@ export function spendingApi(request: CrackRequest) {
         until: Date.parse(row.expiredAt ?? ''),
         title: row.title,
         // Its parts are 0 for some kinds.
+        received: row.balance.total,
         total: row.balance.total,
         paid: row.consumedType === 'paid',
       }));

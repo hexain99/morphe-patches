@@ -272,7 +272,7 @@ function wrapChatInput(app: App): () => void {
       );
       // Only the newest message's picks reach a reply, through a reroll, so only its edit offers them.
       const repicking =
-        ours && edited?.role === 'user' && edited._id === newest && app.delivery.repicks(chatId)
+        ours && edited?.role === 'user' && edited._id === newest && app.delivery.reminds(chatId)
           ? edited._id
           : null;
       // Until the composer has started from what the message's record holds, the edit is Crack's alone.

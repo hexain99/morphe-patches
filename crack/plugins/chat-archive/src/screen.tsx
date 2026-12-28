@@ -8,11 +8,12 @@ import { Fragment, h, native, useState, useSyncExternalStore } from '../../lib/r
 import { ScreenPage } from '../../lib/screen.tsx';
 import type { Navigation } from '../../lib/screen.tsx';
 import type { SettingsStore } from '../../lib/settings.ts';
-import { MEMORY_LABELS } from './saves.ts';
-import type { Save, SaveRequest, Saves } from './saves.ts';
+import type { Save, Saves } from './saves.ts';
 import { COLOR_LABELS, colorsOf, isColor, PRESETS } from './settings.ts';
 import type { Settings } from './settings.ts';
 import type { Range } from './timeline.ts';
+import { MEMORY_LABELS } from './write.ts';
+import type { SaveRequest } from './write.ts';
 
 export const TITLE = 'C4 · Crack Chat arChiving Cabinet';
 
@@ -339,15 +340,16 @@ function SaveForm(props: {
   );
 }
 
-/** A save that runs or has ended with a file. */
+/** A save that runs, is delivered, or has ended with a file. */
 function SaveStatus(props: {
   save: Exclude<Save, { state: 'failed' }>;
+  saves: Saves;
   onDiscard: () => void;
   onKeep: () => void;
   onRetry?: () => void;
 }) {
   const { Button, Progress, View } = crack();
-  const { save, onDiscard, onKeep, onRetry } = props;
+  const { save, saves, onDiscard, onKeep, onRetry } = props;
   if (save.state === 'running') {
     return (
       <Section title={save.step}>
@@ -358,17 +360,28 @@ function SaveStatus(props: {
       </Section>
     );
   }
+  if (save.state === 'delivering') {
+    return (
+      <Section title="파일 저장 중">
+        <Note text="이 화면을 닫아도 작업은 이어집니다." />
+      </Section>
+    );
+  }
   const saved = save.state === 'saved';
   return (
     <Section title={saved ? '저장 완료' : '일부 항목을 받지 못했습니다'}>
-      {saved ? <Note text={save.place} tone="ok" /> : null}
+      {saved ? <Note text={save.file.place} tone="ok" /> : null}
       <View gap={4}>
         {save.summary.map(([label, value]) => (
           <ItemRow key={label} label={label} desc={value} />
         ))}
       </View>
       {saved ? (
-        <Button label="설정으로" variant="outline" fullWidth onPress={onDiscard} />
+        <Fragment>
+          <Button label="열기" fullWidth onPress={() => saves.open(save.file)} />
+          <Button label="공유" variant="outline" fullWidth onPress={() => saves.share(save.file)} />
+          <Button label="설정으로" variant="outline" fullWidth onPress={onDiscard} />
+        </Fragment>
       ) : (
         <Fragment>
           {save.warnings.map((warning) => (
@@ -407,6 +420,7 @@ export function ArchiveScreen(props: {
       {save && save.state !== 'failed' ? (
         <SaveStatus
           save={save}
+          saves={saves}
           onDiscard={() => saves.discard(chat.chatId)}
           onKeep={() => saves.keep(chat.chatId)}
           onRetry={last ? () => start(last) : undefined}

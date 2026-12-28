@@ -78,8 +78,8 @@ export interface App {
 
   /** Whether rooms may add reminders to the messages they send, which a room may also choose for itself. */
   consents: OwnSwitch;
-  /** Whether rooms whose messages carry reminders give them to rerolls too. */
-  rerolls: Switch;
+  /** Whether the reply before a message holds its reminders until the answer starts, and not the message. */
+  inReply: Switch;
   /** Whether rooms let a decision model judge which linked reminders a draft is about. */
   recallChecks: Switch;
   /** Whether rooms also recall by the words of the story's last reply. */
@@ -240,7 +240,7 @@ export interface Platform {
    * The chat plugin's record of the stored messages that hold blocks, which takes the reminders out
    * of a message again. Without it no message is sent with reminders.
    */
-  messages?: Pick<Chat, 'holds' | 'typed' | 'shown' | 'onChange'>;
+  messages?: Pick<Chat, 'holds' | 'typed' | 'onChange'>;
   /** What a chip's dialog shows of its entry. */
   details?: (
     chatId: string,
@@ -275,7 +275,7 @@ export interface Platform {
 }
 
 /** The chat as the chat plugin names it. Every room is a story chat. */
-export const storyRoom = (chatId: string): Room => ({ chatId, kind: 'episode' });
+const storyRoom = (chatId: string): Room => ({ chatId, kind: 'episode' });
 
 function timer(run: () => void, ms: number): () => void {
   const id = setTimeout(run, ms);
@@ -333,9 +333,23 @@ export function createApp(
 
   const prompts = createPrompts(orm, ready, warn);
   const note = () => noteOf(prompts.of('note'));
-  const sessions = createSessions({ uses, prepare: view, reader: platform.reader, warn });
+  const { messages, reader: stored } = platform;
+  /** Crack's chat with its replies as the story wrote them, without what plugins have them hold for a message. */
+  const reader: ChatReader | undefined = stored && {
+    ...stored,
+    recent: async (chatId, count) =>
+      (await stored.recent(chatId, count)).map((turn) =>
+        turn.role === 'assistant' && turn.id
+          ? {
+              ...turn,
+              content: messages?.typed(storyRoom(chatId), turn.id, turn.content) ?? turn.content,
+            }
+          : turn,
+      ),
+  };
+  const sessions = createSessions({ uses, prepare: view, reader, warn });
   const consents = createSwitch(orm, ready, warn, 'inline');
-  const rerolls = createSwitch(orm, ready, warn, 'rerolls');
+  const inReply = createSwitch(orm, ready, warn, 'in_reply');
   const deliveries = createDeliveryLog(orm, ready, warn);
   const learning = createLearning(orm, ready, warn);
   const names = createChatNames(orm, ready, platform.listedName ?? (() => Promise.resolve('')));
@@ -433,6 +447,7 @@ export function createApp(
       hashes: learner.hashes(chatId),
     }),
     note,
+    inReply: () => inReply.common(),
     later: platform.later || timer,
     checks: (chatId) => checksWith(chatId) !== undefined,
     replies: (chatId) => replyRecalls.given(chatId),
@@ -474,7 +489,6 @@ export function createApp(
       warn,
       log: platform.log || (() => {}),
     });
-  const { messages, reader } = platform;
   const switchedOn = platform.switchedOn ?? (() => true);
   const allows = (chatId: string) =>
     uses(chatId) && messages !== undefined && consents.given(chatId);
@@ -482,7 +496,7 @@ export function createApp(
   const delivery = createDelivery({
     ours: uses,
     consented: reminds,
-    rerolls: (chatId) => rerolls.given(chatId),
+    inReply: () => inReply.common(),
     composer,
     note,
     log: deliveries,
@@ -531,6 +545,7 @@ export function createApp(
     learnAgain(chatId);
   });
   const unwatchRecallChecks = recallChecks.onChange(() => composer.reset(null));
+  const unwatchInReply = inReply.onChange(() => composer.reset(null));
   const unwatchReplyRecalls = replyRecalls.onChange(() => composer.reset(null));
   const unwatchReplyChecks = replyChecks.onChange(() => continuity?.close(null));
   const unwatchDecider = decider.onChange(() => {
@@ -637,7 +652,7 @@ export function createApp(
     ready,
     choices,
     consents,
-    rerolls,
+    inReply,
     recallChecks,
     replyRecalls,
     replyChecks,
@@ -793,6 +808,7 @@ export function createApp(
       unwatchSemantic?.();
       unwatchLearning();
       unwatchRecallChecks();
+      unwatchInReply();
       unwatchReplyRecalls();
       unwatchReplyChecks();
       continuity?.close(null);

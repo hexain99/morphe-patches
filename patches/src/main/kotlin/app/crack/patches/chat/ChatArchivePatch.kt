@@ -9,8 +9,8 @@ import app.morphe.patcher.patch.patch
  * Saves a chat as one HTML file that any browser reads and edits.
  *
  * Crack's application logic is JavaScript, so the feature is the Palace plugin `chat-archive` in
- * `crack/plugins`. This patch embeds it. The bridge methods it saves with (`appendFile` and
- * `moveFileToDownloads`) are part of the Palace extension.
+ * `crack/plugins`. This patch embeds it. The bridge methods it saves with (`appendFile`,
+ * `moveFileToDownloads`, `openFile`, and `shareFile`) are part of the Palace extension.
  */
 @Suppress("unused")
 val chatArchivePatch = patch(
