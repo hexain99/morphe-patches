@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack:** Fix text that plugins add to a message staying in it after a stop, reroll, or edit'
-time: 2026-12-26T17:44:49.923291115Z

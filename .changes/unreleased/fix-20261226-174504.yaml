@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack - Lore injector:** Fix failed saves not being retried, the wrong model being used with OpenAI-compatible servers, and several status texts'
-time: 2026-12-26T17:45:04.976573039Z
