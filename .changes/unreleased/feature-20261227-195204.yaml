@@ -1,3 +1,3 @@
 kind: feature
-body: '**Crack - Spending statistics:** Show the day the next crackers expire in the statistics, with a list of the crackers left by expiry day, a line under each day showing how much is left of what its grants gave, and how many expire within 7 and 30 days'
+body: '**Crack - Spending statistics:** Show when your remaining crackers expire'
 time: 2026-12-27T19:52:04.726643977Z

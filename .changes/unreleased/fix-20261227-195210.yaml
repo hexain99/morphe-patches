@@ -1,3 +1,3 @@
 kind: fix
-body: '**Crack - Fill cut-off footers:** Leave a cut-off reply as it is once you have Crack continue it with `이어서 생성`, so the rest of the footer is no longer added twice'
+body: '**Crack - Fill cut-off footers:** Fix the rest of a footer being added twice after `이어서 생성`'
 time: 2026-12-27T19:52:10.75188762Z

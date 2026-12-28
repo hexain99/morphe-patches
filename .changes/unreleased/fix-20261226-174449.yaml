@@ -1,3 +1,3 @@
 kind: fix
-body: '**Crack:** Fix a reroll or autoPlay sent right after a stop leaving a block in the player''s message for good'
+body: '**Crack:** Fix text that plugins add to a message staying in it after a stop, reroll, or edit'
 time: 2026-12-26T17:44:49.923291115Z
