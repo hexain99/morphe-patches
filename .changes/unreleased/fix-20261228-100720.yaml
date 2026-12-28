@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - Quality of life:** Stop a comment on a feed post, story, character, or visual novel from being posted several times on a slow connection, by waiting 30 seconds for the answer, never sending it again by itself, and ignoring `등록` while the same comment is on its way'
+time: 2026-12-28T10:07:20.373090087Z

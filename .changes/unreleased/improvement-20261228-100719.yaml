@@ -1,0 +1,3 @@
+kind: improvement
+body: '**Crack - Quality of life:** Read the model status shown in the chat mode pickers also when you send a message, keep showing the last status until a new one arrives, and show none when reading it fails'
+time: 2026-12-28T10:07:19.368966772Z
