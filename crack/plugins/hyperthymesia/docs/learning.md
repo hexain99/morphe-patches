@@ -48,7 +48,7 @@ The draft, Crack's summaries, and cues are never sent.
 A room that knows up to 120 rows sends them all. A room that knows more sends 120:
 
 1. **The always-on list.** Up to 12 memories on it, then the 5 oldest relationships that neither the model nor the player decided about, whatever the batch is about. A character who left long ago is whom the list is for, and no batch would bring them up. This also fills the list of a chat that learned before it existed, a few characters a batch. Old promises have no such place; a [review](#reviewing-the-stored-memories) reads them all at once.
-2. **Ranked rows, best first.** The room's rows are ranked against the batch and the context turn. With semantic search off, by the words of each row's title and body. With semantic search on, by the chosen encoder alone, on the device or at the cloud pack's connection, without the composer's cutoff and limit.
+2. **Ranked rows, best first.** The room's rows are ranked against the batch and the context turn. With semantic search off, by the words of each row's title and body. With semantic search on, by the chosen encoder alone, on the device or at the cloud pack's connection, without the composer's cutoff.
 3. **What each of these rows links to directly**, right after it: the rows its roles name, such as who took part in a scene or whom a promise binds, and a promise together with its phase.
 4. **The rows the story changed last**, for the slots left.
 
@@ -82,6 +82,7 @@ An entity is who someone is, so a story that changes them changes it. When the m
 The same answer marks the memories that go with every message ([Recall](recall.md#the-always-on-list)). It costs no request of its own, only the tokens of its rules and marks.
 
 - **The model decides** which memories: the characters the story changed and the promises still open. It gives only what goes on or comes off. A chat that learned before the list existed gets it too, from the relationships it knows.
+- **How much it holds:** each request, a review's too, tells the model the list's size, 300 characters, or 600 while ["AI의 직전 답변에 붙이기"](recall.md#attaching-to-the-ais-last-reply) is on. Turning the switch asks nothing by itself, so a list grows only as later turns are learned or by a review. After it is turned off, a longer list keeps its marks, and only what fits in 300 goes along.
 - **The code checks** that the memory is known and that the player did not decide about it. A mark that fails is left out with a log entry, and the rest of the answer is stored. In agentic learning, `submit` says which were left out and why.
 - **The player's own.** What the player put on with "늘 붙이기" or took off with "목록에서 빼기" stays so. The request tells the model which those are (`list=player` and `list=removed`).
 - **One mark each.** A mark (`pinned:<memory>`) holds through every change of its memory and goes with it. Marks are part of the room's chain, so a rewind takes them back and a fork inherits them.

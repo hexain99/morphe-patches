@@ -56,7 +56,7 @@ The chat page shows what belongs to that chat alone:
 - **Links:** only the roles the learning model stored and the chat still holds. A memory in an open card names its role, such as "장면 한 사람" under a person who acts in that scene. Nothing is worked out from the text. A memory that links to no person or thing, such as most rules, is only in the memory list.
 - **Lines:** each card is joined to the one it shares the most memories with, outwards from the card with the most memories. All pairs at once would be a tangle. While a card is open, the cards that share no memory with it are gray.
 - **Memories:** pressing one opens its details, and "자세히" opens those of the person or thing. A long list scrolls inside its card.
-- **Moving:** drag and pinch, or the buttons "확대", "축소", and "처음 위치로".
+- **Moving:** drag and pinch, or the buttons "확대", "축소", and "처음 위치로". Nothing moves by itself: when new memories change the layout, the card nearest to the middle of the screen stays where it is, the others keep their order, and new cards go below the ones joined to the same card.
 - **Crack's libraries:** the layout is by the dagre library of Crack's event map, and Crack's Reanimated and gesture handler move it. A Crack without one of them shows a note in place of the graph.
 
 Memories are not cards of their own: in Hermes on an x86 machine, dagre 1.1.8 took 18 seconds for a made-up graph of 1,000 memories. The 250 people and things of that chat take about 0.12 seconds, again each time a card opens or closes.
@@ -71,7 +71,7 @@ The shared screen manages everything chats have in common:
   - "메시지에 기억 붙여 보내기" (chats may override under "이 채팅만 따로")
   - "AI의 직전 답변에 붙이기" ([Attaching to the AI's last reply](recall.md#attaching-to-the-ais-last-reply))
   - "연결된 기억은 판단 모델로 확인"
-  - "AI 답변으로도 기억 찾기"
+  - "AI 답변으로도 기억 찾기" (on until the player turns it off; an update turned it on once for everyone, also where it was off)
 - **"답변 확인" → "답변을 기억과 대조"**: shared switch for the continuity check (see [Continuity check](continuity-check.md)).
 - **"AI 학습"**: "대화에서 배우기" (chats may override under "이 채팅만 따로"), the shared AI connection and model, "에이전트 학습" (see [Agentic learning](learning.md#agentic-learning)), "자동으로 배우기", "몇 턴마다 배울지(턴)" (1 to 20, default 4), and "지금 배우기에서 최근 제외(턴)" (0 to 50, default 0).
 - **"의미 검색"**: chooses one encoder model for every chat, and with "기억을 떠올리는 기준" [how close a memory must be](semantic-search.md#how-close-a-memory-must-be) to be recalled (see [Semantic search](semantic-search.md)).
@@ -120,7 +120,7 @@ Not offered: the descriptions of the agentic tools and the texts of their errors
 - **Where rules go:** each story has one collection for its wiki, made on the first import with the story's name. Every chat of the story imports into the same one, also after a rename. Importing turns it on in the chat, at its new release.
 - **Pages:** nothing lists a wiki's pages, so the screen reads the main page and every page reached from it by links, four at a time, and lists each with a switch and how many rules it makes. A linked page that cannot be read is counted in a note. The wiki read is the newest one, also in a chat that still plays an older version of the story.
 - **Spoilers:** text between `<SPOILER>` and `</SPOILER>`, pages marked `isSpoilerPage`, and pages that only spoilers link to are left out, because Crack keeps them from the story's AI. Only Crack's marks count: a spoiler the author did not mark comes in.
-- **Rules:** each section, the text between two headings, is one rule in the author's words. A section over 300 code points is split between its lines, and each part of a table repeats its first row. A single longer line stays whole; over 700 it is stored but never fits a message. Pictures, embeds, and markup are dropped.
+- **Rules:** each section, the text between two headings, is one rule in the author's words. A section over 300 code points is split between its lines, and each part of a table repeats its first row. A single longer line stays whole; over 700 it is stored but never fits a message, only the AI's last reply up to 1,400. Pictures, embeds, and markup are dropped.
 - **Titles:** a rule is titled by its page and headings, such as `세 섬 › 세 섬의 결계`, and its text starts with them too, because a reminder sends only the text. The main page's title, which is the story's name, is left out.
 - **Importing again:** a rule whose title the collection already has is skipped, so the player's edits stay. To take a page's newer text, delete its rules and import it again. After the whole collection is deleted, an import makes a new one with the story's name, on only in the chat that imported it.
 

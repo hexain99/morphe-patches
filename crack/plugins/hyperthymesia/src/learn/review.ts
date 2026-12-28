@@ -12,7 +12,6 @@ import * as v from 'valibot';
 import type { AgentTool } from '../../../ai/src/api.ts';
 import { parametersOf } from '../../../lib/tool-schema.ts';
 import { isRecord } from '../../../lib/util.ts';
-import { LIST_BUDGET } from '../compose/preview.ts';
 import type { PromptEdit } from '../prompts.ts';
 import type { Change } from '../store/facts.ts';
 import { byRecency, isOn, LISTED } from '../store/view.ts';
@@ -85,12 +84,13 @@ export function buildReview(
   part: number,
   parts: number,
   edit: PromptEdit,
+  list: number,
   tools?: Record<string, AgentTool>,
 ): string {
   return renderReview({
     edit,
     tools,
-    limits: { changed: CHANGED_LIMIT, list: LIST_BUDGET },
+    limits: { changed: CHANGED_LIMIT, list },
     part,
     parts,
     facts: told.map((row) => `${describeRow(row)}${row.edited ? ' (the player wrote this)' : ''}`),

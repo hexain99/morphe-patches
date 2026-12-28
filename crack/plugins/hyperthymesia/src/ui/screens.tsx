@@ -69,6 +69,7 @@ import { findGraphParts } from '../platform/graph.ts';
 import { Ask } from './ask.tsx';
 import { GraphCanvas } from './graph.tsx';
 import { entityOf, graphOf, layOut } from './graph-layout.ts';
+import type { GraphLayout } from './graph-layout.ts';
 import { currentOf } from './current-state.ts';
 import { KINDS, LISTED_BY, PHASES, ROLE_NAMES } from './words.ts';
 
@@ -91,17 +92,18 @@ const CONSENT_NOTE =
   '입력창 위의 기억을 [OOC 기억] 블록으로 붙여 보내고, 답변이 시작되면 원래 메시지로 되돌립니다.';
 const IN_REPLY_LABEL = 'AI의 직전 답변에 붙이기';
 const IN_REPLY_NOTE =
-  '기억을 내 메시지가 아니라 AI의 직전 답변 뒤에 붙입니다. 메시지 글자 수를 쓰지 않고, 답변이 시작되면 지웁니다.';
+  '기억을 내 메시지가 아니라 AI의 직전 답변 뒤에 붙입니다. 메시지 글자 수를 쓰지 않고 두 배까지 붙이며, 답변이 시작되면 지웁니다.';
 const CHECK_LABEL = '연결된 기억은 판단 모델로 확인';
 const CHECK_NOTE =
   '쓰던 메시지를 판단 모델로 보내, 연결된 기억 중 관계있는 것만 입력창 위에 보입니다.';
 const REPLY_RECALL_LABEL = 'AI 답변으로도 기억 찾기';
 const REPLY_RECALL_NOTE =
-  '쓰는 메시지에 더해 AI의 마지막 답변에 나온 말로도 기억을 찾아 최대 2개를 붙입니다. 쓰는 메시지로 찾은 기억이 먼저입니다.';
+  '쓰는 메시지에 더해 AI의 최근 답변 두 개에 나온 말로도 기억을 찾아, 맞는 기억을 자리가 되는 만큼 모두 붙입니다. 쓰는 메시지로 찾은 기억이 먼저이고, 그다음은 마지막 답변으로 찾은 기억입니다.';
 const REPLY_RECALL_SEMANTIC = {
-  device: '의미 검색을 쓰는 동안에는 답변과 뜻이 가장 가까운 기억 1개를 이 기기에서 찾아 붙입니다.',
+  device:
+    '의미 검색을 쓰는 동안에는 답변과 뜻이 가까운 기억을 이 기기에서 모두 찾아, 가까운 것부터 자리가 되는 만큼 붙입니다.',
   cloud:
-    '의미 검색을 쓰는 동안에는 답변을 클라우드 모델의 AI 연결로 보내, 답변과 뜻이 가장 가까운 기억 1개를 찾아 붙입니다.',
+    '의미 검색을 쓰는 동안에는 두 답변을 클라우드 모델의 AI 연결로 보내, 답변과 뜻이 가까운 기억을 모두 찾아, 가까운 것부터 자리가 되는 만큼 붙입니다.',
 };
 const REPLY_CHECK_LABEL = '답변을 기억과 대조';
 const REPLY_CHECK_NOTE =
@@ -164,8 +166,11 @@ const STRICTNESS_WORDS: Record<Strictness, [label: string, effect: string]> = {
     '아주 느슨',
     '뜻이 조금만 가까워도 떠올립니다. 빠뜨리는 기억은 가장 적지만 관계없는 기억이 자주 섞입니다.',
   ],
-  looser: ['느슨', '기본보다 자주 떠올립니다. 관계없는 기억이 가끔 섞일 수 있습니다.'],
-  standard: ['기본', '기억과 관계없는 일상적인 말에는 떠올리지 않도록 모델마다 맞춘 기준입니다.'],
+  looser: ['느슨', '기본보다 자주 떠올립니다. 관계없는 기억이 더 섞입니다.'],
+  standard: [
+    '기본',
+    '필요한 기억을 되도록 빠뜨리지 않도록 모델마다 맞춘 기준입니다. 관계없는 기억이 섞일 수 있습니다.',
+  ],
   stricter: ['엄격', '뜻이 더 가까워야 떠올립니다. 필요한 기억을 가끔 빠뜨릴 수 있습니다.'],
   strictest: [
     '아주 엄격',
@@ -1835,10 +1840,15 @@ function Graph(props: GraphParams & { navigation: Navigation }) {
   const [toggled, setToggled] = useState<string | null | undefined>(undefined);
   const open = (toggled === undefined ? start : toggled) || undefined;
   const graph = useMemo(() => view && graphOf(view), [view]);
+  const before = useRef<GraphLayout | null>(null);
   const layout = useMemo(
-    () => (parts && graph?.entities.length ? layOut(parts.dagre, graph, open) : null),
+    () =>
+      parts && graph?.entities.length ? layOut(parts.dagre, graph, open, before.current) : null,
     [parts, graph, open],
   );
+  useEffect(() => {
+    before.current = layout;
+  }, [layout]);
   return (
     <Layout>
       <NavigationHeader

@@ -5,7 +5,7 @@ import { createAsker } from './ask/asker.ts';
 import type { Asker } from './ask/asker.ts';
 import { createComposer } from './compose/composer.ts';
 import type { Composer } from './compose/composer.ts';
-import { noteOf } from './compose/preview.ts';
+import { limitOf, LIST_BUDGET, noteOf } from './compose/preview.ts';
 import { createCheckLinks } from './compose/relevance.ts';
 import { createPrompts } from './prompts.ts';
 import type { Prompts } from './prompts.ts';
@@ -361,10 +361,11 @@ export function createApp(
     return readChangelog(changelogDeps, chatId, limit, only);
   };
   const learner = createLearner({
-    ready: ready.then(() => prompts.loaded),
+    ready: Promise.all([prompts.loaded, inReply.loaded]).then(() => ready),
     uses,
     choice: (chatId) => learning.of(chatId),
     prompt: () => prompts.of('learn'),
+    listBudget: () => limitOf(LIST_BUDGET, inReply.common()),
     ai: platform.ai,
     agent: platform.agent,
     history: platform.history,
@@ -398,7 +399,7 @@ export function createApp(
         })
       : undefined;
   const recallChecks = createSwitch(orm, ready, warn, 'recall_check');
-  const replyRecalls = createSwitch(orm, ready, warn, 'reply_recall');
+  const replyRecalls = createSwitch(orm, ready, warn, 'reply_recall', true);
   const decider = createDecider(orm, ready, warn);
   function decidesWith(chatId: string): string | undefined {
     const credentials = platform.ai?.connections() || [];
@@ -443,7 +444,6 @@ export function createApp(
     view: sessions.view,
     context: (chatId) => ({
       ...sessions.context(chatId),
-      tail: learner.tail(chatId),
       hashes: learner.hashes(chatId),
     }),
     note,
@@ -482,10 +482,6 @@ export function createApp(
       near: semantic && ((entries, texts) => semantic.passages(entries, texts)),
       semantic: semantic && (() => semantic.on()),
       view: sessions.view,
-      tail: (chatId, turnId) =>
-        learner
-          .tail(chatId)
-          .flatMap((line) => (turnId && line.turnId === turnId ? [] : [line.text])),
       warn,
       log: platform.log || (() => {}),
     });

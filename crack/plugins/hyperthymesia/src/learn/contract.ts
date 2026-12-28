@@ -238,7 +238,7 @@ export function describeRow(row: Known): string {
  * The request for the batch, with the turn before it for reference. `ranked` are the revisions of
  * the known rows the batch and that turn are most about, best first, for a room that knows more
  * than a request tells. With `tools` the model hands in its answer through the tools of agent.ts.
- * `edit` is the player's of the instructions.
+ * `edit` is the player's of the instructions, and `list` how many characters the standing list holds.
  */
 export function buildRequest(
   known: ReadonlyArray<Known>,
@@ -247,6 +247,7 @@ export function buildRequest(
   ranked: ReadonlyArray<number> = [],
   tools = false,
   edit: PromptEdit = UNEDITED,
+  list = LIST_BUDGET,
 ): string {
   return renderRequest({
     standard: STANDARD,
@@ -257,7 +258,7 @@ export function buildRequest(
       body: BODY_LIMIT,
       value: VALUE_LIMIT,
       changed: CHANGED_LIMIT,
-      list: LIST_BUDGET,
+      list,
     },
     known: learningRows(known, ranked).map(describeRow),
     context,

@@ -170,8 +170,6 @@ export interface Learner {
    * line with what the room learned, or else read now. Rejects when Crack cannot be asked.
    */
   lines(chatId: string): Promise<ReadonlyArray<Line>>;
-  /** The messages not learned yet, oldest first, as last read. */
-  tail(chatId: string): ReadonlyArray<Line>;
   /** The hashes of the messages of the selected history, oldest first, as last read. */
   hashes(chatId: string): ReadonlyArray<string>;
   status(chatId: string): LearnStatus;
@@ -195,6 +193,8 @@ export interface LearnerDeps {
   choice(chatId: string): LearnChoice | undefined;
   /** The player's edit of what a model is told to learn. */
   prompt(): PromptEdit;
+  /** How many characters the standing list holds now. */
+  listBudget(): number;
   ai?: Pick<Ai, 'ready' | 'connections' | 'generate'>;
   /** The ai plugin's tool loop. Without it every room learns with one request a batch. */
   agent?: Agent;
@@ -327,7 +327,6 @@ interface Room {
   lines: ReadonlyArray<Line> | null;
   /** The IDs of the messages the player deleted since. */
   deleted: Set<string>;
-  tail: ReadonlyArray<Line>;
   /** How many requests in a row gave nothing usable. It outlasts workers: only the player's run or a commit clears it. */
   failures: number;
   /** The wake the player's edits and deletions wait for, and who awaits it. */
@@ -363,7 +362,6 @@ export function createLearner(deps: LearnerDeps): Learner {
         changes: new Map(),
         lines: null,
         deleted: new Set(),
-        tail: [],
         failures: 0,
         settling: null,
         status: OFF,
@@ -635,8 +633,7 @@ export function createLearner(deps: LearnerDeps): Learner {
       return null;
     }
     const { head, covered } = reconciled;
-    held.tail = lines.slice(covered.through);
-    const turns = completedTurns(held.tail);
+    const turns = completedTurns(lines.slice(covered.through));
     const reached = { through: covered.through, waiting: turns.length };
     const reviews = workOf(held)?.review?.waits === false;
     if (held.failures >= FAILURES && !reviews) {
@@ -795,7 +792,15 @@ export function createLearner(deps: LearnerDeps): Learner {
       );
       return unusable && held.failures < FAILURES;
     };
-    const prompt = buildRequest(known, context, batch, ranked, !!agent, deps.prompt());
+    const prompt = buildRequest(
+      known,
+      context,
+      batch,
+      ranked,
+      !!agent,
+      deps.prompt(),
+      deps.listBudget(),
+    );
     const draft: Draft = {};
     const answer = await ask(
       ai,
@@ -874,7 +879,6 @@ export function createLearner(deps: LearnerDeps): Learner {
     }
     progress.learned += taken.length;
     notice();
-    held.tail = again.slice(through);
     report(held, { state: 'idle', through, waiting: turns.length - taken.length });
     committed(chatId);
     return true;
@@ -911,7 +915,7 @@ export function createLearner(deps: LearnerDeps): Learner {
             sourcesOf(lines.slice(0, covered.through), head),
           )
         : undefined;
-      const prompt = buildReview(told, done + 1, total, deps.prompt(), tools);
+      const prompt = buildReview(told, done + 1, total, deps.prompt(), deps.listBudget(), tools);
       const answer = await ask(ai, chatId, head, choice, signal, prompt, tools);
       if (stateOf(held) === 'requesting') {
         held.execution = { state: 'preparing', work };
@@ -1199,7 +1203,6 @@ export function createLearner(deps: LearnerDeps): Learner {
       const messages = held?.messages ?? (await deps.history?.read(chatId))?.messages;
       return messages ? select(chatId, messages) : [];
     },
-    tail: (chatId) => rooms.get(chatId)?.tail || [],
     hashes: (chatId) => rooms.get(chatId)?.lines?.map((line) => line.hash) || [],
     status: (chatId) => rooms.get(chatId)?.status || OFF,
     onChange(listener) {
