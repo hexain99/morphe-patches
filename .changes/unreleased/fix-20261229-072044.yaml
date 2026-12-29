@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - Hyperthymesia:** Fix the chat pausing when the learning model repeats a refused answer, by telling it why the answer was refused on the retry'
+time: 2026-12-29T07:20:44.02294659Z
