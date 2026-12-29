@@ -15,8 +15,8 @@ import { LIST_ID, preview, SPEECH_ID } from './preview.ts';
 import type { Pick, Preview } from './preview.ts';
 import { claim, lastReplies, recall, sameClaim } from './recall.ts';
 import type { ChatContext, Near, Recalled, Turn } from './recall.ts';
+import { repliesOf as repliesIn } from './scene.ts';
 import type { SpeechScenes } from './speech.ts';
-import { repliesOf as repliesIn } from './standing.ts';
 
 /** How long a draft rests before its automatic reminders are worked out again. */
 export const SETTLE_MS = 150;
@@ -111,7 +111,7 @@ export interface Composer {
   refused(chatId: string): void;
   /** The room's view or what was read of the chat changed. */
   refresh(chatId: string): void;
-  /** The order of the standing list changed, or who is in the scene: shows what goes now, without recalling again. */
+  /** The order of the standing list changed, or who is in the scene: shows what goes now, and asks for an order when the draft's reminders no longer all fit. */
   reorder(chatId: string): void;
   /** A setting recall follows changed: recalls again, and shows nothing recalled under the old one meanwhile. */
   reset(chatId: string | null): void;
@@ -227,7 +227,7 @@ const picksOf = (
 const asDrafted = (message: string): string =>
   message.replace(/\(shortcut:[A-Za-z0-9_-]+:([^)]+)\)/g, '/$1');
 
-/** Which entries automatic recall leaves out: the picks, and whatever says what a pick or a removed entry says. */
+/** Which entries automatic recall leaves out: the picks, whatever says what a pick or a removed entry says, and how the characters speak when the player removed that. */
 function skipping(
   view: RoomView,
   picks: ReadonlyArray<Pick>,
@@ -238,6 +238,7 @@ function skipping(
   );
   return (entry) =>
     picks.some((pick) => pick.nodeId === entry.nodeId) ||
+    (entry.address === true && excluded.some((other) => other.nodeId === SPEECH_ID)) ||
     [...picked, ...excluded].some((other) => sameClaim(other, entry));
 }
 
@@ -293,7 +294,7 @@ export function createComposer(deps: ComposerDeps): Composer {
       deps.note(),
       excluded,
       inReply(),
-      deps.speech?.of(chatId, view, recent, asDrafted(text)),
+      deps.speech?.of(chatId, view, recent),
     );
 
   const mention = (held: Room): Mention | null => mentionAt(held.draft, held.cursor);
@@ -405,6 +406,7 @@ export function createComposer(deps: ComposerDeps): Composer {
     view: RoomView,
     scene: string,
     text: string,
+    recent: ReadonlyArray<Turn> | null,
     picks: ReadonlyArray<Pick>,
     found: ReadonlyArray<Recalled>,
   ): Array<Entry> {
@@ -417,11 +419,12 @@ export function createComposer(deps: ComposerDeps): Composer {
       picks,
       found,
       deps.note(),
-      idsOf(WHOLE),
+      [LIST_ID, ...idsOf(held.excluded)],
       inReply(),
+      deps.speech?.of(chatId, view, recent),
     );
-    const fitting = chips.filter((chip) => chip.origin === 'auto').length;
-    if (problem || fitting === new Set(found.map(({ entry }) => claim(entry))).size) {
+    const going = new Set(chips.map((chip) => claim({ body: chip.statement })));
+    if (problem || found.every(({ entry }) => going.has(claim(entry)))) {
       return [];
     }
     const asked = held.weighed?.scene === scene ? held.weighed.chances : null;
@@ -441,12 +444,15 @@ export function createComposer(deps: ComposerDeps): Composer {
     if (held.weighing?.scene !== scene) {
       stopWeighing(held);
     }
-    if (held.nearing || held.hearing || held.weighing) {
+    if (held.nearing || held.hearing) {
       return;
     }
-    const asked = unweighed(chatId, held, view, scene, words, held.picks, found);
+    const asked = unweighed(chatId, held, view, scene, words, recent, held.picks, found);
     const ask = deps.weigh;
     if (!ask || !asked.length) {
+      return stopWeighing(held);
+    }
+    if (held.weighing) {
       return;
     }
     const controller = new AbortController();
@@ -562,10 +568,6 @@ export function createComposer(deps: ComposerDeps): Composer {
     const words = wordsOf(held);
     const nearing = view && deps.near && words.trim() ? {} : null;
     held.nearing = nearing;
-    if (view) {
-      const wanted = held.excluded.some((each) => each.nodeId === SPEECH_ID) ? '' : words;
-      deps.speech?.typed(chatId, view, contextOf(chatId, held).recent, wanted);
-    }
     work(chatId, held);
     if (!view || !deps.near || !nearing) {
       return;
@@ -623,7 +625,7 @@ export function createComposer(deps: ComposerDeps): Composer {
       skipping(
         view,
         picks,
-        view.entries.filter((entry) => excluded.includes(entry.nodeId)),
+        [...WHOLE, ...view.entries].filter((entry) => excluded.includes(entry.nodeId)),
       ),
       replies,
       semantic,
@@ -666,10 +668,6 @@ export function createComposer(deps: ComposerDeps): Composer {
       }
       if (rewritten) {
         stopWeighing(held);
-        const view = deps.view(chatId);
-        if (view) {
-          deps.speech?.typed(chatId, view, null, '');
-        }
         held.cancel?.();
         held.cancel = deps.later(() => settle(chatId, held), SETTLE_MS);
       }
@@ -879,7 +877,8 @@ export function createComposer(deps: ComposerDeps): Composer {
     reorder(chatId) {
       const held = rooms.get(chatId);
       if (held) {
-        publish(chatId, held);
+        // A draft that has not rested is worked out once it has.
+        (held.cancel ? publish : work)(chatId, held);
       }
     },
 

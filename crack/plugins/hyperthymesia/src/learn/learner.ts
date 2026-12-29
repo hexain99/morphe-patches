@@ -64,6 +64,7 @@ import type { Rank, Sources } from './lookup.ts';
 import {
   buildReview,
   partRows,
+  placedRows,
   readReviewText,
   reviewChanges,
   reviewParts,
@@ -505,13 +506,15 @@ export function createLearner(deps: LearnerDeps): Learner {
     }
     const through = kept.length;
     const hash = chainHash('', lines.slice(0, through));
+    const unread = read.slice(0, was.unread).filter((line) => !deleted.has(line.id)).length;
+    const gone = read.flatMap((line) => (deleted.has(line.id) ? [line.pos] : []));
     let next: RoomHead;
     try {
       next = await deps.facts.forget(
         chatId,
         head,
         kept.map((line) => line.hash),
-        { through, inputHash: hash },
+        { through, inputHash: hash, unread, deleted: gone },
       );
     } catch (error) {
       if (isStaleHead(error)) {
@@ -523,7 +526,7 @@ export function createLearner(deps: LearnerDeps): Learner {
       `Chat ${chatId} lost ${read.length - through} learned messages, so what only they supported is taken out`,
     );
     committed(chatId);
-    return { head: next, covered: { through, hash, checkpoint: next.head, whole: true } };
+    return { head: next, covered: { through, hash, unread, checkpoint: next.head, whole: true } };
   }
 
   /**
@@ -866,6 +869,7 @@ export function createLearner(deps: LearnerDeps): Learner {
       await facts.commit(chatId, head, ticket, {
         through,
         inputHash: chainHash(covered.hash, batch),
+        unread: covered.unread,
         changes: reading.changes,
         confirmations: reading.confirmations,
         cause: everything ? 'learn_now' : 'learn',
@@ -977,9 +981,11 @@ export function createLearner(deps: LearnerDeps): Learner {
       report(held, { ...(stands ? { state, note } : { state: 'idle' }), ...reached });
       return ended;
     };
-    const known = await deps.known(chatId);
+    const stored = await deps.known(chatId);
+    const revisions = stored.map((row) => row.revision);
+    const known = placedRows(stored, await facts.cited(revisions, head.head));
     const parts = reviewParts(known);
-    const passages = addressParts(known, lines.slice(0, covered.through));
+    const passages = addressParts(known, lines.slice(0, covered.unread));
     run.total = parts.length + passages.length;
     let decided = startReview(known);
     let addressing: Addressing = { rows: [], changes: [] };
@@ -1033,7 +1039,9 @@ export function createLearner(deps: LearnerDeps): Learner {
       run.done++;
     }
     const { characters, marks } = reviewChanges(known, decided, covered.through);
-    if (characters.length || marks.length || addressing.changes.length) {
+    const changes = [...characters, ...addressing.changes, ...marks];
+    // That the messages were read is kept also when they showed nothing, so no review sends them again.
+    if (changes.length || passages.length) {
       const moved: ReviewReport = {
         state: 'failed',
         why: '살펴보는 동안 대화나 기억이 바뀌어 저장하지 않았습니다. 다시 눌러 주세요.',
@@ -1051,9 +1059,10 @@ export function createLearner(deps: LearnerDeps): Learner {
         await facts.commit(chatId, head, ticket, {
           through: covered.through,
           inputHash: chainHash(covered.hash, []),
-          changes: [...characters, ...addressing.changes, ...marks],
+          unread: passages.length ? 0 : covered.unread,
+          changes,
           cause: 'review',
-          summary: decided.summary,
+          summary: changes.length ? decided.summary : '',
         });
       } catch (error) {
         if (isStaleHead(error)) {

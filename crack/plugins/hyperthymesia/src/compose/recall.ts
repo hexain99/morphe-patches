@@ -12,6 +12,9 @@
 // promised about it, although the key's own entry answered those words. A link is followed one
 // step, and never to an entity, whose entry only describes it: who takes part in something does not
 // make everything about them relevant.
+//
+// How a character speaks to others is the exception to the two words: whoever is named may be about
+// to speak, so a character's name alone recalls it.
 import { isEventMessage, lastOfPlayer } from '../../../lib/crack-chat.ts';
 import type { ChatMemories } from '../../../lib/crack-chat.ts';
 import { fold, terms } from '../store/search.ts';
@@ -155,12 +158,7 @@ function linkedTo(
   const from = new Map<Entry, Entry>();
   for (const entry of spoken) {
     for (const other of view.linked(entry)) {
-      if (
-        other.kind !== 'entity' &&
-        !other.address &&
-        !spoken.includes(other) &&
-        !from.has(other)
-      ) {
+      if (other.kind !== 'entity' && !spoken.includes(other) && !from.has(other)) {
         from.set(other, entry);
       }
     }
@@ -196,6 +194,38 @@ function spokenOf(qualified: ReadonlyArray<Match>, answered: Set<string>): Array
   });
 }
 
+/** How the characters a text names speak and are spoken to, with the words that name them: first where it names both, then the ones written later. */
+function speechOf(
+  view: RoomView,
+  text: string,
+  matches: ReadonlyArray<Match>,
+): Array<{ entry: Entry; words: Array<string> }> {
+  const named = matches.flatMap(({ entry, terms: shared }) => {
+    const names = terms([entry.title, ...(entry.cues || [])].join(' '));
+    const by = entry.kind === 'entity' ? shared.filter((term) => names.includes(term)) : [];
+    return by.length ? [{ by, linked: new Set(view.linked(entry)) }] : [];
+  });
+  return view.entries
+    .filter((entry) => entry.address)
+    .flatMap((entry) => {
+      const of = named.filter(({ linked }) => linked.has(entry));
+      return of.length
+        ? [
+            {
+              entry,
+              count: of.length,
+              words: wordsGiving(
+                text,
+                of.flatMap(({ by }) => by),
+              ),
+            },
+          ]
+        : [];
+    })
+    .reverse()
+    .sort((a, b) => b.count - a.count);
+}
+
 /**
  * The entries the draft recalls, best first: the ones its words recall, then the ones the story's
  * last replies recall, then the ones linked to what the draft speaks of, so that where space is short a
@@ -215,8 +245,9 @@ function spokenOf(qualified: ReadonlyArray<Match>, answered: Set<string>): Array
  * encoded. All of them are recalled that pass the same checks, and those close to the draft bring
  * what the graph links to them.
  *
- * How one character speaks to another is never recalled: it goes by who is in the scene, in a space of
- * its own (speech.ts), and takes no draft word from another memory.
+ * How one character speaks to another is recalled by words when the text names either of them, and takes
+ * no word from another memory. What the replies bring of it goes last, so it takes no space from a
+ * link: who is in their scene is also told apart from recall (speech.ts).
  */
 export function recall(
   view: RoomView,
@@ -228,9 +259,7 @@ export function recall(
 ): Array<Recalled> {
   const byRevision = new Map(view.entries.map((entry) => [entry.revision, entry]));
   const entriesOf = (near: ReadonlyArray<Near>) =>
-    near
-      .flatMap(({ revision }) => byRevision.get(revision) || [])
-      .filter((entry) => !entry.address);
+    near.flatMap(({ revision }) => byRevision.get(revision) || []);
   const matching = (text: string) => view.matches(text).filter((match) => !match.entry.address);
   const matches = semantic ? [] : matching(draft);
   const qualified = matches.filter((match) => match.terms.length >= WORDS_NEEDED);
@@ -267,11 +296,24 @@ export function recall(
             : [],
         ),
   );
+  add(
+    speechOf(view, draft, matches).map(({ entry, words }) => ({
+      entry,
+      why: { by: 'words', words },
+    })),
+  );
+  const speech: Array<Recalled> = [];
   for (const near of semantic?.replies || []) {
-    add(entriesOf(near).map((entry) => ({ entry, why: { by: 'reply', words: [] } })));
+    const close = entriesOf(near).map((entry): Recalled => ({
+      entry,
+      why: { by: 'reply', words: [] },
+    }));
+    add(close.filter(({ entry }) => !entry.address));
+    speech.push(...close.filter(({ entry }) => entry.address));
   }
   for (const reply of semantic ? [] : replies) {
-    const heard = matching(reply).filter((match) => match.terms.length >= WORDS_NEEDED);
+    const matched = matching(reply);
+    const heard = matched.filter((match) => match.terms.length >= WORDS_NEEDED);
     const replied = spokenOf(heard, answered);
     add(
       heard.flatMap((match): Array<Recalled> =>
@@ -280,7 +322,14 @@ export function recall(
           : [],
       ),
     );
+    speech.push(
+      ...speechOf(view, reply, matched).map(({ entry, words }): Recalled => ({
+        entry,
+        why: { by: 'reply', words },
+      })),
+    );
   }
   add(linkedTo(view, spoken.concat(behind), matches));
+  add(speech);
   return recalled;
 }

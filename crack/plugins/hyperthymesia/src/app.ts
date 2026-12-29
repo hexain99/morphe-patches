@@ -6,9 +6,9 @@ import type { Asker } from './ask/asker.ts';
 import { createComposer } from './compose/composer.ts';
 import type { Composer } from './compose/composer.ts';
 import { limitOf, LIST_BUDGET, noteOf, SPEECH_BUDGET } from './compose/preview.ts';
+import type { SceneDeps } from './compose/scene.ts';
 import { createSpeechScenes } from './compose/speech.ts';
 import { createStandingOrder } from './compose/standing.ts';
-import type { StandingDeps } from './compose/standing.ts';
 import { createWeighFound } from './compose/found.ts';
 import { createPrompts } from './prompts.ts';
 import type { Prompts } from './prompts.ts';
@@ -442,7 +442,7 @@ export function createApp(
           notice: platform.notice,
         })
       : undefined;
-  const ordering: StandingDeps['ai'] | undefined = deciding && {
+  const ordering: SceneDeps['ai'] | undefined = deciding && {
     decide: (state, questions, options) =>
       deciding.decide(state, questions, { ...options, feature: featureRef('order') }),
   };
@@ -452,7 +452,6 @@ export function createApp(
       ai: ordering,
       credential: ordersWith,
       limit: () => limitOf(SPEECH_BUDGET, inReply.common()),
-      later: platform.later || timer,
       warn,
       log,
     });

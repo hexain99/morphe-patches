@@ -51,6 +51,19 @@ export const startReview = (known: ReadonlyArray<Known>): Review => ({
   summary: '',
 });
 
+/**
+ * The rows, each with the position of the newest message it rests on by the excerpts in `cited`. A
+ * line that confirms a fact adds an excerpt to it and no version, so the position it was stored at can be older.
+ */
+export const placedRows = (
+  known: ReadonlyArray<Known>,
+  cited: Awaited<ReturnType<Sources['cited']>>,
+): Array<Known> =>
+  known.map((row) => ({
+    ...row,
+    pos: Math.max(row.pos, ...(cited.get(row.revision)?.quotes || []).map(({ pos }) => pos)),
+  }));
+
 const subjectOf = (row: Known) => row.roles.find((role) => role.name === 'subject')?.target;
 
 /** The nodes each request asks about, in the order of the story. A promise's phase goes with its promise, and how characters speak to each other is read from the messages (address.ts). */
@@ -146,12 +159,14 @@ export function readReview(
     // It is as recent as the newest fact it rests on.
     const pos = Math.max(row.pos, ...from.map((each) => byNode.get(each)?.pos ?? 0));
     rewritten.set(id, { ...row, body, pos });
-    // A sentence keeps the earlier changes that hold, so it goes on resting on what they rested on.
+    // A sentence keeps the earlier changes that hold, so it goes on resting on what they rested on. One the review already rewrote stands for what its new sentence rests on.
     sources.set(
       id,
       new Set([
         ...(review.sources.get(id) || []),
-        ...from.flatMap((each) => byNode.get(each)?.revision ?? []),
+        ...from.flatMap((each) => [
+          ...(review.sources.get(each) || [byNode.get(each)?.revision ?? []].flat()),
+        ]),
       ]),
     );
   });
@@ -225,12 +240,11 @@ export function reviewChanges(
   through: number,
 ): { characters: Array<Change>; marks: Array<Change> } {
   const before = new Map(known.map((row) => [row.nodeId, row]));
-  const positions = new Map(known.map((row) => [row.revision, row.pos]));
   const characters: Array<Change> = [];
   const marks: Array<Change> = [];
   for (const row of rows) {
     const was = before.get(row.nodeId);
-    const { nodeId, title, body, list } = row;
+    const { nodeId, title, body, list, pos } = row;
     if (was && was.body !== body) {
       const from = [...(sources.get(nodeId) || [])];
       characters.push({
@@ -241,8 +255,7 @@ export function reviewChanges(
         roles: [],
         cues: [],
         keeps: was.revision,
-        // It is as recent as the newest fact it rests on.
-        span: { pos: Math.max(was.pos, ...from.map((rev) => positions.get(rev) || 0)), from },
+        span: { pos, from },
       });
     }
     if (list && was?.list !== list) {

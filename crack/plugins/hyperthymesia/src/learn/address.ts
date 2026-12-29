@@ -54,23 +54,19 @@ export interface Addressing {
 const targetOf = (row: Known, name: string) => row.roles.find((role) => role.name === name)?.target;
 
 /**
- * The learned messages to read, in parts of whole turns: those before the first message a state of how
- * one speaks rests on, since the room kept them from then on. None in a room that knows nobody.
+ * The messages that no request read for how the characters speak, in parts of whole turns. None in a
+ * room that knows nobody.
  */
 export function addressParts(
   known: ReadonlyArray<Known>,
-  learned: ReadonlyArray<Line>,
+  unread: ReadonlyArray<Line>,
 ): Array<ReadonlyArray<Line>> {
   if (!known.some((row) => row.kind === 'entity')) {
     return [];
   }
-  const since = Math.min(
-    ...known.filter((row) => row.predicate === ADDRESSES).map((row) => row.pos),
-    Infinity,
-  );
   const parts: Array<Array<Line>> = [];
   let taken = 0;
-  for (const { lines } of completedTurns(learned.filter((line) => line.pos < since))) {
+  for (const { lines } of completedTurns(unread)) {
     const length = lines.reduce((sum, line) => sum + size(line.text), 0);
     if (!parts.length || taken + length > PART_LIMIT) {
       parts.push([]);

@@ -41,7 +41,6 @@ Every automatically recalled entry passes these checks:
 - An entry whose statement the draft, the last exchange, a reply recall searched, or a Crack `shortTerm`, `relationship`, or `goal` memory already holds is left out. Long-term memory does not count as already said.
 - A learned entry whose every cited message is among the chat's six newest is left out because Crack's model still reads those messages with the reply.
 - A promise that was kept or dropped is left out.
-- How one character speaks to another is left out: it goes [by who is in the scene](#how-the-characters-of-the-scene-speak).
 
 A message not learned from yet never holds an entry back, so a scene that only shows what an entry explains still recalls it. An entry such a message changed is recalled as it was until the chat learns the message. The block's note therefore says that the recent chat wins where the two differ.
 
@@ -61,7 +60,7 @@ What a draft recalls also brings what the room's graph links to it:
 
 A chat with hundreds of memories can recall far more than fits, and being closest to the draft's words or meaning does not tell what the reply needs. With the shared setting "판단 모델로 필요한 기억부터 붙이기" on, as it is at first, a decision model puts first what the reply to the draft needs. That includes linked memories, since a link is followed whether or not the draft touches its other end:
 
-- **When it asks:** once semantic search has answered and the draft has rested 600 ms past the usual 150 ms (750 ms total), and only in a chat that sends reminders when not all that was found fits. Typing again cancels the request. It needs a connection with a Decisions API (a Gemini or OpenAI API key, an OpenAI-compatible server, or OpenRouter): the shared "판단 모델 연결", or when that is left as "AI 학습 연결과 같음", the learning connection for chats that learn. The request uses the chosen "판단 모델" when valid for that provider, or else the connection's default.
+- **When it asks:** once semantic search has answered and the draft has rested 600 ms past the usual 150 ms (750 ms total), and only in a chat that sends reminders when not all that was found fits. What the player took out of the message counts as gone, and an answer about who is in the scene counts as soon as it is there. Typing again cancels the request, and so does a change after which all of it fits. It needs a connection with a Decisions API (a Gemini or OpenAI API key, an OpenAI-compatible server, or OpenRouter): the shared "판단 모델 연결", or when that is left as "AI 학습 연결과 같음", the learning connection for chats that learn. The request uses the chosen "판단 모델" when valid for that provider, or else the connection's default.
 - **What it asks:** one request with the six newest messages and the draft after them, and one yes-or-no question for each memory found, by the same criteria as [the always-on list](#choosing-by-the-scene). Each question takes about 160 input tokens, and nothing limits how many one request asks, so one can run into the connection's rate limit.
 - **What the answer does:** everything found is ordered by its score, surest first, whether the draft, a reply, or a link brought it. It drops nothing, so a memory it scores low still goes when there is space. `@` picks and memories asked for from a continuity flag stay ahead.
 - **No wait:** the chips show the usual order until the answer is there, and Send never waits for it. A message sent before the answer, about 750 ms plus the model's time after the last key, goes in the usual order. So does one whose request fails (10 s timeout), or that found a memory without a score yet.
@@ -101,12 +100,12 @@ A list too long for a message would leave out the oldest memories, which are the
 
 ## How the characters of the scene speak
 
-Crack's AI forgets how a character spoke once they left the story for a while. So [what each calls the other and in which tone](learning.md#how-characters-speak-to-each-other) goes with a message whenever both are in the scene, whatever the message says. It has a space of its own, apart from what is recalled and from the always-on list, and takes nothing from either.
+Crack's AI forgets how a character spoke once they left the story for a while. So [what each calls the other and in which tone](learning.md#how-characters-speak-to-each-other) goes with a message whenever both are in the scene, whatever the message says. It has a space of its own, apart from the reminders and from the always-on list.
 
 - **When all of it fits:** in 300 code points (600 in the AI's last reply), all of it goes, and nothing is asked.
 - **When it does not:** with "판단 모델로 필요한 기억부터 붙이기" on, a decision model tells who is in the scene, in a request of its own after each reply. It reads the six newest messages and answers, of each memory, whether both characters are in the scene or about to be. Each question takes about 160 input tokens.
-- **When the draft brings someone back:** once the draft has rested 750 ms, one more request asks the same with the draft, about those the reply left away.
-- **What goes:** everything scored at least 0.5, surest first, also beyond the 300, as far as the message has space. It gets that space before the automatic reminders. The others fill what is left of the 300, the one the story changed last first.
+- **When the draft brings someone back:** the usual recall finds how they speak, and nothing more is asked. With word matching, the character's name alone is enough, unlike for other memories, and what is between two characters the draft names goes first. A name of one syllable is not found, as in all word matching. With semantic search on, it comes when it is close to the draft or linked to a character who is. [The AI's last replies](#recalling-by-the-ais-last-replies) recall it the same way, after everything else.
+- **What goes:** everything scored at least 0.5, surest first, also beyond the 300, as far as the message has space. It gets that space before the automatic reminders. The others fill what is left of the 300: first those recalled, then the one the story changed last. A recalled one that gets no space there goes as an ordinary reminder, within the reminders' 700.
 - **No wait:** Send never waits for an answer. Until it is there, when it fails (15 s timeout), or without a decision connection, what fits in the 300 goes.
 - **Its note:** the lines follow one of their own, `(아래는 인물이 상대를 부르는 호칭과 말투로, 설정보다 우선. 그 인물이 말할 때 그대로 유지할 것. 최근 대화에서 달라졌으면 대화가 우선)`.
 - **Its chip:** one, "호칭·말투 N개". Removing it leaves all of it out of that message only.

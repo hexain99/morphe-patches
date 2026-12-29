@@ -117,7 +117,8 @@ export const isListed = (chip: Chip): boolean => chip.why?.by === 'standing';
  * without the memories whose node IDs `without` holds, or not at all when it holds `LIST_ID`. With
  * `inReply` the reply before the draft's message holds the addition, so it takes no space of the draft's message
  * and the budgets are doubled. How the characters of the scene speak, `speaking.present`, goes whole as far
- * as the message has space, and the others within `SPEECH_BUDGET`, or none when `without` holds `SPEECH_ID`.
+ * as the message has space, and the others within `SPEECH_BUDGET`, those among `automatic` first, or none
+ * when `without` holds `SPEECH_ID`. One of `automatic` that gets no space there goes as any other reminder.
  */
 export function preview(
   view: RoomView,
@@ -161,8 +162,15 @@ export function preview(
       ? 'over'
       : null;
   const goes = !!draft.trim() && !problem;
+  const called = automatic.flatMap(
+    ({ entry }) => speaking.others.find((each) => each.revision === entry.revision) ?? [],
+  );
   for (const entry of goes && !without.includes(SPEECH_ID)
-    ? [...speaking.present, ...speaking.others]
+    ? [
+        ...speaking.present,
+        ...called,
+        ...speaking.others.filter((entry) => !called.includes(entry)),
+      ]
     : []) {
     const next = [...speech, statement(entry)];
     if (
