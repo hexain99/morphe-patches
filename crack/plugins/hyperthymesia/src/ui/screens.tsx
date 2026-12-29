@@ -15,8 +15,8 @@ import type { Strictness } from '../embed/packs.ts';
 import { indexStatus } from '../embed/semantic.ts';
 import type { IndexStatus, PackState } from '../embed/semantic.ts';
 import { CONTRADICTION } from '../check/continuity.ts';
+import { SCENE_NEEDS } from '../compose/standing.ts';
 import { NOTE, NOTE_LIMIT, noteOf, size } from '../compose/preview.ts';
-import { RELEVANCE } from '../compose/relevance.ts';
 import { LEARN_TEXT } from '../learn/prompt.ts';
 import { criteriaText, PROMPTS } from '../prompts.ts';
 import type { PromptEdit, PromptName } from '../prompts.ts';
@@ -93,17 +93,16 @@ const CONSENT_NOTE =
 const IN_REPLY_LABEL = 'AI의 직전 답변에 붙이기';
 const IN_REPLY_NOTE =
   '기억을 내 메시지가 아니라 AI의 직전 답변 뒤에 붙입니다. 메시지 글자 수를 쓰지 않고 두 배까지 붙이며, 답변이 시작되면 지웁니다.';
-const CHECK_LABEL = '연결된 기억은 판단 모델로 확인';
-const CHECK_NOTE =
-  '쓰던 메시지를 판단 모델로 보내, 연결된 기억 중 관계있는 것만 입력창 위에 보입니다.';
+const ORDER_LABEL = '판단 모델로 필요한 기억부터 붙이기';
+const ORDER_NOTE =
+  '붙일 기억이 넘치면 지금 장면에 필요한 기억부터 붙입니다. 답변이 끝나거나 입력을 멈출 때 최근 메시지 여섯 개와 쓰던 메시지, 그 기억을 판단 모델로 보냅니다.';
 const REPLY_RECALL_LABEL = 'AI 답변으로도 기억 찾기';
 const REPLY_RECALL_NOTE =
-  '쓰는 메시지에 더해 AI의 최근 답변 두 개에 나온 말로도 기억을 찾아, 맞는 기억을 자리가 되는 만큼 모두 붙입니다. 쓰는 메시지로 찾은 기억이 먼저이고, 그다음은 마지막 답변으로 찾은 기억입니다.';
+  'AI의 최근 답변 두 개에 나온 말로도 기억을 찾아, 자리가 되는 만큼 붙입니다.';
 const REPLY_RECALL_SEMANTIC = {
-  device:
-    '의미 검색을 쓰는 동안에는 답변과 뜻이 가까운 기억을 이 기기에서 모두 찾아, 가까운 것부터 자리가 되는 만큼 붙입니다.',
+  device: '의미 검색을 쓰는 동안에는 두 답변과 뜻이 가까운 기억을 이 기기에서 찾습니다.',
   cloud:
-    '의미 검색을 쓰는 동안에는 두 답변을 클라우드 모델의 AI 연결로 보내, 답변과 뜻이 가까운 기억을 모두 찾아, 가까운 것부터 자리가 되는 만큼 붙입니다.',
+    '의미 검색을 쓰는 동안에는 두 답변을 클라우드 모델의 AI 연결로 보내, 뜻이 가까운 기억을 찾습니다.',
 };
 const REPLY_CHECK_LABEL = '답변을 기억과 대조';
 const REPLY_CHECK_NOTE =
@@ -137,7 +136,7 @@ const REVIEW_COST =
 const HOLD_BACK_LABEL = '지금 배우기에서 최근 제외(턴)';
 const DECIDER_LABEL = '판단 모델 연결';
 const DECIDER_NOTE =
-  '연결된 기억을 판단 모델로 확인하거나 답변을 기억과 대조하는 모든 채팅이 이 연결의 판단 모델에 묻습니다. 따로 고르면 대화에서 배우기를 켜지 않은 채팅도 확인할 수 있습니다.';
+  '장면에 필요한 기억을 고르거나, 답변을 기억과 대조하는 모든 채팅이 이 연결의 판단 모델에 묻습니다. 따로 고르면 대화에서 배우기를 켜지 않은 채팅도 확인할 수 있습니다.';
 const DECISION_MODEL_LABEL = '판단 모델';
 const DECISION_MODEL_NOTE = '모든 채팅의 판단 모델 확인이 판단 모델 연결의 이 모델에 묻습니다.';
 const SAME_AS_LEARNING = 'AI 학습 연결과 같음';
@@ -150,7 +149,7 @@ const STANDING_TITLE = '늘 붙는 기억';
 const PIN_ACTION = '늘 붙이기';
 const UNLIST_ACTION = '목록에서 빼기';
 const STANDING_NOTE =
-  '크랙이 잊지 않도록 모든 메시지에 300자까지 붙는 기억입니다. 대화에서 배울 때 AI가 고릅니다. 다른 기억도 펼쳐 ‘늘 붙이기’를 누르면 먼저 붙고, 직접 붙이거나 뺀 기억은 AI가 바꾸지 않습니다.';
+  '크랙이 잊지 않도록 챙기는 기억입니다. 대화에서 배울 때 AI가 고르고, 메시지마다 300자까지, AI의 직전 답변에 붙이면 600자까지 붙습니다. 넘치면 직접 붙인 기억, 지금 장면에 필요한 기억, 최근에 바뀐 기억 순으로 붙습니다. 다른 기억도 펼쳐 ‘늘 붙이기’를 누르면 먼저 붙고, 직접 붙이거나 뺀 기억은 AI가 바꾸지 않습니다.';
 const GRAPH_TITLE = '기억 그래프';
 const AROUND_ACTION = '그래프에서 보기';
 const CHANGELOG_TITLE = '기억 변경 기록';
@@ -198,12 +197,12 @@ const PROMPT_PAGES: Record<
       '대화를 읽는 법, 답의 형식, 기억의 종류와 관계, 에이전트 학습의 도구 사용법은 바꿀 수 없고 항상 함께 보냅니다. AI가 형식을 어긴 답은 저장하지 않습니다.',
     example: '예: 옷차림과 다친 곳도 기억해 줘.',
   },
-  links: {
-    title: '연결된 기억 확인 프롬프트',
-    text: criteriaText(RELEVANCE),
-    use: '연결된 기억을 입력창 위에 보일지 판단 모델이 정하는 기준입니다. ‘연결된 기억은 판단 모델로 확인’을 켰을 때 씁니다.',
-    fixed: '판단 모델은 예나 아니요로만 답합니다. 기억과 쓰던 메시지는 항상 함께 보냅니다.',
-    example: '예: 약속은 조금만 관계있어도 보여 줘.',
+  list: {
+    title: '장면에 맞는 기억 프롬프트',
+    text: criteriaText(SCENE_NEEDS),
+    use: '붙일 기억이 넘칠 때 지금 장면에 필요한 기억을 판단 모델이 정하는 기준입니다. ‘판단 모델로 필요한 기억부터 붙이기’를 켰을 때 씁니다.',
+    fixed: '판단 모델은 예나 아니요로만 답합니다. 기억과 최근 메시지는 항상 함께 보냅니다.',
+    example: '예: 약속은 상대가 장면에 있으면 붙여 줘.',
   },
   replies: {
     title: '답변 대조 프롬프트',
@@ -2656,7 +2655,7 @@ const SENT_LABELS: FeatureWords['data'] = {
 const FEATURES: Record<Feature, string> = {
   learn: LEARN_LABEL,
   ask: ASK_TITLE,
-  links: '연결된 기억 확인',
+  order: ORDER_LABEL,
   replies: REPLY_CHECK_LABEL,
   checks: '판단 모델 확인',
   semantic: SEMANTIC_TITLE,
@@ -2732,8 +2731,8 @@ function Shared(props: SharedParams & { visits: number }) {
   const byDefault = useStored(app.choices, () => app.choices.byDefault());
   const consented = useStored(app.consents, () => app.consents.common());
   const inReply = useStored(app.inReply, () => app.inReply.common());
-  const checking = useStored(app.recallChecks, () => app.recallChecks.common());
   const replyRecalling = useStored(app.replyRecalls, () => app.replyRecalls.common());
+  const ordering = useStored(app.recallOrders, () => app.recallOrders.common());
   const replyChecking = useStored(app.replyChecks, () => app.replyChecks.common());
   const learning = useStored(app.learning, () => app.learning.common());
   const how = useStored(app.learning, () => app.learning.settings());
@@ -2818,11 +2817,11 @@ function Shared(props: SharedParams & { visits: number }) {
           onValueChange={toggle(app.inReply)}
         />
         <Switch
-          label={CHECK_LABEL}
-          description={CHECK_NOTE}
+          label={ORDER_LABEL}
+          description={ORDER_NOTE}
           disabled={!canDecide}
-          value={canDecide && checking}
-          onValueChange={toggle(app.recallChecks)}
+          value={canDecide && ordering}
+          onValueChange={toggle(app.recallOrders)}
         />
         <Switch
           label={REPLY_RECALL_LABEL}

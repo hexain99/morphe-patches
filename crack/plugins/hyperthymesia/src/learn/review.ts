@@ -84,13 +84,12 @@ export function buildReview(
   part: number,
   parts: number,
   edit: PromptEdit,
-  list: number,
   tools?: Record<string, AgentTool>,
 ): string {
   return renderReview({
     edit,
     tools,
-    limits: { changed: CHANGED_LIMIT, list },
+    limits: { changed: CHANGED_LIMIT },
     part,
     parts,
     facts: told.map((row) => `${describeRow(row)}${row.edited ? ' (the player wrote this)' : ''}`),

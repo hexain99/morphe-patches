@@ -18,7 +18,7 @@ The chat page shows what belongs to that chat alone:
 - **"기억 관리"**:
   - **"이 채팅이 기억하는 것"**: searchable with the same search as `@` mentions. Each entry opens to its kind, how it was learned, what it links to, the excerpt it cites, its cues, and its revision, with "수정" and "삭제". Editing a learned entry changes its text, cues, and a promise's phase or a state's holder or place (whose name the sentence then follows, without adjusting Korean particles) as one checkpoint of the room's chain, so a rewind to before it takes the edit back. When learning, a rewind, or a deleted message changed the entry after the page read it, "저장" and "삭제" store nothing and say that the memory changed; a change to other entries does not stop them. A rule opens the rule editor, or a note when its collection's newest version no longer has it.
     "전체" lists everything and "지금 상태" only [what still holds](#what-still-holds).
-    "늘 붙는 기억" on top holds the memories that go with every message ([The always-on list](recall.md#the-always-on-list)), in the order they get space, each with who put it there: "직접 붙임" or "AI가 붙임". They are not repeated below. "목록에서 빼기" on one of them and "늘 붙이기" on any other learned memory move it, and the learning model leaves what the player decided alone. Rules have neither button. "기억 변경 기록" tells every change of the list, and the chat those the player made ([Memory changelog](#memory-changelog)).
+    "늘 붙는 기억" on top holds the memories the story must not forget, which go with every message as far as they fit ([The always-on list](recall.md#the-always-on-list)), in the order they get space before the scene is weighed, each with who put it there: "직접 붙임" or "AI가 붙임". They are not repeated below. "목록에서 빼기" on one of them and "늘 붙이기" on any other learned memory move it, and the learning model leaves what the player decided alone. Rules have neither button. "기억 변경 기록" tells every change of the list, and the chat those the player made ([Memory changelog](#memory-changelog)).
   - **"기억에 대해 묻기"**: questions about the chat's memories, answered by an AI model (see [Asking about the memories](#asking-about-the-memories)). An app without the `ai` plugin does not show it.
   - **"기억 그래프"**: the chat's people and things, each of which expands to its memories (see [Memory graph](#memory-graph)).
   - **"기억 변경 기록"**: the chat's change history (see [Memory changelog](#memory-changelog)).
@@ -70,12 +70,12 @@ The shared screen manages everything chats have in common:
 - **"메시지에 기억 사용"**: four shared switches:
   - "메시지에 기억 붙여 보내기" (chats may override under "이 채팅만 따로")
   - "AI의 직전 답변에 붙이기" ([Attaching to the AI's last reply](recall.md#attaching-to-the-ais-last-reply))
-  - "연결된 기억은 판단 모델로 확인"
+  - "판단 모델로 필요한 기억부터 붙이기" (on until the player turns it off): puts first the memories the scene needs, both of [what a draft recalls](recall.md#ordering-what-was-found-by-the-draft) and of [the always-on list](recall.md#choosing-by-the-scene)
   - "AI 답변으로도 기억 찾기" (on until the player turns it off; an update turned it on once for everyone, also where it was off)
 - **"답변 확인" → "답변을 기억과 대조"**: shared switch for the continuity check (see [Continuity check](continuity-check.md)).
 - **"AI 학습"**: "대화에서 배우기" (chats may override under "이 채팅만 따로"), the shared AI connection and model, "에이전트 학습" (see [Agentic learning](learning.md#agentic-learning)), "자동으로 배우기", "몇 턴마다 배울지(턴)" (1 to 20, default 4), and "지금 배우기에서 최근 제외(턴)" (0 to 50, default 0).
 - **"의미 검색"**: chooses one encoder model for every chat, and with "기억을 떠올리는 기준" [how close a memory must be](semantic-search.md#how-close-a-memory-must-be) to be recalled (see [Semantic search](semantic-search.md)).
-- **"판단 모델"**: chooses "판단 모델 연결" (default "AI 학습 연결과 같음") and "판단 모델" (default the connection's default decision model) used by both the link check and the continuity check.
+- **"판단 모델"**: chooses "판단 모델 연결" (default "AI 학습 연결과 같음") and "판단 모델" (default the connection's default decision model) used by the ordering of what a draft recalls, the choice of listed memories by the scene, and the continuity check.
 - **"프롬프트"**: edits what the AI models are told (see [Prompts](#prompts)).
 - **"기기 공통 관리"**:
   - **"채팅별 기억 관리"**: lists every chat with memories on this device (see [Every chat's memories](#every-chats-memories)).
@@ -90,7 +90,7 @@ The shared screen manages everything chats have in common:
 | Row | What the player may replace | What is always sent |
 | --- | --- | --- |
 | "학습 프롬프트" | What to report and when a line restates a known fact, for standard and agentic learning alike | How the input reads, the answer's format, the types and roles, the use of the tools, and for an edited prompt the lengths the checks take |
-| "연결된 기억 확인 프롬프트" | The criteria of the link check | A yes-or-no question about the memory and the draft |
+| "장면에 맞는 기억 프롬프트" | When the scene needs a memory, of the always-on list or among those a draft recalls | A yes-or-no question about the memory, and the newest messages, with the draft when ordering what it recalls |
 | "답변 대조 프롬프트" | The criteria of the continuity check | A yes-or-no question about the memory, the sentence, and what is around it |
 | "기억 안내 문구" | The note a message's `[OOC 기억]` block starts with, up to 300 code points with what is added, on one line | The marks `[OOC 기억: ` … `]` and `[/OOC 기억]`, and the note above the always-on list |
 
@@ -164,7 +164,7 @@ Hyperthymesia registers its AI-using features with the `ai` plugin, which lists 
 
 - Learning (`대화에서 배우기`)
 - Questions about the memories (`기억에 대해 묻기`)
-- Link check (`연결된 기억 확인`)
+- Ordering memories by what the scene needs (`판단 모델로 필요한 기억부터 붙이기`)
 - Continuity check (`답변을 기억과 대조`)
 - Each installed cloud encoder pack (`의미 검색 · <pack title>`)
 

@@ -4,9 +4,9 @@
 // each reply, reads the chat's newest messages, and when as many turns as the room chose, settled by
 // a later message, are waiting, asks the model about them (contract.ts)
 // and commits what the answer supports as one checkpoint (store/facts.ts). An answer the checks
-// cannot use stores nothing, and the wake asks about the batch once more as if for the first time:
-// it reads the chat and the settings again, and the request tells nothing of the answer before. A
-// second one in a row pauses the room until the player's own run. An answer that comes after the
+// cannot use stores nothing, and the wake asks about the batch once more. It reads the chat and the
+// settings again, and when the request is still the same, it adds the refused answer and why it was
+// refused, for the model to correct. A second one in a row pauses the room until the player's own run. An answer that comes after the
 // player changed a memory is dropped as well, but counts as no failure, and the wake asks again. A room whose player turned
 // automatic learning off asks nothing on a wake. `all`, the player's own run, learns everything that
 // is waiting, the newest turn included, less the newest turns the room holds back for it.
@@ -47,7 +47,7 @@ import { isOn, markOf } from '../store/view.ts';
 import type { Known } from '../store/view.ts';
 import { learningTools } from './agent.ts';
 import type { Draft } from './agent.ts';
-import { buildRequest, KNOWN_LIMIT, readAnswer } from './contract.ts';
+import { buildCorrection, buildRequest, KNOWN_LIMIT, readAnswer } from './contract.ts';
 import {
   chainHash,
   completedTurns,
@@ -193,8 +193,6 @@ export interface LearnerDeps {
   choice(chatId: string): LearnChoice | undefined;
   /** The player's edit of what a model is told to learn. */
   prompt(): PromptEdit;
-  /** How many characters the standing list holds now. */
-  listBudget(): number;
   ai?: Pick<Ai, 'ready' | 'connections' | 'generate'>;
   /** The ai plugin's tool loop. Without it every room learns with one request a batch. */
   agent?: Agent;
@@ -291,6 +289,12 @@ interface Work {
   progress: { learned: number; total: number } | null;
   /** The player's review waiting or going on, if any. */
   review: ReviewRun | null;
+  /**
+   * The last request whose answer the checks refused, the head of the room it was made at, and what
+   * to ask in its place while both are the same. A change of the model or the prompt ends the worker,
+   * and this with it.
+   */
+  refused: { request: string; head: number; correction: string } | null;
 }
 
 /**
@@ -704,7 +708,7 @@ export function createLearner(deps: LearnerDeps): Learner {
 
   /**
    * One request's work. Resolves to whether the wake goes on: a batch was committed, or the batch is
-   * asked about again, once when the answer could not be used, and each time the memories, or in the
+   * asked about again, once when the answer could not be used, for the model to correct it, and each time the memories, or in the
    * player's run the chat, changed before it came.
    */
   async function pass(
@@ -792,15 +796,8 @@ export function createLearner(deps: LearnerDeps): Learner {
       );
       return unusable && held.failures < FAILURES;
     };
-    const prompt = buildRequest(
-      known,
-      context,
-      batch,
-      ranked,
-      !!agent,
-      deps.prompt(),
-      deps.listBudget(),
-    );
+    const prompt = buildRequest(known, context, batch, ranked, !!agent, deps.prompt());
+    const { refused } = work;
     const draft: Draft = {};
     const answer = await ask(
       ai,
@@ -808,7 +805,7 @@ export function createLearner(deps: LearnerDeps): Learner {
       head,
       choice,
       signal,
-      prompt,
+      refused?.request === prompt && refused.head === head.head ? refused.correction : prompt,
       agent &&
         learningTools(
           batch,
@@ -836,6 +833,13 @@ export function createLearner(deps: LearnerDeps): Learner {
       ? draft.reading || { error: 'The model handed in no answer' }
       : readAnswer(answer.text, batch, known, newId, ranked);
     if ('error' in reading) {
+      if (!agent) {
+        work.refused = {
+          request: prompt,
+          head: head.head,
+          correction: buildCorrection(prompt, answer.text, reading.error),
+        };
+      }
       return failed(reading.error, !agent);
     }
     reading.unmatched.forEach((why) => deps.log(`Stored as new in chat ${chatId}: ${why}`));
@@ -915,7 +919,7 @@ export function createLearner(deps: LearnerDeps): Learner {
             sourcesOf(lines.slice(0, covered.through), head),
           )
         : undefined;
-      const prompt = buildReview(told, done + 1, total, deps.prompt(), deps.listBudget(), tools);
+      const prompt = buildReview(told, done + 1, total, deps.prompt(), tools);
       const answer = await ask(ai, chatId, head, choice, signal, prompt, tools);
       if (stateOf(held) === 'requesting') {
         held.execution = { state: 'preparing', work };
@@ -1083,6 +1087,7 @@ export function createLearner(deps: LearnerDeps): Learner {
       manual: null,
       progress: null,
       review: null,
+      refused: null,
     };
     work.queued = work.queued === 'everything' ? work.queued : (wanted ?? work.queued);
     if (!going) {

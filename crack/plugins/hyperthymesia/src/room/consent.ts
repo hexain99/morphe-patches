@@ -11,7 +11,7 @@ export type OwnSwitchName = 'inline' | 'learn';
 export type SwitchName =
   | OwnSwitchName
   | 'in_reply'
-  | 'recall_check'
+  | 'recall_order'
   | 'reply_recall'
   | 'reply_check';
 
