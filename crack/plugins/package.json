@@ -40,6 +40,8 @@
     "valibot": "1.6.0"
   },
   "devDependencies": {
+    "@babel/core": "7.29.21",
+    "@babel/plugin-transform-block-scoping": "7.29.20",
     "@cloudflare/oxlint-config": "0.4.0",
     "@dagrejs/dagre": "1.1.8",
     "@gorhom/bottom-sheet": "5.2.9",

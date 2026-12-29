@@ -2,12 +2,12 @@
   "appVersion": "2.2.13",
   "channel": "crack-prod",
   "minBundleId": "01a2a1bd-3939-7000-8000-000000000000",
-  "bundleId": "01a2bb88-66ed-72ee-95e6-88e047b1cd75",
-  "message": "fix(crack): 인앱 결제 서버 검증에 currency·price 를 함께 보낸다 [tc:qa,force] (#3089)",
+  "bundleId": "01a2c0f9-504a-78bb-a241-cd25833f3c0a",
+  "message": "fix(crack): 계약 완료(signed) 작품은 내 작품 더보기에서 수정만 남긴다 (KYAR-3384) [tc:qa,force] (#3332)",
   "shouldForceUpdate": true,
-  "fileUrl": "https://hot-updater.wrtn.ai/01a2bb88-66ed-72ee-95e6-88e047b1cd75/bundle.zip",
-  "fileHash": "4853125a9133ea5c8a57352c0dd45710ad328a685196743b4ca0922c3ae9a760",
-  "manifestFileHash": "7e690e5ce851de9a55858022f706b1fde9bc389823b77137ed75223711554181",
+  "fileUrl": "https://hot-updater.wrtn.ai/01a2c0f9-504a-78bb-a241-cd25833f3c0a/bundle.zip",
+  "fileHash": "0abcefaae69ddf7b1f9cdfdc72be7a7ab4cf1d7ec968bec277fc1cd8070afd94",
+  "manifestFileHash": "fd23c7b36030157f57d90a8a603c754628b7074490a66dc95c1087c319d5634b",
   "hermesBytecodeVersion": 96,
-  "fetchedAt": "2026-12-28T11:03:05.182Z"
+  "fetchedAt": "2026-12-29T11:01:44.243Z"
 }

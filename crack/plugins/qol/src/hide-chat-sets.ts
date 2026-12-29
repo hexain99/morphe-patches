@@ -1,6 +1,6 @@
 // Hides chat sets (대화 세트), which Crack shows to one group of an experiment.
 //
-// In Crack, useChatModeUiFlags (module 7827) turns the group of the experiment 26-11-story-chat-mode-ui
+// In Crack, useChatModeUiFlags (module 7826) turns the group of the experiment 26-11-story-chat-mode-ui
 // into what the chat mode picker and the chat settings under MY show: 'A' gets the older picker, 'B' the
 // newer one with pinned modes, and 'C' chat sets as well. The feature takes only the sets away, so
 // group C sees what group B does, and the other groups see no change.

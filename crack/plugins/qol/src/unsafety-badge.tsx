@@ -2,16 +2,16 @@
 // lists, at the bottom right of the thumbnail, and the unsafety stories its 정보 tab lists.
 //
 // In Crack:
-//   - StoryInfoTabs (module 7558) is a story's page. Its prop `character` is the story, whose
+//   - StoryInfoTabs (module 7557) is a story's page. Its prop `character` is the story, whose
 //     `isAdult` says whether it is an unsafety one.
 //   - ContentDetailHero, inside that page, draws the thumbnail (lib/story-cover.ts) and is not told
 //     about `isAdult`. Character pages draw theirs with it too.
-//   - ContentBadge (module 6299) is the badge of the cards: ShieldWithPersonFill at 20 in a circle of
+//   - ContentBadge (module 6298) is the badge of the cards: ShieldWithPersonFill at 20 in a circle of
 //     28, 8 from the corner. Its module may not have loaded when a story opens from a link, so the
 //     feature draws its own.
-//   - A video cover has a full-screen button of 28, 4 from the same corner (module 7639).
-//   - The 정보 tab lists the stories of the series (StoryItem, module 7675) and similar stories
-//     (SimilarStoriesSection, module 7680). Both draw their badges with StoryBadge (module 7677),
+//   - A video cover has a full-screen button of 28, 4 from the same corner (module 7638).
+//   - The 정보 tab lists the stories of the series (StoryItem, module 7674) and similar stories
+//     (SimilarStoriesSection, module 7679). Both draw their badges with StoryBadge (module 7676),
 //     which has the shield but is not told `isAdult`.
 import { crackIcon, findDesignSystem } from '../../lib/crack.ts';
 import {
