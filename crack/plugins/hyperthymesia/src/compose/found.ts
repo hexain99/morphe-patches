@@ -7,7 +7,7 @@
 import type { AbortSignalLike } from '@azure/abort-controller';
 import type { Entry } from '../store/view.ts';
 import type { Turn } from './recall.ts';
-import { askScene } from './standing.ts';
+import { askScene, question } from './standing.ts';
 import type { StandingDeps } from './standing.ts';
 
 /** An answer that takes longer than this would come after the player sent the draft. */
@@ -33,6 +33,7 @@ export function createWeighFound(deps: Omit<StandingDeps, 'limit'>): WeighFound 
       `Order of what chat ${chatId}'s draft recalls`,
       [...recent, { role: 'user', content: draft }],
       found,
+      (entry) => question(entry, deps.prompt()),
       { credential, timeoutMs: TIMEOUT_MS, signal },
     );
     if (!answer.ok) {

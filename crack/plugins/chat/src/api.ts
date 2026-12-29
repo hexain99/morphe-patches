@@ -142,6 +142,9 @@ export type Held = Readonly<{ problem: string; picks: ReadonlyArray<Chip> }>;
 export interface Contributor {
   /** The name the player knows the plugin by. */
   name: string;
+  AutoChips?: Component<{
+    items: ReadonlyArray<{ chip: Chip; onPress: () => void; onRemove?: () => void }>;
+  }>;
   /**
    * Where the block goes: before or after what the player typed, or after the reply the message
    * answers, which has room for far more and holds the block until the answer starts, whatever

@@ -107,7 +107,8 @@ export interface Near {
  * Why an entry was recalled without being picked: the words of the draft it shares, as the player
  * wrote them, the words of one of the story's last replies it shares, the entry the draft's words recalled
  * that the graph links it to, how semantically close it is, that the player repaired a reply the
- * continuity check found contradicting it, or that it is a line of the standing list.
+ * continuity check found contradicting it, that it is a line of the standing list, or that it says how
+ * one character speaks to another.
  */
 export type Why =
   | { by: 'words'; words: ReadonlyArray<string> }
@@ -115,7 +116,8 @@ export type Why =
   | { by: 'link'; from: Entry }
   | { by: 'meaning' }
   | { by: 'repair' }
-  | { by: 'standing' };
+  | { by: 'standing' }
+  | { by: 'speech' };
 
 /** An entry recalled without being picked, with why. */
 export interface Recalled {
@@ -153,7 +155,12 @@ function linkedTo(
   const from = new Map<Entry, Entry>();
   for (const entry of spoken) {
     for (const other of view.linked(entry)) {
-      if (other.kind !== 'entity' && !spoken.includes(other) && !from.has(other)) {
+      if (
+        other.kind !== 'entity' &&
+        !other.address &&
+        !spoken.includes(other) &&
+        !from.has(other)
+      ) {
         from.set(other, entry);
       }
     }
@@ -207,6 +214,9 @@ function spokenOf(qualified: ReadonlyArray<Match>, answered: Set<string>): Array
  * first, and `semantic.replies` those close to each of the replies, empty when the text could not be
  * encoded. All of them are recalled that pass the same checks, and those close to the draft bring
  * what the graph links to them.
+ *
+ * How one character speaks to another is never recalled: it goes by who is in the scene, in a space of
+ * its own (speech.ts), and takes no draft word from another memory.
  */
 export function recall(
   view: RoomView,
@@ -218,8 +228,11 @@ export function recall(
 ): Array<Recalled> {
   const byRevision = new Map(view.entries.map((entry) => [entry.revision, entry]));
   const entriesOf = (near: ReadonlyArray<Near>) =>
-    near.flatMap(({ revision }) => byRevision.get(revision) || []);
-  const matches = semantic ? [] : view.matches(draft);
+    near
+      .flatMap(({ revision }) => byRevision.get(revision) || [])
+      .filter((entry) => !entry.address);
+  const matching = (text: string) => view.matches(text).filter((match) => !match.entry.address);
+  const matches = semantic ? [] : matching(draft);
   const qualified = matches.filter((match) => match.terms.length >= WORDS_NEEDED);
   const isCovered = coverage(draft, context, replies);
   const passes = (entry: Entry) => !skip(entry) && !isCovered(entry);
@@ -258,7 +271,7 @@ export function recall(
     add(entriesOf(near).map((entry) => ({ entry, why: { by: 'reply', words: [] } })));
   }
   for (const reply of semantic ? [] : replies) {
-    const heard = view.matches(reply).filter((match) => match.terms.length >= WORDS_NEEDED);
+    const heard = matching(reply).filter((match) => match.terms.length >= WORDS_NEEDED);
     const replied = spokenOf(heard, answered);
     add(
       heard.flatMap((match): Array<Recalled> =>

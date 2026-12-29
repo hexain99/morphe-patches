@@ -61,17 +61,18 @@ const NEEDS_BY_RULES: Criteria = {
   false: 'By the rules, the storyteller should not be reminded of the fact.',
 };
 
-const question = (entry: Entry, edit: PromptEdit): NoulQuestion => ({
+export const question = (entry: Entry, edit: PromptEdit): NoulQuestion => ({
   instructions: renderQuestion({ ...edit, memory: statement(entry) }),
   criteria: edit.own ? NEEDS_BY_RULES : SCENE_NEEDS,
 });
 
-/** How probably the next reply of the scene `turns` show needs each entry, by revision, asked in one request. */
+/** How probably the answer to what `ask` asks of each entry about the scene `turns` show is yes, by revision, asked in one request. */
 export async function askScene(
-  deps: Pick<StandingDeps, 'ai' | 'prompt' | 'log'>,
+  deps: Pick<StandingDeps, 'ai' | 'log'>,
   about: string,
   turns: ReadonlyArray<Pick<Turn, 'role' | 'content'>>,
   entries: ReadonlyArray<Entry>,
+  ask: (entry: Entry) => NoulQuestion,
   options: { credential: string; timeoutMs: number; signal: AbortSignalLike },
 ): Promise<{ ok: true; chances: Map<number, number> } | { ok: false; error: AiError }> {
   const answer = await deps.ai.decide(
@@ -80,9 +81,7 @@ export async function askScene(
         .filter((turn) => turn.content.trim())
         .map((turn) => ({ by: turn.role === 'user' ? 'player' : 'story', text: turn.content })),
     },
-    Object.fromEntries(
-      entries.map((entry, index) => [`memory_${index}`, question(entry, deps.prompt())]),
-    ),
+    Object.fromEntries(entries.map((entry, index) => [`memory_${index}`, ask(entry)])),
     options,
   );
   if (!answer.ok) {
@@ -143,11 +142,18 @@ export function createStandingOrder(deps: StandingDeps): StandingOrder {
     credential: string,
     signal: AbortSignalLike,
   ): Promise<void> {
-    const answer = await askScene(deps, `Standing list of chat ${chatId}`, recent, entries, {
-      credential,
-      timeoutMs: TIMEOUT_MS,
-      signal,
-    });
+    const answer = await askScene(
+      deps,
+      `Standing list of chat ${chatId}`,
+      recent,
+      entries,
+      (entry) => question(entry, deps.prompt()),
+      {
+        credential,
+        timeoutMs: TIMEOUT_MS,
+        signal,
+      },
+    );
     if (signal.aborted) {
       return;
     }

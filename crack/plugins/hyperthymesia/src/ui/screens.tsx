@@ -130,9 +130,9 @@ const LEARN_NOW_TITLE = '지금 배우기';
 const REVIEW_TITLE = '기존 기억 다시 살펴보기';
 const REVIEW_ACTION = '다시 살펴보기';
 const REVIEW_NOTE =
-  '이 채팅에서 배운 기억을 AI가 처음부터 모두 읽고, 이야기가 바꾼 인물의 문장과 늘 붙는 기억을 정리합니다. 대화 메시지를 다시 배우지는 않아, 기억에 없는 일은 되살리지 못합니다. 직접 고친 문장과 직접 정한 목록은 그대로 둡니다.';
+  '이 채팅에서 배운 기억을 AI가 처음부터 모두 읽고, 이야기가 바꾼 인물의 문장과 늘 붙는 기억을 정리합니다. 호칭·말투를 저장하지 않던 때의 대화는 다시 읽어 누가 누구를 어떻게 부르는지 채웁니다. 그 밖에 기억에 없는 일은 되살리지 못합니다. 직접 고친 문장과 직접 정한 목록은 그대로 둡니다.';
 const REVIEW_COST =
-  '기억 100개마다 한 번 요청합니다. 에이전트 학습을 켰다면 AI가 끝낼 때까지 요청이 더 늘 수 있습니다.';
+  '기억 100개마다 한 번, 호칭·말투를 채울 대화는 약 4만 자마다 한 번 요청합니다. 에이전트 학습을 켰다면 AI가 끝낼 때까지 요청이 더 늘 수 있습니다.';
 const HOLD_BACK_LABEL = '지금 배우기에서 최근 제외(턴)';
 const DECIDER_LABEL = '판단 모델 연결';
 const DECIDER_NOTE =
@@ -146,6 +146,9 @@ const COLLECTIONS_TITLE = '규칙 모음';
 const MEMORY_TITLE = '이 채팅이 기억하는 것';
 const CURRENT_LABEL = '지금 상태';
 const STANDING_TITLE = '늘 붙는 기억';
+const SPEECH_TITLE = '호칭·말투';
+const SPEECH_NOTE =
+  '인물이 서로를 부르는 말과 말투입니다. 장면에 있는 인물의 것은 메시지마다 모두 붙고, 남는 자리에 다른 인물의 것이 300자까지, AI의 직전 답변에 붙이면 600자까지 붙습니다. 늘 붙는 기억과 자리를 나누지 않습니다.';
 const PIN_ACTION = '늘 붙이기';
 const UNLIST_ACTION = '목록에서 빼기';
 const STANDING_NOTE =
@@ -416,6 +419,7 @@ function reviewedText(done: ReviewReport): string {
   }
   const did = [
     done.characters && `인물 문장 ${done.characters}개를 고쳐 썼습니다.`,
+    done.addresses && `호칭·말투 ${done.addresses}개를 대화에서 찾아 저장했습니다.`,
     done.added && `늘 붙는 기억에 ${done.added}개를 넣었습니다.`,
     done.removed && `늘 붙는 기억에서 ${done.removed}개를 뺐습니다.`,
   ].filter(Boolean);
@@ -1258,6 +1262,7 @@ const PREDICATES: Record<string, string> = {
   held_by: '가진 사람',
   located_in: '있는 곳',
   relationship: '관계',
+  address: SPEECH_TITLE,
 };
 const EDITED = '직접 고침';
 const CUE_KINDS: Record<string, string> = {
@@ -1453,14 +1458,18 @@ function Memory(props: MemoryParams & { navigation: Navigation }) {
       memoryEditScreen.open({ app, chatId, revision: entry.revision });
     }
   };
-  const standing = state && !focus && !filtered && !query.trim() ? state.view.standing : [];
+  const sections = state && !focus && !filtered && !query.trim() ? state.view : null;
+  const standing = sections?.standing ?? [];
+  const speech = sections?.speech ?? [];
   const shown =
     state &&
     (focus
       ? [...state.view.entries, ...state.closed].filter((entry) => entry.nodeId === focus)
       : query.trim()
         ? state.view.find(query)
-        : state.view.entries.filter((entry) => !standing.includes(entry)));
+        : state.view.entries.filter(
+            (entry) => !standing.includes(entry) && !speech.includes(entry),
+          ));
   const remove = (entry: Entry) =>
     act(
       () => app.amend(chatId, [{ from: entry.revision, put: null }], 'delete').finally(reload),
@@ -1565,6 +1574,12 @@ function Memory(props: MemoryParams & { navigation: Navigation }) {
           {standing.map((entry, index) =>
             rowOf(entry, index, LISTED_BY[learnedOf(state.view, entry.revision).known?.list || '']),
           )}
+        </Section>
+      ) : null}
+      {speech.length ? (
+        <Section title={SPEECH_TITLE}>
+          <Note text={SPEECH_NOTE} />
+          {speech.map((entry, index) => rowOf(entry, index))}
         </Section>
       ) : null}
       <Section>

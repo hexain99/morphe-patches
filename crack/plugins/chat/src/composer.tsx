@@ -20,7 +20,7 @@ import {
   useChatOfSettingsScreen,
   useEditedMessage,
 } from '../../lib/chat-screen.ts';
-import { crack, findDesignSystem, showToast } from '../../lib/crack.ts';
+import { crack, crackIcon, findDesignSystem, showToast } from '../../lib/crack.ts';
 import { BusyPill, DetailsDialogContent } from '../../lib/kit.tsx';
 import type { Detail } from '../../lib/kit.tsx';
 import {
@@ -58,6 +58,7 @@ const SENTENCE_LABEL = '메시지에 붙는 문장';
 const OVER = { label: '한도 초과', note: '한도를 넘어 이번 메시지에는 붙지 않습니다.' };
 /** The most the chips grow before they scroll, in dp: about four rows. */
 const CHIPS_HEIGHT = 120;
+const RemoveIcon = crackIcon('cancelStroke');
 const POSITIONS = { before: '메시지 앞', after: '메시지 뒤', reply: '직전 답변 뒤' };
 
 const keyOf = (room: Room) => `${room.kind}:${room.chatId}`;
@@ -170,12 +171,48 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
     if (!plan || (!chips.length && !busy.length)) {
       return null;
     }
+    const groups = new Map<string, Array<PlannedChip>>();
+    const groupable = ({ chip, included }: PlannedChip) =>
+      chip.origin === 'auto' && included && !chip.unsent;
+    for (const planned of chips) {
+      if (!groupable(planned)) {
+        continue;
+      }
+      const group = groups.get(planned.pluginId);
+      if (group) {
+        group.push(planned);
+      } else {
+        groups.set(planned.pluginId, [planned]);
+      }
+    }
+    const open = (planned: PlannedChip) =>
+      void inspect(room, plan, planned).catch((error: unknown) =>
+        showToast(errorMessage(error), 'error'),
+      );
     return (
       <View ph={12} pt={8} pb={4}>
         <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: CHIPS_HEIGHT }}>
           <View row gap={6} style={{ flexWrap: 'wrap' }}>
             {chips.map((planned) => {
-              const { chip } = planned;
+              const { chip, pluginId } = planned;
+              const contributor = contributorOf(room, pluginId);
+              const AutoChips = contributor?.AutoChips;
+              const group = groups.get(pluginId);
+              if (AutoChips && group && group.length > 1 && groupable(planned)) {
+                if (group[0] !== planned) {
+                  return null;
+                }
+                return (
+                  <AutoChips
+                    key={pluginId}
+                    items={group.map((item) => ({
+                      chip: item.chip,
+                      onPress: () => open(item),
+                      onRemove: contributor.remove ? () => remove(room, item) : undefined,
+                    }))}
+                  />
+                );
+              }
               const out = outOf(planned, plan.problems);
               return (
                 <View
@@ -196,14 +233,10 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
                     pressedEffect
                     style={{
                       paddingLeft: 10,
-                      paddingRight: contributorOf(room, planned.pluginId)?.remove ? 0 : 10,
+                      paddingRight: contributor?.remove ? 0 : 10,
                       paddingVertical: 4,
                     }}
-                    onPress={() =>
-                      void inspect(room, plan, planned).catch((error: unknown) =>
-                        showToast(errorMessage(error), 'error'),
-                      )
-                    }
+                    onPress={() => open(planned)}
                   >
                     {chip.Icon ? (
                       <ThemedIcon
@@ -221,17 +254,15 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
                       {`${chip.label}${out ? ` · ${out.label}` : ''}`}
                     </Typo>
                   </Pressable>
-                  {contributorOf(room, planned.pluginId)?.remove ? (
+                  {contributor?.remove ? (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`${chip.title} 빼기`}
                       pressedEffect
-                      style={{ paddingHorizontal: 8, paddingVertical: 4 }}
+                      style={{ paddingHorizontal: 6, paddingVertical: 2 }}
                       onPress={() => remove(room, planned)}
                     >
-                      <Typo size="xs" leading="none" fontColor="mutedForeground">
-                        ✕
-                      </Typo>
+                      <ThemedIcon icon={RemoveIcon} size={18} color="mutedForeground" />
                     </Pressable>
                   ) : null}
                 </View>

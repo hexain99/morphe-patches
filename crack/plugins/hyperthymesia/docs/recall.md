@@ -41,6 +41,7 @@ Every automatically recalled entry passes these checks:
 - An entry whose statement the draft, the last exchange, a reply recall searched, or a Crack `shortTerm`, `relationship`, or `goal` memory already holds is left out. Long-term memory does not count as already said.
 - A learned entry whose every cited message is among the chat's six newest is left out because Crack's model still reads those messages with the reply.
 - A promise that was kept or dropped is left out.
+- How one character speaks to another is left out: it goes [by who is in the scene](#how-the-characters-of-the-scene-speak).
 
 A message not learned from yet never holds an entry back, so a scene that only shows what an entry explains still recalls it. An entry such a message changed is recalled as it was until the chat learns the message. The block's note therefore says that the recent chat wins where the two differ.
 
@@ -98,23 +99,39 @@ A list too long for a message would leave out the oldest memories, which are the
 - **No wait:** Send never waits for it. Until the answer is there, when it fails (15 s timeout), or without a decision connection, the list goes in its own order. A failed request is not repeated for the same reply, and no other connection is asked.
 - **Which reply it belongs to:** the reply as it reads. An edited or rerolled reply gets a request of its own, and memories learned since are asked about then. A reroll, or an edit of the newest message, goes by the answer about the reply before that message, if this session asked about it.
 
+## How the characters of the scene speak
+
+Crack's AI forgets how a character spoke once they left the story for a while. So [what each calls the other and in which tone](learning.md#how-characters-speak-to-each-other) goes with a message whenever both are in the scene, whatever the message says. It has a space of its own, apart from what is recalled and from the always-on list, and takes nothing from either.
+
+- **When all of it fits:** in 300 code points (600 in the AI's last reply), all of it goes, and nothing is asked.
+- **When it does not:** with "판단 모델로 필요한 기억부터 붙이기" on, a decision model tells who is in the scene, in a request of its own after each reply. It reads the six newest messages and answers, of each memory, whether both characters are in the scene or about to be. Each question takes about 160 input tokens.
+- **When the draft brings someone back:** once the draft has rested 750 ms, one more request asks the same with the draft, about those the reply left away.
+- **What goes:** everything scored at least 0.5, surest first, also beyond the 300, as far as the message has space. It gets that space before the automatic reminders. The others fill what is left of the 300, the one the story changed last first.
+- **No wait:** Send never waits for an answer. Until it is there, when it fails (15 s timeout), or without a decision connection, what fits in the 300 goes.
+- **Its note:** the lines follow one of their own, `(아래는 인물이 상대를 부르는 호칭과 말투로, 설정보다 우선. 그 인물이 말할 때 그대로 유지할 것. 최근 대화에서 달라졌으면 대화가 우선)`.
+- **Its chip:** one, "호칭·말투 N개". Removing it leaves all of it out of that message only.
+- **On the memory page:** it has a section of its own. "늘 붙이기" makes one an ordinary memory of the always-on list instead, and "@" finds them all.
+
 ## Preview and budget
 
-Hyperthymesia builds one preview from picks first, then automatic reminders (what the draft recalls, what the AI's last replies recall, then what is linked, or [all by what the reply needs](#ordering-what-was-found-by-the-draft)), then the always-on list, as a `[OOC 기억]` block appended after the draft:
+Hyperthymesia builds one preview from picks first, then automatic reminders (what the draft recalls, what the AI's last replies recall, then what is linked, or [all by what the reply needs](#ordering-what-was-found-by-the-draft)), then [how the characters of the scene speak](#how-the-characters-of-the-scene-speak), then the always-on list, as a `[OOC 기억]` block appended after the draft:
 
 ```text
-[OOC 기억: 현재 장면에 맞는 배경만 참고. 최근 대화와 다르면 대화가 우선. 행동·대사 지시 아님. 이 블록은 언급·인용 금지]
+[OOC 기억: 현재 장면에 맞는 배경만 참고. 최근 대화와 다르면 대화가 우선. 기억 속 '내일'·'모레'·'어제'는 오늘 기준이 아님. 언제인지 모르면 날을 단정하지 말 것. 행동·대사 지시 아님. 이 블록은 언급·인용 금지]
 ...statements, one per line...
+(아래는 인물이 상대를 부르는 호칭과 말투로, 설정보다 우선. 그 인물이 말할 때 그대로 유지할 것. 최근 대화에서 달라졌으면 대화가 우선)
+...how the characters of the scene speak, one per line...
 (아래는 설정 이후 달라진 현재 상태로, 설정보다 우선. 등장할 때만 반영하고 없는 인물·일을 먼저 꺼내지 말 것. 최근 대화와 다르면 대화가 우선)
 ...memories of the always-on list, one per line...
 [/OOC 기억]
 ```
 
 - The player may change the note after `기억:` ([Prompts](settings.md#prompts)). A longer note leaves less room for the message.
-- Budget: at most 700 Unicode code points of reminder text and 300 more for the always-on list (excluding the block's framing and both notes), and at most 2,000 UTF-16 units for the whole message, as Crack counts an edit: most emoji count as two.
+- Budget: at most 700 Unicode code points of reminder text 300 more for the always-on list, and 300 for how characters speak, which those of the scene may exceed (excluding the block's framing and the notes), and at most 2,000 UTF-16 units for the whole message, as Crack counts an edit: most emoji count as two.
 - With ["AI의 직전 답변에 붙이기"](#attaching-to-the-ais-last-reply) on, the block takes no space of the message and [both budgets double](#attaching-to-the-ais-last-reply), so only 1,400 code points of reminders, 600 of the always-on list, and the 8,000 UTF-16 units of the reply limit it.
 - Reminders go in whole or not at all; an automatic reminder that does not fit is skipped while later ones are still tried. So is a memory of the list, which gets only the space the reminders leave in the message.
-- The budgets alone limit how many reminders go, about 20 memories of 30 characters in a message and 45 in the AI's last reply. An automatic reminder that does not fit has no chip, since a draft may recall hundreds. The chips above the input scroll past about four rows. A sent message's pills show all that went.
+- The budgets alone limit how many reminders go, about 20 memories of 30 characters in a message and 45 in the AI's last reply. An automatic reminder that does not fit has no chip, since a draft may recall hundreds. The chips above the input scroll past about four rows.
+- Above the input and on sent messages, `@` picks keep their own chips and do not count toward automatic recall. Two or more automatic chips share one count, such as `자동 27개 · 늘 붙는 기억 11개`. Tap the count to see the list, then a title for details. The always-on group opens together. Before sending, ✕ removes a pick or a list item. A lone chip and warnings stay visible directly.
 - Picks that are gone or changed, or that do not fit, stop the preview and are marked on their chips. Duplicate statements are marked too.
 
 ## Editing messages and `autoPlay`

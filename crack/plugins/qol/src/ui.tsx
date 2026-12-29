@@ -50,6 +50,11 @@ const GROUPS: Array<{ title: SectionTitle; features: Array<FeatureText> }> = [
         label: '밀어서 탭 넘기기',
         desc: '스토리나 캐릭터 페이지의 내용을 좌우로 밀면 옆 탭으로 넘어갑니다.',
       },
+      {
+        feature: 'hideKujiRequest',
+        label: '쿠지 요청 버튼 숨기기',
+        desc: '스토리 페이지 아래의 쿠지 오픈 요청 버튼과 말풍선을 숨깁니다. 이미 쿠지가 있는 스토리의 쿠지 버튼은 그대로 표시됩니다.',
+      },
     ],
   },
   {
@@ -67,8 +72,8 @@ const GROUPS: Array<{ title: SectionTitle; features: Array<FeatureText> }> = [
       },
       {
         feature: 'svgParams',
-        label: 'SVG 이미지 값 바꾸기',
-        desc: '채팅에 있는 SVG 이미지를 길게 누르면 이미지 주소의 쿼리 파라미터 값을 바꿀 수 있습니다. 바꾼 주소는 메시지에 저장됩니다.',
+        label: '이미지 쿼리 파라미터 편집',
+        desc: '채팅에서 주소에 쿼리 파라미터가 두 개 이상 있는 이미지를 길게 누르면 그 값을 바꿀 수 있습니다. 바꾼 주소는 메시지에 저장됩니다.',
       },
       {
         feature: 'composerGuard',

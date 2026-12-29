@@ -26,7 +26,7 @@
 // late: a refused edit, or a reply written while the player is away, leaves the reminder in the
 // stored message for a while, and the player is told when the edit fails.
 import type { Composer } from '../compose/composer.ts';
-import { isListed, LIST_ID, PROBLEMS, render } from '../compose/preview.ts';
+import { isListed, isSpeech, LIST_ID, PROBLEMS, render, SPEECH_ID } from '../compose/preview.ts';
 import type { Chip, Preview } from '../compose/preview.ts';
 import type { Turn } from '../compose/recall.ts';
 import { labelOf, reasonOf } from '../store/delivery.ts';
@@ -124,22 +124,30 @@ const UNSENT: Partial<Record<Chip['status'], NonNullable<ChatChip['unsent']>>> =
   repeat: { label: '중복', note: '앞의 기억과 같은 문장이라 한 번만 붙습니다.' },
 };
 
-/** The chips as the player sees them: one for all the lines of the standing list, after the others. */
-function grouped(chips: ReadonlyArray<Chip>): Array<Chip> {
-  const lines = chips.filter(isListed);
-  const others = chips.filter((chip) => !isListed(chip));
-  return lines.length
-    ? others.concat({
-        nodeId: LIST_ID,
-        revision: 0,
-        title: `늘 붙는 기억 ${lines.length}개`,
-        origin: 'auto',
-        why: { by: 'standing' },
-        statement: lines.map((chip) => chip.statement).join('\n'),
-        status: 'in',
-      })
-    : others;
-}
+const GROUPS = [
+  { is: isSpeech, by: 'speech', nodeId: SPEECH_ID, name: '호칭·말투' },
+  { is: isListed, by: 'standing', nodeId: LIST_ID, name: '늘 붙는 기억' },
+] as const;
+/** The chips as the player sees them: after the others, one for how the characters speak and one for all the lines of the standing list. */
+const grouped = (chips: ReadonlyArray<Chip>): Array<Chip> => [
+  ...chips.filter((chip) => !GROUPS.some(({ is }) => is(chip))),
+  ...GROUPS.flatMap(({ is, by, nodeId, name }): Array<Chip> => {
+    const lines = chips.filter(is);
+    return lines.length
+      ? [
+          {
+            nodeId,
+            revision: 0,
+            title: `${name} ${lines.length}개`,
+            origin: 'auto',
+            why: { by },
+            statement: lines.map((chip) => chip.statement).join('\n'),
+            status: 'in',
+          },
+        ]
+      : [];
+  }),
+];
 
 const CLEANUP_FAILED =
   '기억을 메시지에서 지우지 못했습니다 — 보낸 메시지에 [OOC 기억]이 남아 있습니다. 메시지를 수정해 지울 수 있습니다.';
@@ -188,9 +196,10 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
   });
   const blockText = (chips: ReadonlyArray<Chip>) =>
     render(
-      chips.filter((chip) => !isListed(chip)).map((chip) => chip.statement),
+      chips.filter((chip) => !isListed(chip) && !isSpeech(chip)).map((chip) => chip.statement),
       deps.note(),
       chips.filter(isListed).map((chip) => chip.statement),
+      chips.filter(isSpeech).map((chip) => chip.statement),
     ).trimStart();
 
   /** Crack stored the message with the block of `chips`, or took the reroll the block was written for. */

@@ -1,6 +1,7 @@
-// Opens a dialog with the query parameters of an SVG image's address when the image is long-pressed in
-// a chat, and saves the changed address to the message. Stories have a server draw such images from
-// the parameters, such as a status panel.
+// Opens a dialog with the query parameters of an image's address when the image is long-pressed in a
+// chat, and saves the changed address to the message. Stories have a server draw such images from the
+// parameters, such as a status panel. An address with one parameter does not count, since that is
+// mostly a version or a size.
 //
 // In Crack:
 //   - CommonImage (module 3599) draws every image of a message. It takes `onPress` and no long press.
@@ -9,11 +10,8 @@
 //     drawn without PlotMarkdown. V2AssistantMessageContent (module 7138) draws a character chat's reply.
 //   - ContextMenu (module 6350) wraps each message of both chats. Its native view opens the message's
 //     menu 500 ms after a touch starts anywhere in it, unless its `disabled` is set by then, and then
-//     cancels the touch for JavaScript. So a touch on an SVG image disables the menu until it ends. The
+//     cancels the touch for JavaScript. So a touch on such an image disables the menu until it ends. The
 //     view it draws (module 6351) is exported as ContextMenu too.
-//   - The image view takes a response for an SVG by its content type or its content, not its address,
-//     and does not tell JavaScript which it was. It keeps every response it draws in a disk cache
-//     (Coil's), under the image's address: the body in `<hash>.1` and the headers, as text, in `<hash>.0`.
 import {
   createCrackChat,
   isEventMessage,
@@ -22,7 +20,7 @@ import {
 } from '../../lib/crack-chat.ts';
 import { crackHook, useChatIdOfScreen } from '../../lib/chat-screen.ts';
 import type { ChatKind } from '../../lib/chat-screen.ts';
-import { crack, crackImage, useInsets } from '../../lib/crack.ts';
+import { crack, useInsets } from '../../lib/crack.ts';
 import { Note, TextRow } from '../../lib/kit.tsx';
 import {
   createContext,
@@ -68,32 +66,19 @@ type UseMessageState = () =>
   | undefined;
 
 const WITH_QUERY = /^(https?:\/\/[^?#]+)\?([^#]+)(#.*)?$/;
-const SVG_PATH = /\.svgz?$/i;
-const CONTENT_TYPE = /^content-type:\s*([^;\s]+)/im;
-const OTHER_IMAGE_TYPE = /^image\/(?!svg\+xml$)/i;
-/** The start of an SVG, as Crack's image view recognizes one. */
-const SVG_START = /^<[^]{0,1020}<svg|^<svg/;
 /** As dark as the backdrop of Crack's dialogs. */
 const BACKDROP = 'rgba(0, 0, 0, 0.8)';
-
-/** Whether what Crack drew for an address is an SVG, going by its disk cache. False when that has no such image. */
-async function drewSvg(url: string): Promise<boolean> {
-  const body = await crackImage()?.getCachePathAsync(url);
-  if (!body) {
-    return false;
-  }
-  const headers = await palace.native.readFile(body.replace(/1$/, '0'));
-  const type = CONTENT_TYPE.exec(headers)?.[1] ?? '';
-  if (OTHER_IMAGE_TYPE.test(type)) {
-    return false;
-  }
-  return /^image\//i.test(type) || SVG_START.test(await palace.native.readFile(body));
-}
 
 interface Param {
   name: string;
   value: string;
 }
+
+const pairsOf = (url: string): Array<string> => WITH_QUERY.exec(url)?.[2].split('&') ?? [];
+
+/** Whether an address has two parameters or more. An `&` too many adds none. */
+const isEditable = (url: string): boolean =>
+  pairsOf(url).filter((pair) => /^[^=]/.test(pair)).length >= 2;
 
 function decode(text: string): string {
   try {
@@ -119,8 +104,6 @@ function encode(text: string, space: string): string {
       : encoded;
   });
 }
-
-const pairsOf = (url: string): Array<string> => WITH_QUERY.exec(url)?.[2].split('&') ?? [];
 
 function paramsOf(url: string): Array<Param> {
   return pairsOf(url).map((pair) => {
@@ -220,7 +203,7 @@ function ParamsDialog(props: {
         style={{ backgroundColor: BACKDROP, paddingTop: insets.top, paddingBottom: bottom }}
       >
         <DialogView
-          title="SVG 이미지 값 바꾸기"
+          title="이미지 쿼리 파라미터 편집"
           description="저장하면 메시지에 있는 이미지 주소가 바뀝니다."
           size="medium"
           primaryButton={{ label: '저장', loading: saving, onPress: submit }}
@@ -253,7 +236,7 @@ function ParamsDialog(props: {
   );
 }
 
-export function installSvgParams({ onCleanup, logger }: PalacePluginApi) {
+export function installQueryParams({ onCleanup, logger }: PalacePluginApi) {
   const chat = createCrackChat(nativeCrackRequest());
   const show = nativeShowMessage();
   const messageContext = createContext<Message | null>(null);
@@ -269,7 +252,7 @@ export function installSvgParams({ onCleanup, logger }: PalacePluginApi) {
     }
     const result = await chat.patchMessage(chatId, message.id, content);
     if (!result.ok) {
-      logger.warn(`Cannot save an SVG image's address: ${result.status} ${result.error}`);
+      logger.warn(`Cannot save an image's address: ${result.status} ${result.error}`);
       throw new Error(result.error || `HTTP ${result.status}`);
     }
     show(chatId, message.id, content);
@@ -287,11 +270,8 @@ export function installSvgParams({ onCleanup, logger }: PalacePluginApi) {
     const chatId = useChatIdOfScreen();
     const menu = useContext(menuContext);
     const [pressed, setPressed] = useState(false);
-    const [svgUrl, setSvgUrl] = useState('');
-    const isSvg = svgUrl === url || SVG_PATH.test(WITH_QUERY.exec(url)?.[1] ?? '');
     const setHeld = menu?.setHeld;
     const canEdit =
-      isSvg &&
       chatId !== null &&
       menu?.enabled === true &&
       (message.content === undefined || addressIn(url).test(message.content));
@@ -301,20 +281,11 @@ export function installSvgParams({ onCleanup, logger }: PalacePluginApi) {
       // An image that goes away while it is pressed never hears that the touch ended.
       return () => setHeld?.(false);
     }, [setHeld, held]);
-    const pressIn = () => {
-      setPressed(true);
-      if (!isSvg) {
-        drewSvg(url).then(
-          (svg) => svg && setSvgUrl(url),
-          (error: unknown) => logger.warn(`Cannot read a drawn image: ${errorMessage(error)}`),
-        );
-      }
-    };
     return (
       <Pressable
         style={{ width: image.width }}
         onPress={image.onPress}
-        onPressIn={pressIn}
+        onPressIn={() => setPressed(true)}
         onPressOut={() => setPressed(false)}
         onLongPress={
           canEdit
@@ -341,10 +312,10 @@ export function installSvgParams({ onCleanup, logger }: PalacePluginApi) {
     palace.react.wrapComponent<Component<ImageProps>>(
       'CommonImage',
       (CommonImage) =>
-        function SvgParamsImage(props: ImageProps) {
+        function QueryParamsImage(props: ImageProps) {
           const message = useContext(messageContext);
           const on = useOn('svgParams');
-          return on && message && props.uri && WITH_QUERY.test(props.uri) ? (
+          return on && message && props.uri && isEditable(props.uri) ? (
             <PressableImage
               CommonImage={CommonImage}
               image={props}
@@ -362,7 +333,7 @@ export function installSvgParams({ onCleanup, logger }: PalacePluginApi) {
     palace.react.wrapComponent<Component<MenuProps>>(
       'ContextMenu',
       (ContextMenu) =>
-        function SvgParamsContextMenu(props: MenuProps) {
+        function QueryParamsContextMenu(props: MenuProps) {
           const outer = useContext(menuContext);
           const [held, setHeld] = useState(false);
           const enabled = !props.disabled && !!props.actions?.length;
@@ -384,7 +355,7 @@ export function installSvgParams({ onCleanup, logger }: PalacePluginApi) {
     palace.react.wrapComponent<Component<object>>(
       'PlotMarkdown',
       (PlotMarkdown) =>
-        function SvgParamsPlotMarkdown(props: object) {
+        function QueryParamsPlotMarkdown(props: object) {
           useMessageState ??= crackHook('useEpisodeChatMessageState');
           const { _id: id, content, kind } = useMessageState()?.message ?? {};
           const message = useMemo<Message | null>(
@@ -404,7 +375,7 @@ export function installSvgParams({ onCleanup, logger }: PalacePluginApi) {
     palace.react.wrapComponent<Component<{ messageId?: string }>>(
       'V2AssistantMessageContent',
       (Content) =>
-        function SvgParamsCharacterReply(props: { messageId?: string }) {
+        function QueryParamsCharacterReply(props: { messageId?: string }) {
           const { messageId: id } = props;
           const message = useMemo<Message | null>(
             () => (id ? { kind: 'character', id } : null),

@@ -11,10 +11,11 @@ import type { Entry, RoomView } from '../store/view.ts';
 import type { WeighFound } from './found.ts';
 import { mentionAt, withoutMention } from './mention.ts';
 import type { Mention } from './mention.ts';
-import { LIST_ID, preview } from './preview.ts';
+import { LIST_ID, preview, SPEECH_ID } from './preview.ts';
 import type { Pick, Preview } from './preview.ts';
 import { claim, lastReplies, recall, sameClaim } from './recall.ts';
 import type { ChatContext, Near, Recalled, Turn } from './recall.ts';
+import type { SpeechScenes } from './speech.ts';
 import { repliesOf as repliesIn } from './standing.ts';
 
 /** How long a draft rests before its automatic reminders are worked out again. */
@@ -110,7 +111,7 @@ export interface Composer {
   refused(chatId: string): void;
   /** The room's view or what was read of the chat changed. */
   refresh(chatId: string): void;
-  /** The order of the standing list changed: shows what goes now, without recalling again. */
+  /** The order of the standing list changed, or who is in the scene: shows what goes now, without recalling again. */
   reorder(chatId: string): void;
   /** A setting recall follows changed: recalls again, and shows nothing recalled under the old one meanwhile. */
   reset(chatId: string | null): void;
@@ -134,6 +135,8 @@ export interface ComposerDeps {
     view: RoomView,
     recent: ReadonlyArray<Turn> | null,
   ): ReadonlyArray<Entry>;
+  /** Tells who is in the scene, for how they speak to each other. */
+  speech?: Omit<SpeechScenes, 'read' | 'close' | 'onChange'>;
   /** Whether the room also recalls by the story's last replies. */
   replies?(chatId: string): boolean;
   /** Whether a decision model orders what the room finds when it does not all fit. */
@@ -197,15 +200,15 @@ interface Room {
   state: ComposerState;
 }
 
-/** What the standing list is among the entries the player removed: it stays out of that message. */
-const LIST: Entry = {
+/** What the standing list, and how the characters speak, are among the entries the player removed: they stay out of that message. */
+const WHOLE: ReadonlyArray<Entry> = [LIST_ID, SPEECH_ID].map((nodeId) => ({
   revision: 0,
-  nodeId: LIST_ID,
+  nodeId,
   kind: 'state',
   title: '',
   body: '',
   source: '',
-};
+}));
 const idsOf = (entries: ReadonlyArray<Entry>): Array<string> => entries.map((each) => each.nodeId);
 
 const IDLE: ComposerState = { search: null, preview: null, editing: null };
@@ -290,6 +293,7 @@ export function createComposer(deps: ComposerDeps): Composer {
       deps.note(),
       excluded,
       inReply(),
+      deps.speech?.of(chatId, view, recent, asDrafted(text)),
     );
 
   const mention = (held: Room): Mention | null => mentionAt(held.draft, held.cursor);
@@ -407,7 +411,15 @@ export function createComposer(deps: ComposerDeps): Composer {
     if (!deps.weigh || deps.orders?.(chatId) !== true || !text.trim()) {
       return [];
     }
-    const { chips, problem } = preview(view, text, picks, found, deps.note(), [LIST_ID], inReply());
+    const { chips, problem } = preview(
+      view,
+      text,
+      picks,
+      found,
+      deps.note(),
+      idsOf(WHOLE),
+      inReply(),
+    );
     const fitting = chips.filter((chip) => chip.origin === 'auto').length;
     if (problem || fitting === new Set(found.map(({ entry }) => claim(entry))).size) {
       return [];
@@ -550,6 +562,10 @@ export function createComposer(deps: ComposerDeps): Composer {
     const words = wordsOf(held);
     const nearing = view && deps.near && words.trim() ? {} : null;
     held.nearing = nearing;
+    if (view) {
+      const wanted = held.excluded.some((each) => each.nodeId === SPEECH_ID) ? '' : words;
+      deps.speech?.typed(chatId, view, contextOf(chatId, held).recent, wanted);
+    }
     work(chatId, held);
     if (!view || !deps.near || !nearing) {
       return;
@@ -650,6 +666,10 @@ export function createComposer(deps: ComposerDeps): Composer {
       }
       if (rewritten) {
         stopWeighing(held);
+        const view = deps.view(chatId);
+        if (view) {
+          deps.speech?.typed(chatId, view, null, '');
+        }
         held.cancel?.();
         held.cancel = deps.later(() => settle(chatId, held), SETTLE_MS);
       }
@@ -682,7 +702,7 @@ export function createComposer(deps: ComposerDeps): Composer {
       held.picks = edit ? picksOf(view, edit.picked) : [];
       held.excluded =
         edit && view
-          ? [LIST, ...view.entries].filter((entry) => edit.excluded.includes(entry.nodeId))
+          ? [...WHOLE, ...view.entries].filter((entry) => edit.excluded.includes(entry.nodeId))
           : [];
       settle(chatId, held);
     },
@@ -712,9 +732,8 @@ export function createComposer(deps: ComposerDeps): Composer {
     remove(chatId, nodeId) {
       const held = room(chatId);
       const entry =
-        nodeId === LIST_ID
-          ? LIST
-          : deps.view(chatId)?.entries.find((each) => each.nodeId === nodeId);
+        WHOLE.find((each) => each.nodeId === nodeId) ??
+        deps.view(chatId)?.entries.find((each) => each.nodeId === nodeId);
       if (entry) {
         held.excluded.push(entry);
       }

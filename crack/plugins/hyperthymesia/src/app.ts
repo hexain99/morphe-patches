@@ -5,8 +5,10 @@ import { createAsker } from './ask/asker.ts';
 import type { Asker } from './ask/asker.ts';
 import { createComposer } from './compose/composer.ts';
 import type { Composer } from './compose/composer.ts';
-import { limitOf, LIST_BUDGET, noteOf } from './compose/preview.ts';
+import { limitOf, LIST_BUDGET, noteOf, SPEECH_BUDGET } from './compose/preview.ts';
+import { createSpeechScenes } from './compose/speech.ts';
 import { createStandingOrder } from './compose/standing.ts';
+import type { StandingDeps } from './compose/standing.ts';
 import { createWeighFound } from './compose/found.ts';
 import { createPrompts } from './prompts.ts';
 import type { Prompts } from './prompts.ts';
@@ -440,13 +442,24 @@ export function createApp(
           notice: platform.notice,
         })
       : undefined;
+  const ordering: StandingDeps['ai'] | undefined = deciding && {
+    decide: (state, questions, options) =>
+      deciding.decide(state, questions, { ...options, feature: featureRef('order') }),
+  };
+  const speech =
+    ordering &&
+    createSpeechScenes({
+      ai: ordering,
+      credential: ordersWith,
+      limit: () => limitOf(SPEECH_BUDGET, inReply.common()),
+      later: platform.later || timer,
+      warn,
+      log,
+    });
   const standing =
-    deciding &&
+    ordering &&
     createStandingOrder({
-      ai: {
-        decide: (state, questions, options) =>
-          deciding.decide(state, questions, { ...options, feature: featureRef('order') }),
-      },
+      ai: ordering,
       credential: ordersWith,
       limit: () => limitOf(LIST_BUDGET, inReply.common()),
       prompt: () => prompts.of('list'),
@@ -458,6 +471,7 @@ export function createApp(
     const { recent } = sessions.context(chatId);
     if (held && recent) {
       standing?.read(chatId, held, recent);
+      speech?.read(chatId, held, recent);
     }
   }
   const composer = createComposer({
@@ -470,15 +484,13 @@ export function createApp(
     inReply: () => inReply.common(),
     later: platform.later || timer,
     standing: standing && ((chatId, held, recent) => standing.order(chatId, held, recent)),
+    speech,
     replies: (chatId) => replyRecalls.given(chatId),
     orders: (chatId) => ordersWith(chatId) !== undefined,
     weigh:
-      deciding &&
+      ordering &&
       createWeighFound({
-        ai: {
-          decide: (state, questions, options) =>
-            deciding.decide(state, questions, { ...options, feature: featureRef('order') }),
-        },
+        ai: ordering,
         credential: ordersWith,
         prompt: () => prompts.of('list'),
         warn,
@@ -565,13 +577,16 @@ export function createApp(
   const unwatchInReply = inReply.onChange(() => composer.reset(null));
   const unwatchReplyRecalls = replyRecalls.onChange(() => composer.reset(null));
   const unwatchStanding = standing?.onChange((chatId) => composer.reorder(chatId));
+  const unwatchSpeech = speech?.onChange((chatId) => composer.reorder(chatId));
   const unwatchRecallOrders = recallOrders.onChange(() => {
     standing?.close(null);
+    speech?.close(null);
     composer.reset(null);
   });
   const unwatchReplyChecks = replyChecks.onChange(() => continuity?.close(null));
   const unwatchDecider = decider.onChange(() => {
     standing?.close(null);
+    speech?.close(null);
     composer.reset(null);
     continuity?.close(null);
   });
@@ -596,6 +611,7 @@ export function createApp(
     sessions.close(chatId);
     semantic?.close(chatId);
     standing?.close(chatId);
+    speech?.close(chatId);
     composer.close(chatId);
     learner.close(chatId);
     continuity?.close(chatId);
@@ -839,8 +855,10 @@ export function createApp(
       unwatchReplyRecalls();
       unwatchReplyChecks();
       unwatchStanding?.();
+      unwatchSpeech?.();
       unwatchRecallOrders();
       standing?.close(null);
+      speech?.close(null);
       continuity?.close(null);
       unwatchDecider();
       unwatchPrompts();

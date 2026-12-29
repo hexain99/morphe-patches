@@ -6,7 +6,8 @@
 // draft, and with what holds now, a state or an open promise, one link away from such an entry. Only
 // what can still be contradicted is an entry to check against: a rule, a state, an open promise, or
 // what an entity is. A scene happened and a report was said, whatever the story does next. A reply
-// that holds an entry's statement as it stands agrees with it.
+// that holds an entry's statement as it stands agrees with it. How one character speaks to another is
+// left out: it is about every line they say, and would take the place of the facts a reply can break.
 //
 // Words miss a sentence that says the same thing otherwise. In a room that finds by semantic search
 // (embed/semantic.ts), every sentence is paired by semantic search instead: with the entry nearest to
@@ -55,7 +56,7 @@ export function candidates(
 ): Array<Pair> {
   const said = fold(reply);
   const checkable = (entry: Entry) =>
-    RANK[entry.kind] !== undefined && !said.includes(claim(entry));
+    !entry.address && RANK[entry.kind] !== undefined && !said.includes(claim(entry));
   const all = sentences(reply);
   const best = new Map<Entry, { index: number; score: number }>();
   const offer = (entry: Entry, index: number, score: number) => {
@@ -76,19 +77,19 @@ export function candidates(
   if (!near) {
     all.forEach((sentence, index) => {
       for (const match of view.matches(sentence)) {
-        if (match.terms.length >= WORDS_NEEDED) {
+        if (match.terms.length >= WORDS_NEEDED && !match.entry.address) {
           withLinked(match.entry, index, match.score);
         }
       }
     });
   }
+  const pairs = (revision: number) =>
+    !view.entries.some((entry) => entry.address && entry.revision === revision);
   near?.forEach((found, index) => {
-    const nearest =
-      found.length && index < all.length
-        ? view.entries.find((entry) => entry.revision === found[0].revision)
-        : undefined;
+    const near = index < all.length ? found.find(({ revision }) => pairs(revision)) : undefined;
+    const nearest = near && view.entries.find((entry) => entry.revision === near.revision);
     if (nearest) {
-      withLinked(nearest, index, found[0].score);
+      withLinked(nearest, index, near.score);
     }
   });
   return [...best]

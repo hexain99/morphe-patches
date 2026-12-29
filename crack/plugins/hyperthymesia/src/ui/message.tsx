@@ -33,6 +33,7 @@ import type { LogItem } from '../store/changelog.ts';
 import { labelOf } from '../store/delivery.ts';
 import type { Reminder } from '../store/delivery.ts';
 import { inspectSent } from './composer.tsx';
+import { MemoryCount } from './memory-count.tsx';
 import { countsOf, headlineOf, onlyChangeOf, openChange } from './screens.tsx';
 import { crackHook, useChatIdOfScreen } from '../../../lib/chat-screen.ts';
 import { crack, findDesignSystem, showToast } from '../../../lib/crack.ts';
@@ -398,6 +399,11 @@ function Pills(props: {
   onPress(reminder: Reminder): void;
 }) {
   const { Pressable, Typo, View } = crack();
+  const manual = props.reminders.filter((item) => item.origin === 'manual');
+  const picked = new Set(manual.map((item) => item.nodeId));
+  const auto = props.reminders.filter(
+    (item) => item.origin === 'auto' && (!item.nodeId || !picked.has(item.nodeId)),
+  );
   return (
     <View
       row
@@ -406,7 +412,7 @@ function Pills(props: {
       pb={props.bubble ? 6 : 12}
       style={{ flexWrap: 'wrap', justifyContent: props.bubble ? 'flex-end' : 'flex-start' }}
     >
-      {props.reminders.map((reminder, index) => (
+      {manual.concat(auto.length === 1 ? auto : []).map((reminder, index) => (
         <Pressable
           key={index}
           accessibilityRole="button"
@@ -423,6 +429,16 @@ function Pills(props: {
           </Typo>
         </Pressable>
       ))}
+      {auto.length > 1 ? (
+        <MemoryCount
+          items={auto.map((item, index) => ({
+            id: item.nodeId ?? String(index),
+            title: item.title,
+            text: item.statement,
+            onPress: () => props.onPress(item),
+          }))}
+        />
+      ) : null}
     </View>
   );
 }
