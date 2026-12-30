@@ -2,6 +2,7 @@
 // the app's settings (ui.tsx). settings.ts says which are on until the user changes them. Other plugins
 // can add settings of their own to that screen (api.ts).
 import type { Qol } from './api.ts';
+import { installClosedEventSheet } from './closed-event-sheet.tsx';
 import { installComposerGuard } from './composer-guard.tsx';
 import { installCrackerShop } from './cracker-shop.tsx';
 import { installDailyAttendance } from './daily-attendance.ts';
@@ -46,5 +47,6 @@ palace.plugin({
     installComposerGuard(api);
     installScrolledPress(api);
     installSingleComment(api);
+    installClosedEventSheet(api);
   },
 });

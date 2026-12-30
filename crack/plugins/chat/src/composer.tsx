@@ -9,7 +9,8 @@
 //
 // Crack empties its input as it sends, so the send button is held here: a press waits for what the
 // contributors still work out for the draft, and a draft whose picks cannot go out as shown stays
-// in the input, with a toast that says why, until the player takes a pick out or picks again.
+// in the input, with a toast that says why, until the player takes a pick out or picks again. Picks
+// that go into the last reply and would not fit in the message wait until that reply was read.
 //
 // While the player edits a stored message of theirs, the chips are what the next reroll of its
 // reply would be given, and the button that confirms the edit is its plugins' to hold.
@@ -35,7 +36,10 @@ import {
 import { errorMessage } from '../../lib/util.ts';
 
 export interface ComposerUiDeps {
-  coordinator: Pick<Coordinator, 'plan' | 'contributors' | 'settling' | 'busy' | 'onChange'>;
+  coordinator: Pick<
+    Coordinator,
+    'plan' | 'contributors' | 'settling' | 'stranded' | 'busy' | 'onChange'
+  >;
   warn: (message: string) => void;
 }
 
@@ -54,6 +58,7 @@ interface SendButtonProps {
 /** The statuses in which the button stops a reply instead of sending. */
 const REPLYING = new Set(['streaming', 'loading']);
 const HELD = ' — 메시지를 보내지 않았습니다.';
+const NOT_IN_REPLY = '직전 답변에 붙일 수 없습니다. ';
 const SENTENCE_LABEL = '메시지에 붙는 문장';
 const OVER = { label: '한도 초과', note: '한도를 넘어 이번 메시지에는 붙지 않습니다.' };
 /** The most the chips grow before they scroll, in dp: about four rows. */
@@ -73,12 +78,8 @@ function cleanupLabel(cleanup: NonNullable<ReturnType<Plan['cleanup']['get']>>):
   return `${cleanup.afterTurns}턴 뒤`;
 }
 
-/** Why the plan's message cannot go out, for the player to read, or null when it can. */
-function holdOf(plan: Plan, nameOf: (pluginId: string) => string): string | null {
-  if (!plan.problems.length) {
-    return null;
-  }
-  const [problem] = plan.problems;
+/** Why the problem holds a message, for the player to read. */
+function holdOf(problem: Problem, nameOf: (pluginId: string) => string): string {
   switch (problem.kind) {
     case 'picks':
       return problem.problem;
@@ -147,16 +148,18 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
     if (cleanup) {
       details.push({ label: '지우는 때', value: cleanupLabel(cleanup) });
     }
+    const out = outOf(planned, plan.problems);
+    const removes = contributor?.remove && !(out && chip.origin === 'auto');
     const answer = await showDialog({
       title: chip.title,
       size: 'medium',
       children: chip.text ? (
         <DetailsDialogContent label={SENTENCE_LABEL} body={chip.text} details={details} />
       ) : undefined,
-      description: [chip.reason, outOf(planned, plan.problems)?.note].filter(Boolean).join('\n'),
+      description: [chip.reason, out?.note].filter(Boolean).join('\n'),
       descriptionAlign: 'left',
       primaryLabel: '닫기',
-      secondaryLabel: contributor?.remove ? '빼기' : undefined,
+      secondaryLabel: removes ? '빼기' : undefined,
     });
     if (answer === 'secondary') {
       remove(room, planned);
@@ -172,8 +175,9 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
       return null;
     }
     const groups = new Map<string, Array<PlannedChip>>();
-    const groupable = ({ chip, included }: PlannedChip) =>
-      chip.origin === 'auto' && included && !chip.unsent;
+    const isOver = (planned: PlannedChip) => !!outOf(planned, plan.problems);
+    const groupable = (planned: PlannedChip) =>
+      planned.chip.origin === 'auto' && (planned.included || isOver(planned));
     for (const planned of chips) {
       if (!groupable(planned)) {
         continue;
@@ -207,8 +211,10 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
                     key={pluginId}
                     items={group.map((item) => ({
                       chip: item.chip,
+                      over: isOver(item),
                       onPress: () => open(item),
-                      onRemove: contributor.remove ? () => remove(room, item) : undefined,
+                      onRemove:
+                        contributor.remove && !isOver(item) ? () => remove(room, item) : undefined,
                     }))}
                   />
                 );
@@ -347,28 +353,41 @@ export function installComposerUi(deps: ComposerUiDeps): () => void {
         return <SendButton {...props} />;
       }
       const room: Room = { chatId: chat.chatId, kind: chat.kind };
+      /** Goes on once `until` is there, and takes no other press meanwhile. */
+      const wait = <T,>(until: Promise<T>, then: (value: T) => void) => {
+        waiting.current = true;
+        void until.then((value) => {
+          waiting.current = false;
+          then(value);
+        });
+      };
+      const hold = (problem: Problem, why = '') =>
+        showToast(why + holdOf(problem, nameOf(room)) + HELD, 'error');
       const send = () => {
         const draft = drafts.get(keyOf(room));
-        const held = draft?.kind === 'draft' ? holdOf(coordinator.plan(draft), nameOf(room)) : null;
-        if (held) {
-          showToast(held + HELD, 'error');
-        } else {
-          onPress();
+        if (draft?.kind !== 'draft') {
+          return onPress();
         }
+        const { problems } = coordinator.plan(draft);
+        if (problems.length) {
+          return hold(problems[0]);
+        }
+        const stranded = coordinator.stranded(draft);
+        if (!stranded) {
+          return onPress();
+        }
+        wait(stranded, (found) => (found ? hold(found, NOT_IN_REPLY) : onPress()));
       };
       const press = () => {
-        const settling = coordinator.settling(room);
-        if (!settling) {
-          return send();
-        }
         if (waiting.current) {
           return;
         }
-        waiting.current = true;
-        void settling.then(() => {
-          waiting.current = false;
+        const settling = coordinator.settling(room);
+        if (settling) {
+          wait(settling, send);
+        } else {
           send();
-        });
+        }
       };
       return <SendButton {...props} onPress={press} />;
     };

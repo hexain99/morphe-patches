@@ -285,17 +285,14 @@ export function createComposer(deps: ComposerDeps): Composer {
     picks: ReadonlyArray<Pick>,
     automatic: ReadonlyArray<Recalled>,
     excluded: ReadonlyArray<string>,
-  ): Preview =>
-    preview(
-      { ...view, standing: deps.standing?.(chatId, view, recent) ?? view.standing },
-      text,
-      picks,
-      automatic,
-      deps.note(),
-      excluded,
-      inReply(),
-      deps.speech?.of(chatId, view, recent),
-    );
+  ): Preview => {
+    const ordered = { ...view, standing: deps.standing?.(chatId, view, recent) ?? view.standing };
+    const speaking = deps.speech?.of(chatId, view, recent);
+    const note = deps.note();
+    const of = (replyHolds: boolean) =>
+      preview(ordered, text, picks, automatic, note, excluded, replyHolds, speaking);
+    return inReply() ? { ...of(true), inMessage: () => of(false) } : of(false);
+  };
 
   const mention = (held: Room): Mention | null => mentionAt(held.draft, held.cursor);
 
@@ -423,7 +420,9 @@ export function createComposer(deps: ComposerDeps): Composer {
       inReply(),
       deps.speech?.of(chatId, view, recent),
     );
-    const going = new Set(chips.map((chip) => claim({ body: chip.statement })));
+    const going = new Set(
+      chips.flatMap((chip) => (chip.status === 'in' ? [claim({ body: chip.statement })] : [])),
+    );
     if (problem || found.every(({ entry }) => going.has(claim(entry)))) {
       return [];
     }

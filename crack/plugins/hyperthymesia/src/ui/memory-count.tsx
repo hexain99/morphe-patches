@@ -11,6 +11,8 @@ interface Item {
   id: string;
   title: string;
   text?: string;
+  /** Whether it is left out for space. */
+  over?: boolean;
   onPress: () => void;
   onRemove?: () => void;
 }
@@ -18,27 +20,36 @@ interface Item {
 export const DraftMemories: NonNullable<Contributor['AutoChips']> = ({ items }) => (
   <MemoryCount
     draft
-    items={items.map(({ chip, onPress, onRemove }) => ({
+    items={items.map(({ chip, over, onPress, onRemove }) => ({
       id: nodeOfChip(chip.id),
       title: chip.title,
       text: chip.text,
+      over,
       onPress,
       onRemove,
     }))}
   />
 );
 
-/** The items that stand for several memories each. */
+const isGroup = (item: Item) => item.id === LIST_ID || item.id === SPEECH_ID;
+
+/** The items going along that stand for several memories each. */
 const groupsOf = (items: ReadonlyArray<Item>) =>
-  items.filter((item) => item.id === LIST_ID || item.id === SPEECH_ID);
+  items.filter((item) => !item.over && isGroup(item));
+
+/** How many memories the items stand for. */
+const countOf = (items: ReadonlyArray<Item>) =>
+  items.reduce((sum, item) => sum + (isGroup(item) ? (item.text?.split('\n').length ?? 0) : 1), 0);
 
 export function MemoryCount({ items, draft }: { items: ReadonlyArray<Item>; draft?: boolean }) {
   const { Pressable, ThemedIcon, Typo } = crack();
   const [open, setOpen] = useState(false);
   const groups = groupsOf(items);
+  const over = items.filter((item) => item.over);
   const label = [
-    `자동 ${items.length - groups.length}개`,
+    `자동 ${items.length - groups.length - over.length}개`,
     ...groups.map((item) => item.title),
+    ...(over.length ? [`한도 초과 ${countOf(over)}개`] : []),
   ].join(' · ');
   return (
     <Fragment>
@@ -55,7 +66,7 @@ export function MemoryCount({ items, draft }: { items: ReadonlyArray<Item>; draf
         style={{ paddingHorizontal: 10, paddingVertical: 4 }}
         onPress={() => setOpen(true)}
       >
-        <Typo size="xs" leading="none" fontColor="primary" numberOfLines={1}>
+        <Typo size="xs" leading="none" fontColor="primary" style={{ flexShrink: 1 }}>
           {label}
         </Typo>
         <ThemedIcon icon={Arrow} size={12} color="mutedForeground" />
@@ -84,11 +95,9 @@ function MemorySheet({
   }, []);
   const close = () => (ref.current ? ref.current.dismiss() : onClose());
   const groups = groupsOf(items);
-  const auto = items.filter((item) => !groups.includes(item));
-  const total = groups.reduce(
-    (sum, item) => sum + (item.text?.split('\n').length ?? 0),
-    auto.length,
-  );
+  const over = items.filter((item) => item.over);
+  const auto = items.filter((item) => !item.over && !groups.includes(item));
+  const total = countOf(groups) + auto.length;
   const row = (item: Item) => (
     <Fragment key={item.id}>
       <View row items="center">
@@ -103,7 +112,7 @@ function MemorySheet({
           accessibilityLabel={`${draft ? '붙일 내용' : '보낸 기억'} ${item.title}`}
           onPress={item.onPress}
         >
-          <Typo size="sm" flex={1}>
+          <Typo size="sm" flex={1} fontColor={item.over ? 'mutedForeground' : undefined}>
             {item.title}
           </Typo>
           <ThemedIcon icon={Arrow} size={16} color="mutedForeground" />
@@ -142,6 +151,15 @@ function MemorySheet({
         <Typo size="xs" fontColor="mutedForeground" pt={12}>{`자동 ${auto.length}개`}</Typo>
       ) : null}
       {auto.map(row)}
+      {over.length ? (
+        <View pt={20}>
+          <Typo size="xs" fontColor="destructive">{`한도 초과 ${countOf(over)}개`}</Typo>
+          <Typo size="xs" fontColor="mutedForeground" pt={4}>
+            한도를 넘어 이번 메시지에는 붙지 않습니다.
+          </Typo>
+          {over.map(row)}
+        </View>
+      ) : null}
     </View>
   );
   if (!sheet) {

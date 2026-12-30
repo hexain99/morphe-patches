@@ -5,7 +5,7 @@
 // standing list, the memories the story must not forget, goes with every text
 // whatever it says, within a budget of its own: it gets only the space the reminders leave in the
 // message, and lines that do not fit are left out. How the characters of the scene speak to each other
-// has another space, which it gets before the automatic reminders (speech.ts).
+// has another space, which it gets after the automatic reminders and before the list (speech.ts).
 import type { Entry, RoomView } from '../store/view.ts';
 import type { PromptEdit } from '../prompts.ts';
 import renderBlock from './block.hbs';
@@ -58,7 +58,7 @@ export interface Chip {
   statement: string;
   /**
    * 'in' when its statement is in the preview. 'stale' for a pick whose revision the room no longer
-   * holds, 'over' for a pick the budget has no room for, and 'repeat' for one that says what an
+   * holds, 'over' for one there is no space for, and 'repeat' for one that says what an
    * earlier chip says.
    */
   status: 'in' | 'stale' | 'over' | 'repeat';
@@ -66,12 +66,14 @@ export interface Chip {
 
 export interface Preview {
   draft: string;
-  /** Manual picks first, in the order picked, then how the characters speak, then automatic reminders, best first, then the lines of the standing list that go in. */
+  /** Manual picks first, in the order picked, then the automatic reminders, best first, then how the characters speak, then the lines of the standing list, in the order they get space, and last what is left out for space. */
   chips: ReadonlyArray<Chip>;
   /** What the reminders add after the draft, or '' when they add nothing. */
   addition: string;
   /** Why nothing is added although the player picked something, for the player to resolve. */
   problem: 'stale' | 'over' | null;
+  /** For a preview of what the reply before the message holds: the one of what the message itself takes, when that reply cannot. */
+  inMessage?: () => Preview;
 }
 
 /** Why picks hold a message, for the player to read. */
@@ -113,12 +115,13 @@ export const isListed = (chip: Chip): boolean => chip.why?.by === 'standing';
 /**
  * The preview of the draft with the picks and the automatic reminders. A pick counts only at the
  * revision picked, as the room's view holds it now. An automatic reminder that does not fit is left
- * out without a chip, since a draft may recall any number of them, and the ones after it are still tried. The standing list goes with any text but an empty one,
+ * out, and the ones after it are still tried. The standing list goes with any text but an empty one,
  * without the memories whose node IDs `without` holds, or not at all when it holds `LIST_ID`. With
  * `inReply` the reply before the draft's message holds the addition, so it takes no space of the draft's message
  * and the budgets are doubled. How the characters of the scene speak, `speaking.present`, goes whole as far
- * as the message has space, and the others within `SPEECH_BUDGET`, those among `automatic` first, or none
+ * as the automatic reminders leave the message space, and the others within `SPEECH_BUDGET`, those among `automatic` first, or none
  * when `without` holds `SPEECH_ID`. One of `automatic` that gets no space there goes as any other reminder.
+ * Whatever gets no space at all has a chip that is 'over'.
  */
 export function preview(
   view: RoomView,
@@ -162,73 +165,86 @@ export function preview(
       ? 'over'
       : null;
   const goes = !!draft.trim() && !problem;
-  const called = automatic.flatMap(
+  const chip = (entry: Entry, why: Why, status: Chip['status']): Chip => ({
+    nodeId: entry.nodeId,
+    revision: entry.revision,
+    title: entry.title,
+    origin: 'auto',
+    why,
+    statement: statement(entry),
+    status,
+  });
+  const recalled = problem ? [] : automatic;
+  const remind = (reminders: ReadonlyArray<Recalled>) => {
+    for (const { entry, why } of reminders) {
+      if (!repeats(entry) && fits(entry)) {
+        include(entry);
+        chips.push(chip(entry, why, 'in'));
+      }
+    }
+  };
+  const called = recalled.flatMap(
     ({ entry }) => speaking.others.find((each) => each.revision === entry.revision) ?? [],
   );
-  for (const entry of goes && !without.includes(SPEECH_ID)
-    ? [
-        ...speaking.present,
-        ...called,
-        ...speaking.others.filter((entry) => !called.includes(entry)),
-      ]
-    : []) {
-    const next = [...speech, statement(entry)];
+  const spoken =
+    goes && !without.includes(SPEECH_ID)
+      ? [
+          ...speaking.present,
+          ...called,
+          ...speaking.others.filter((entry) => !called.includes(entry)),
+        ].filter((entry) => !repeats(entry) && !without.includes(entry.nodeId))
+      : [];
+  const inSpeechBudget = (entry: Entry, before: ReadonlyArray<string>) =>
+    speaking.present.includes(entry) ||
+    size([...before, statement(entry)].join('\n')) <= limitOf(SPEECH_BUDGET, inReply);
+  /** The revisions of the lines the space of speech holds, which take none of the reminders'. */
+  const own = new Set<number>();
+  const planned: Array<string> = [];
+  for (const entry of spoken) {
+    if (inSpeechBudget(entry, planned)) {
+      planned.push(statement(entry));
+      own.add(entry.revision);
+    }
+  }
+  remind(recalled.filter(({ entry }) => !own.has(entry.revision)));
+  for (const entry of spoken) {
     if (
       !repeats(entry) &&
-      !without.includes(entry.nodeId) &&
-      (speaking.present.includes(entry) ||
-        size(next.join('\n')) <= limitOf(SPEECH_BUDGET, inReply)) &&
-      hasRoom(render(included.map(statement), note, [], next))
+      inSpeechBudget(entry, speech) &&
+      hasRoom(render(included.map(statement), note, [], [...speech, statement(entry)]))
     ) {
       speech.push(statement(entry));
       claims.add(claim(entry));
-      chips.push({
-        nodeId: entry.nodeId,
-        revision: entry.revision,
-        title: entry.title,
-        origin: 'auto',
-        why: { by: 'speech' },
-        statement: statement(entry),
-        status: 'in',
-      });
+      chips.push(chip(entry, { by: 'speech' }, 'in'));
     }
   }
-  if (!problem) {
-    for (const { entry, why } of automatic) {
-      if (!repeats(entry) && fits(entry)) {
-        include(entry);
-        chips.push({
-          nodeId: entry.nodeId,
-          revision: entry.revision,
-          title: entry.title,
-          origin: 'auto',
-          why,
-          statement: statement(entry),
-          status: 'in',
-        });
-      }
-    }
-  }
+  // A recalled line whose own space the message had no room for may still fit without that space's note.
+  remind(recalled);
   const lines: Array<string> = [];
-  const listed = goes && !without.includes(LIST_ID);
-  for (const entry of listed ? view.standing : []) {
+  const listed =
+    goes && !without.includes(LIST_ID)
+      ? view.standing.filter((entry) => !without.includes(entry.nodeId))
+      : [];
+  for (const entry of listed) {
     const next = [...lines, statement(entry)];
     if (
       !repeats(entry) &&
-      !without.includes(entry.nodeId) &&
       size(next.join('\n')) <= limitOf(LIST_BUDGET, inReply) &&
       hasRoom(render(included.map(statement), note, next, speech))
     ) {
       lines.push(statement(entry));
-      chips.push({
-        nodeId: entry.nodeId,
-        revision: entry.revision,
-        title: entry.title,
-        origin: 'auto',
-        why: { by: 'standing' },
-        statement: statement(entry),
-        status: 'in',
-      });
+      claims.add(claim(entry));
+      chips.push(chip(entry, { by: 'standing' }, 'in'));
+    }
+  }
+  for (const { entry, why } of [
+    ...recalled,
+    ...spoken.map((entry): Recalled => ({ entry, why: { by: 'speech' } })),
+    ...listed.map((entry): Recalled => ({ entry, why: { by: 'standing' } })),
+  ]) {
+    if (!repeats(entry)) {
+      claims.add(claim(entry));
+      chips.push(chip(entry, why, 'over'));
     }
   }
   const addition = problem ? '' : render(included.map(statement), note, lines, speech);
