@@ -5,20 +5,21 @@
 // standing list, the memories the story must not forget, goes with every text
 // whatever it says, within a budget of its own: it gets only the space the reminders leave in the
 // message, and lines that do not fit are left out. How the characters of the scene speak to each other
-// has another space, which it gets after the automatic reminders and before the list (speech.ts).
+// has another space, which it gets after the automatic reminders and before the list, and only what
+// recall found of it goes. Crack's model forgets how someone spoke once they left the story for a while,
+// so it is needed while they are there or come back, and it is no use while they are away.
 import type { Entry, RoomView } from '../store/view.ts';
 import type { PromptEdit } from '../prompts.ts';
 import renderBlock from './block.hbs';
 import { claim, statement } from './recall.ts';
 import type { Recalled, Why } from './recall.ts';
-import type { Speaking } from './speech.ts';
 
 /** The most a message's reminder text may take, in Unicode code points, excluding the block's framing. `limitOf` doubles it in a reply. */
 export const ADDITION_BUDGET = 700;
 /** The most the lines of the standing list may take besides, in Unicode code points, excluding `LIST_NOTE`. `limitOf` doubles it in a reply. */
 export const LIST_BUDGET = 300;
-/** The space of how characters speak to each other, in Unicode code points, excluding `SPEECH_NOTE`, which only those of the scene may exceed. `limitOf` doubles it in a reply. */
-export const SPEECH_BUDGET = 300;
+/** The space of how characters speak to each other, in Unicode code points, excluding `SPEECH_NOTE`. `limitOf` doubles it in a reply. */
+const SPEECH_BUDGET = 300;
 /** A budget of what goes with one message: twice as much when the reply before it holds that, which has more space. */
 export const limitOf = (budget: number, inReply: boolean): number =>
   inReply ? 2 * budget : budget;
@@ -118,9 +119,9 @@ export const isListed = (chip: Chip): boolean => chip.why?.by === 'standing';
  * out, and the ones after it are still tried. The standing list goes with any text but an empty one,
  * without the memories whose node IDs `without` holds, or not at all when it holds `LIST_ID`. With
  * `inReply` the reply before the draft's message holds the addition, so it takes no space of the draft's message
- * and the budgets are doubled. How the characters of the scene speak, `speaking.present`, goes whole as far
- * as the automatic reminders leave the message space, and the others within `SPEECH_BUDGET`, those among `automatic` first, or none
- * when `without` holds `SPEECH_ID`. One of `automatic` that gets no space there goes as any other reminder.
+ * and the budgets are doubled. Of how the characters speak only what is among `automatic` goes, or none
+ * when `without` holds `SPEECH_ID`, as far as the automatic reminders leave the message space and within
+ * `SPEECH_BUDGET`. One that gets no space there goes as any other reminder.
  * Whatever gets no space at all has a chip that is 'over'.
  */
 export function preview(
@@ -131,7 +132,6 @@ export function preview(
   note: string,
   without: ReadonlyArray<string> = [],
   inReply = false,
-  speaking: Speaking = { present: [], others: view.speech },
 ): Preview {
   const hasRoom = (addition: string) => inReply || draft.length + addition.length <= MESSAGE_LIMIT;
   const held = new Map(view.entries.map((entry) => [entry.revision, entry]));
@@ -184,18 +184,13 @@ export function preview(
     }
   };
   const called = recalled.flatMap(
-    ({ entry }) => speaking.others.find((each) => each.revision === entry.revision) ?? [],
+    ({ entry }) => view.speech.find((each) => each.revision === entry.revision) ?? [],
   );
   const spoken =
     goes && !without.includes(SPEECH_ID)
-      ? [
-          ...speaking.present,
-          ...called,
-          ...speaking.others.filter((entry) => !called.includes(entry)),
-        ].filter((entry) => !repeats(entry) && !without.includes(entry.nodeId))
+      ? called.filter((entry) => !repeats(entry) && !without.includes(entry.nodeId))
       : [];
   const inSpeechBudget = (entry: Entry, before: ReadonlyArray<string>) =>
-    speaking.present.includes(entry) ||
     size([...before, statement(entry)].join('\n')) <= limitOf(SPEECH_BUDGET, inReply);
   /** The revisions of the lines the space of speech holds, which take none of the reminders'. */
   const own = new Set<number>();
@@ -239,7 +234,6 @@ export function preview(
   }
   for (const { entry, why } of [
     ...recalled,
-    ...spoken.map((entry): Recalled => ({ entry, why: { by: 'speech' } })),
     ...listed.map((entry): Recalled => ({ entry, why: { by: 'standing' } })),
   ]) {
     if (!repeats(entry)) {

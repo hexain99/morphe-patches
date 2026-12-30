@@ -62,7 +62,7 @@ export function reasonOf(reminder: Pick<Reminder, 'origin' | 'why'>, writing: st
     case 'standing':
       return '크랙이 잊지 않도록, 쓴 내용과 상관없이 모든 메시지에 붙는 기억입니다.';
     case 'speech':
-      return '장면에 있는 인물이 말투를 잊지 않도록 붙는 호칭과 말투입니다.';
+      return '쓴 글이나 AI의 최근 답변에서 찾은 인물이 말투를 잊지 않도록 붙는 호칭과 말투입니다.';
   }
 }
 

@@ -18,7 +18,7 @@ import type { Known } from '../store/view.ts';
 import type { Line } from './history.ts';
 import { UNEDITED } from '../prompts.ts';
 import type { PromptEdit } from '../prompts.ts';
-import { ADDRESS, STANDARD } from './prompt.ts';
+import { ADDRESS, STANDARD, UNLISTED } from './prompt.ts';
 import renderRequest from './request.hbs';
 import { isRecord } from '../../../lib/util.ts';
 
@@ -271,6 +271,7 @@ export function buildRequest(
   return renderRequest({
     standard: STANDARD,
     address: ADDRESS,
+    unlisted: UNLISTED,
     ...edit,
     tools,
     limits: {

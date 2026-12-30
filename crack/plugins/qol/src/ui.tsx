@@ -66,9 +66,14 @@ const GROUPS: Array<{ title: SectionTitle; features: Array<FeatureText> }> = [
         desc: '대화 모드를 고를 때 모델의 현재 상태를 표시합니다. IGX Radiosonde(rs.igx.kr)가 모델 제공사의 API를 측정한 참고용 정보로, 크랙에서의 상태와 다를 수 있습니다. 모델이 공개되지 않은 모드에는 표시되지 않습니다.',
       },
       {
+        feature: 'hideDefaultChatSets',
+        label: '기본 대화 세트 숨기기',
+        desc: '크랙이 만든 기본 대화 세트를 대화 모드 선택 창과 대화 세트 관리에서 숨깁니다. 직접 만든 세트는 그대로 표시됩니다.',
+      },
+      {
         feature: 'hideChatSets',
-        label: '대화 세트 숨기기',
-        desc: '대화 모드 선택 창과 채팅방 설정에서 대화 세트를 숨깁니다. 이미 세트를 적용한 채팅은 대화 모드를 고를 때까지 그 세트를 계속 사용합니다.',
+        label: '모든 대화 세트 숨기기',
+        desc: '대화 모드 선택 창과 채팅방 설정에서 직접 만든 세트까지 모든 대화 세트를 숨깁니다. 이미 세트를 적용한 채팅은 대화 모드를 고를 때까지 그 세트를 계속 사용합니다.',
       },
       {
         feature: 'svgParams',

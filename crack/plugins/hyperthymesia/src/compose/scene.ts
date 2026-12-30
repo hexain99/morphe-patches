@@ -4,8 +4,8 @@
 // An answer belongs to the reply it was asked after, as that reply reads, so an edited or rerolled
 // one gets its own. It is kept while that reply is among the newest messages. A request that failed is
 // not repeated for the same reply. What is asked, of which memories, and what an answer does is for
-// those who ask: the standing list (standing.ts), how the characters speak (speech.ts), and what a
-// draft recalls (found.ts), which keeps its answers with the draft instead.
+// those who ask: the standing list (standing.ts), and what a draft recalls (found.ts), which keeps its
+// answers with the draft instead.
 import type { AbortSignalLike } from '@azure/abort-controller';
 import type { Ai, AiError, NoulQuestion } from '../../../ai/src/api.ts';
 import { isEventMessage } from '../../../lib/crack-chat.ts';
@@ -71,8 +71,6 @@ export interface SceneCheck {
   about(chatId: string): string;
   /** Says what a failed request means, before its error. */
   failed(chatId: string): string;
-  /** Whether a request under way is cancelled once no memory needs its answer. */
-  cancelsUnneeded: boolean;
 }
 
 export interface SceneAnswers {
@@ -146,12 +144,7 @@ export function createSceneAnswers(deps: SceneDeps, check: SceneCheck): SceneAns
       const known = held.answers.get(reply);
       const unknown = entries.filter((entry) => !known?.has(entry.revision));
       const going = held.asking;
-      if (
-        going?.reply === reply &&
-        (unknown.length
-          ? unknown.every((entry) => going.revisions.has(entry.revision))
-          : !check.cancelsUnneeded)
-      ) {
+      if (going?.reply === reply && unknown.every((entry) => going.revisions.has(entry.revision))) {
         return;
       }
       going?.cancel();

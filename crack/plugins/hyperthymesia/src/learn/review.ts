@@ -30,6 +30,7 @@ import {
 } from './contract.ts';
 import { lookupTools } from './lookup.ts';
 import type { Rank, Sources } from './lookup.ts';
+import { UNLISTED } from './prompt.ts';
 import renderReview from './review.hbs';
 
 /** How many rows one request asks about, besides those they link to and those on the list. */
@@ -100,6 +101,7 @@ export function buildReview(
   tools?: Record<string, AgentTool>,
 ): string {
   return renderReview({
+    unlisted: UNLISTED,
     edit,
     tools,
     limits: { changed: CHANGED_LIMIT },

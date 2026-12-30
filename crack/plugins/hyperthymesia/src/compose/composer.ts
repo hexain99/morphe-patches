@@ -16,7 +16,6 @@ import type { Pick, Preview } from './preview.ts';
 import { claim, lastReplies, recall, sameClaim } from './recall.ts';
 import type { ChatContext, Near, Recalled, Turn } from './recall.ts';
 import { repliesOf as repliesIn } from './scene.ts';
-import type { SpeechScenes } from './speech.ts';
 
 /** How long a draft rests before its automatic reminders are worked out again. */
 export const SETTLE_MS = 150;
@@ -111,7 +110,7 @@ export interface Composer {
   refused(chatId: string): void;
   /** The room's view or what was read of the chat changed. */
   refresh(chatId: string): void;
-  /** The order of the standing list changed, or who is in the scene: shows what goes now, and asks for an order when the draft's reminders no longer all fit. */
+  /** The order of the standing list changed: shows what goes now, and asks for an order when the draft's reminders no longer all fit. */
   reorder(chatId: string): void;
   /** A setting recall follows changed: recalls again, and shows nothing recalled under the old one meanwhile. */
   reset(chatId: string | null): void;
@@ -135,8 +134,6 @@ export interface ComposerDeps {
     view: RoomView,
     recent: ReadonlyArray<Turn> | null,
   ): ReadonlyArray<Entry>;
-  /** Tells who is in the scene, for how they speak to each other. */
-  speech?: Omit<SpeechScenes, 'read' | 'close' | 'onChange'>;
   /** Whether the room also recalls by the story's last replies. */
   replies?(chatId: string): boolean;
   /** Whether a decision model orders what the room finds when it does not all fit. */
@@ -287,10 +284,9 @@ export function createComposer(deps: ComposerDeps): Composer {
     excluded: ReadonlyArray<string>,
   ): Preview => {
     const ordered = { ...view, standing: deps.standing?.(chatId, view, recent) ?? view.standing };
-    const speaking = deps.speech?.of(chatId, view, recent);
     const note = deps.note();
     const of = (replyHolds: boolean) =>
-      preview(ordered, text, picks, automatic, note, excluded, replyHolds, speaking);
+      preview(ordered, text, picks, automatic, note, excluded, replyHolds);
     return inReply() ? { ...of(true), inMessage: () => of(false) } : of(false);
   };
 
@@ -395,7 +391,8 @@ export function createComposer(deps: ComposerDeps): Composer {
 
   /**
    * The entries the decision model is to be asked about to order what was found for the text: those it
-   * was not asked about, or none when the room does not order or all that was found fits.
+   * was not asked about, or none when the room does not order or all that was found fits. How the
+   * characters speak may be left out without asking: it has a space of its own.
    */
   function unweighed(
     chatId: string,
@@ -418,12 +415,14 @@ export function createComposer(deps: ComposerDeps): Composer {
       deps.note(),
       [LIST_ID, ...idsOf(held.excluded)],
       inReply(),
-      deps.speech?.of(chatId, view, recent),
     );
     const going = new Set(
       chips.flatMap((chip) => (chip.status === 'in' ? [claim({ body: chip.statement })] : [])),
     );
-    if (problem || found.every(({ entry }) => going.has(claim(entry)))) {
+    if (
+      problem ||
+      found.every(({ entry }) => view.speech.includes(entry) || going.has(claim(entry)))
+    ) {
       return [];
     }
     const asked = held.weighed?.scene === scene ? held.weighed.chances : null;

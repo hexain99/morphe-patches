@@ -55,7 +55,7 @@ export interface RoomView extends SearchIndex {
   standing: ReadonlyArray<Entry>;
   /**
    * How the characters speak to each other, the one the story changed last first, without what the
-   * player put on the standing list. It has a space of its own (compose/speech.ts).
+   * player put on the standing list. It has a space of its own (compose/preview.ts).
    */
   speech: ReadonlyArray<Entry>;
   /**

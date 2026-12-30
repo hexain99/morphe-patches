@@ -20,6 +20,7 @@ export type Feature =
   | 'newWorksTab'
   | 'dailyAttendance'
   | 'modelStatus'
+  | 'hideDefaultChatSets'
   | 'hideChatSets'
   // The query parameter editor. Stored under this name since it took only SVG images.
   | 'svgParams'

@@ -72,7 +72,6 @@ export function createStandingOrder(deps: StandingDeps): StandingOrder {
     about: (chatId) => `Standing list of chat ${chatId}`,
     failed: (chatId) =>
       `Cannot tell which memories of chat ${chatId}'s standing list its scene needs, so the list keeps its order`,
-    cancelsUnneeded: false,
   });
   return {
     read(chatId, view, recent) {

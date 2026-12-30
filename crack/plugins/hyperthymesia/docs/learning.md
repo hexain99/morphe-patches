@@ -37,7 +37,7 @@ Learning wakes at room entry and after each reply:
 Each request contains:
 
 - The instructions, with the player's edit of them ([Prompts](settings.md#prompts)).
-- What the room already knows (up to 120 rows with their IDs; see [Which known rows a request holds](#which-known-rows-a-request-holds)).
+- What the room already knows (up to 120 rows with their IDs, and how the characters among them speak to each other; see [Which known rows a request holds](#which-known-rows-a-request-holds)).
 - The turn before the batch (as context).
 - The batch itself, its lines numbered from 1. The answer refers to a line by that number, and Hyperthymesia maps it back to the message. Message IDs are not sent, since a model can miscopy one.
 
@@ -98,7 +98,7 @@ Crack's AI forgets how a character spoke once they leave the story for a while. 
 - **From the first time:** the model reports it when a line first shows it, also when it never changed.
 - **Conditions and changes:** one sentence holds every way that still holds, such as 존댓말 at work and 반말 alone. A lasting change writes it again, and "기억 변경 기록" keeps the former one.
 - **What changes nothing:** a name used once in anger, as a joke, or while playing a part, one someone only asks for, and what others call them. Only the model judges that.
-- **When it goes with a message:** [whenever both characters are in the scene or the draft brings one back](recall.md#how-the-characters-of-the-scene-speak), in a space apart from the always-on list, where the model cannot put it.
+- **When it goes with a message:** [while recall finds both characters in the draft or the AI's last replies](recall.md#how-the-characters-of-the-scene-speak), in a space apart from the always-on list, where the model cannot put it.
 - **Chats that learned before:** new turns fill it in as they show it, and a [review](#reviewing-the-stored-memories) reads the older messages for it.
 
 ### The always-on list
@@ -118,6 +118,7 @@ A batch rewrites a character only on a line it reads, and a chat that knows more
 - **What it reads:** every learned row once, in the order of the story, 100 a request, besides the rows those link to and the ones on the always-on list. A promise comes with its phase. Each row, also one a tool gives, comes with the number of the newest message it rests on, also one that only confirmed it, so the model can tell which of two is later. Turns that wait go on waiting.
 - **How characters speak:** after the rows, it reads again the messages the chat learned before Hyperthymesia kept [how characters speak to each other](#how-characters-speak-to-each-other), about 40,000 code points a request, for that alone. What later turns taught stays as it is, and a character without an entity is left out. A model without tools is asked once more to correct the entries that fail a check, and those that pass are kept either way. Once a review has finished, those messages count as read, also when they showed nothing, and no later review sends them. That is kept with each checkpoint, so a fork, a rewind, and deleted messages follow it. A chat whose checkpoints are from before it was kept has its messages read once more. Nothing else is learned from messages again, so whatever else the learner never stored stays missing.
 - **What the model decides:** the new sentence of each character the stored facts show changed, naming the facts it rests on, and what goes on the always-on list or off it. When facts disagree, the one from the later message holds, unless it tells of the past, as a flashback does. The code keeps no time within the story, so only a fact's own words, with a date if they give one, tell the model that it is a flashback. With tools it may look at facts from after its part. What it decided in one request shows in the rows of the next, and the last leaves everything as it should stay. Of the rows, it adds no memory and changes no promise's phase.
+- **Times:** a new sentence gives a time as the facts do: by its date when they give one, else counted from an event it names ([When something happened](#when-something-happened)).
 - **What the code checks:** a character is a known entity whose sentence the player did not write (직접 고침), and the facts it rests on are ones the model was told. Marks are checked as a batch's are. An entry that fails is left out by itself, with a log entry.
 - **Evidence:** the new sentence takes the excerpts of the facts it rests on, for a character the same review rewrote those of the new sentence, and counts as recent as the newest of them or of the former sentence, so it goes back to the former one once all of their messages are deleted.
 - **How it is stored:** all at once after the last request, as one checkpoint that covers the same messages as the learned batch before it. A rewind of turns learned later goes back to it and keeps it; an edit of a message learned before it takes it back, and the player may review again. A fork that copied all the messages learned by then starts with it. Existing forks stay as they are. When nothing changed, "기억 변경 기록" shows no step.
