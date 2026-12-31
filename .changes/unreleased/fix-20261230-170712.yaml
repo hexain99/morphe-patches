@@ -1,3 +1,0 @@
-kind: fix
-body: '**Crack - Hyperthymesia:** Fix speaking-style lines appearing for characters who are not in the scene, by finding characters only by name or cue outside code blocks'
-time: 2026-12-30T17:07:12.678960283Z
