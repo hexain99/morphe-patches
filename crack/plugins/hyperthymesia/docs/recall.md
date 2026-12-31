@@ -59,9 +59,11 @@ What a draft recalls also brings what the room's graph links to it:
 
 ### AI search queries
 
-With semantic search and "고급 설정 → 의미 검색 → AI로 검색문 만들기" on, a chat that sends reminders asks the learning model to resolve references and separate the draft's topics. It sends the draft without the active `@` search and up to six preceding messages, even when the original search finds nothing. It waits for the ordinary semantic searches and another 600 ms of rest. A new edit cancels the request.
+With semantic search and "고급 설정 → 의미 검색 → AI로 검색문 만들기" on, a chat that sends reminders asks a model to resolve references and separate the draft's topics. It sends the draft without the active `@` search and up to six preceding messages, even when the original search finds nothing. It waits for the ordinary semantic searches and another 600 ms of rest. A new edit cancels the request.
 
-The selected encoder searches the original draft and the additional queries. Each memory keeps its highest score, with the same cutoff and no limit on matches. The two recent replies still contribute their own results. Send never waits for the extra searches. A failed or unusable answer leaves the original results in place. The chat keeps its last rewrite in memory for the same draft and context, including a reroll. The switch leaves word matching, the always-on list, reply checks, learning and indexing alone.
+The learning model writes the queries, with its reasoning setting, until the player picks [another connection or model](settings.md#shared-settings-screen) for them. A picked model has its own "검색문 추론 강도". It starts at the "low" level, so that the queries come soon and cost little. One without that level, such as DeepSeek's, starts without thinking. Nothing limits how long an answer may be, thinking included, but a request that takes more than 15 seconds is given up.
+
+The selected encoder searches the original draft and the additional queries. Each memory keeps its highest score, with the same cutoff and no limit on matches. The two recent replies still contribute their own results. Send never waits for the extra searches. A failed or unusable answer leaves the original results in place, and no other model or connection is asked. The chat keeps its last rewrite in memory for the same draft and context, including a reroll. The switch leaves word matching, the always-on list, reply checks, learning and indexing alone.
 
 ### Ordering what was found by the draft
 

@@ -203,6 +203,7 @@ export const ICON_NAMES = [
   'moreHStroke',
   'moreVStroke',
   'myCharacterFill',
+  'searchStroke',
   'settingStroke',
   'shieldWithPersonFill',
   'trashStroke',

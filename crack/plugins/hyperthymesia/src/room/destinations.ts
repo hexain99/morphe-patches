@@ -53,20 +53,24 @@ export interface Chosen {
   semantic: SemanticState | undefined;
   /** Whether finished replies are checked against the memories. */
   checking: boolean;
+  /** Whether drafts are turned into search queries. */
   rewriting?: boolean;
+  /** Who writes the queries, when it is not the learning model. */
+  rewriter?: Chosen['learn'];
 }
 
+/** The connection that can write search queries as chosen, or undefined when it is gone, cannot write, or has no model to ask. */
 export function rewriteConnection(
   credentials: ReadonlyArray<AiConnection>,
-  learn: Chosen['learn'],
-) {
+  writer: Chosen['learn'],
+): AiConnection | undefined {
   return (
-    learn &&
+    writer &&
     credentials.find(
       (each) =>
-        each.id === learn.credential &&
+        each.id === writer.credential &&
         !each.availability.generate &&
-        (learn.model || each.defaultModel),
+        (writer.model || each.defaultModel),
     )
   );
 }
@@ -79,10 +83,13 @@ export function destinationsOf(chosen: Chosen): Destinations {
   const learning = asked('learn');
   const asking = asked('ask');
   const decider = decidable(credentials, chosen.decider || learn?.credential);
-  const rewrite =
-    chosen.rewriting && chosen.semantic?.chosen && rewriteConnection(credentials, learn)
-      ? asked('rewrite')
-      : [];
+  const writer = chosen.rewriter ?? learn;
+  const writing =
+    chosen.rewriting && chosen.semantic?.chosen
+      ? rewriteConnection(credentials, writer)
+      : undefined;
+  const rewrite: Array<Destination> =
+    writer && writing ? [{ feature: 'rewrite', credential: writing, model: writer.model }] : [];
   const provider = decider && aiHelpers().decisionProviderOf(decider.provider);
   const offered =
     provider &&
@@ -161,6 +168,7 @@ export function featuresOf(
   settings: AiFeature['settings'],
 ): Array<AiFeature> {
   const sent = destinationsOf({ ...chosen, checking: true });
+  const writer = chosen.rewriter ?? chosen.learn;
   const sends = (to: (destination: Destination) => boolean) =>
     KINDS.filter((kind) => sent[kind].some(to)).map((kind) => words.data[kind]);
   const modelOf = (feature: Feature) =>
@@ -210,19 +218,21 @@ export function featuresOf(
       settings,
     },
     check('order'),
-    ...sent.drafts
-      .filter((each) => each.feature === 'rewrite')
-      .map(({ credential, model }): AiFeature => ({
-        id: 'rewrite',
-        label: words.features.rewrite,
-        operation: 'generate',
-        choice: explicit(credential.id),
-        inherited: words.sameAsLearning,
-        model,
-        sends: sends((each) => each.feature === 'rewrite'),
-        chats: {},
-        settings,
-      })),
+    ...(writer && chosen.rewriting && chosen.semantic?.chosen
+      ? [
+          {
+            id: 'rewrite',
+            label: words.features.rewrite,
+            operation: 'generate',
+            choice: explicit(writer.credential),
+            ...(chosen.rewriter ? null : { inherited: words.sameAsLearning }),
+            model: writer.model,
+            sends: sends((each) => each.feature === 'rewrite'),
+            chats: {},
+            settings,
+          } satisfies AiFeature,
+        ]
+      : []),
     check('replies'),
     ...packs,
     {

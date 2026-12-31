@@ -1,4 +1,5 @@
-import type { Ai } from '../../../ai/src/api.ts';
+import { getAi } from '../../../ai/src/api.ts';
+import type { Ai, AiConnection } from '../../../ai/src/api.ts';
 import { isRecord } from '../../../lib/util.ts';
 import { featureRef } from '../room/destinations.ts';
 import type { LearnModel } from '../room/learning.ts';
@@ -12,6 +13,15 @@ export function rewriteInput(recent: ReadonlyArray<Turn> | null, draft: string):
     context: (recent ?? []).slice(-6).map(({ role, content }) => ({ role, content })),
     draft: draft.trim(),
   });
+}
+
+/**
+ * How hard a model just chosen to write queries thinks until the player says otherwise: little, so
+ * that the queries come soon and cost little. One without a low level is asked not to think.
+ */
+export function rewriteReasoning({ provider, defaultModel }: AiConnection, model: string): string {
+  const described = getAi().describeModel('generate', { provider }, model || defaultModel);
+  return described?.reasoning.some(([, value]) => value === 'low') ? 'low' : 'off';
 }
 
 export async function rewrite(
@@ -29,7 +39,6 @@ export async function rewrite(
     feature: featureRef('rewrite'),
     maxRetries: 0,
     timeoutMs: 15_000,
-    maxOutputTokens: 384 + (choice.reasoning === 'budget' ? choice.reasoningBudget : 0),
     responseMimeType: 'application/json',
   });
   if (!answer.ok || signal.aborted) {

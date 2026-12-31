@@ -44,6 +44,8 @@ import {
 import type { Chosen, Destinations, FeatureWords } from './room/destinations.ts';
 import { createLearning } from './room/learning.ts';
 import type { Learning } from './room/learning.ts';
+import { createRewriting } from './room/rewriting.ts';
+import type { Rewriting } from './room/rewriting.ts';
 import { createSessions } from './room/session.ts';
 import type { ChatReader, Sessions } from './room/session.ts';
 import { createTimeline } from './room/timeline.ts';
@@ -88,7 +90,8 @@ export interface App {
   choices: RoomChoices;
   /** Whether rooms let a decision model check each finished reply against their memories. */
   replyChecks: Switch;
-  rewriting: Switch;
+  /** Whether drafts are turned into search queries, and the model that writes them when it is not the learning one. */
+  rewriting: Rewriting;
   /** Checks finished replies of those rooms, in the background, or undefined in an app without the ai plugin. */
   continuity?: Continuity;
   graph: Graph;
@@ -399,7 +402,7 @@ export function createApp(
     const credentials = platform.ai?.connections() || [];
     return decidable(credentials, decider.credential() || learning.model()?.credential)?.id;
   }
-  const rewriting = createSwitch(orm, ready, warn, 'rewrite_queries');
+  const rewriting = createRewriting(orm, ready, warn);
   const ordersWith = (chatId: string) => (reminds(chatId) ? decidesWith() : undefined);
   const { ai } = platform;
   const decisionModel = (credential: string) => {
@@ -469,7 +472,7 @@ export function createApp(
       if (!ai || !rewriting.on() || !reminds(chatId) || !semantic?.state().chosen) {
         return undefined;
       }
-      const model = learning.model();
+      const model = rewriting.model() ?? learning.model();
       return model && rewriteConnection(ai.connections(), model)
         ? (input, signal) => rewrite(ai, model, input, signal)
         : undefined;
@@ -616,6 +619,7 @@ export function createApp(
     semantic: semantic?.state(),
     checking: continuity !== undefined && replyChecks.on(),
     rewriting: rewriting.on(),
+    rewriter: rewriting.model(),
   });
 
   /**

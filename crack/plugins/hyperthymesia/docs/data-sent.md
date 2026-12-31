@@ -1,10 +1,10 @@
 # Data Sent to Cloud Models
 
-`@` search, word matching and on-device encoding stay on the device. A draft leaves it only for a cloud encoder pack or, in a chat that sends reminders, for the decision connection to [order what it recalls](recall.md#ordering-what-was-found-by-the-draft) or the learning connection to [write search queries](recall.md#ai-search-queries). **"데이터 전송 대상"** under "고급 설정" of the shared "Hyperthymesia 설정" screen has one card for each AI connection and model that receives something, with the kinds of data below that it receives and the features that send them.
+`@` search, word matching and on-device encoding stay on the device. A draft leaves it only for a cloud encoder pack or, in a chat that sends reminders, for the decision connection to [order what it recalls](recall.md#ordering-what-was-found-by-the-draft) or the connection that [writes search queries](recall.md#ai-search-queries). **"데이터 전송 대상"** under "고급 설정" of the shared "Hyperthymesia 설정" screen has one card for each AI connection and model that receives something, with the kinds of data below that it receives and the features that send them.
 
 ## What each category sends
 
-With **AI로 검색문 만들기** (`rewrite`) active in semantic search, the learning model writes search queries even without a decision connection. This replaces draft ordering when available. The request sends the draft and up to six recent messages including replies, without the memory list, to the learning connection using its selected model and reasoning settings, even when automatic learning is off. A cloud encoder also receives the resulting search queries. The always-on list and continuity checks still use the decision model when available.
+With **AI로 검색문 만들기** (`rewrite`) active in semantic search, a model writes search queries even without a decision connection. This replaces draft ordering when available. The request sends the draft and up to six recent messages including replies, without the memory list, to the connection and model picked under the switch, or to the learning ones while none is picked, even when automatic learning is off. A cloud encoder also receives the resulting search queries. The always-on list and continuity checks still use the decision model when available.
 
 | Category | UI label | Features that send it |
 | --- | --- | --- |
@@ -21,6 +21,7 @@ A prompt the player edited goes with the requests it belongs to, on the same con
 - **Learning (`대화에서 배우기`):** sends only from chats that use Hyperthymesia, and by itself only while "자동으로 배우기" is on. If the chosen connection was removed, nothing is learned and the screens say so.
 - **Questions (`기억에 대해 묻기`):** use the learning connection and model, also from chats that do not use Hyperthymesia, and only when the player asks. If that connection was removed, nothing can be asked and no other stands in.
 - **Decision checks (`필요한 기억 고르기` and `답변을 기억과 대조`):** use the shared "판단 모델 연결" and its model (defaulting to the connection's default decision model). When "판단 모델 연결" is left as "AI 학습 연결과 같음", they use the learning connection, if it has decision models. The first has no switch and runs in every chat that sends reminders. If an explicitly chosen decision connection cannot answer, nothing is asked, no other stands in, and the shared screen says so.
+- **Search queries (`AI로 검색문 만들기`):** use the connection and model picked for them, or the learning connection and model while that is left as "학습 모델과 같음". If the picked connection was removed or the request fails, no queries are written and no other stands in, not even the learning connection.
 - **Cloud encoder packs (`Gemini Embedding 2`, `OpenAI text-embedding-3-small`):** send only while that pack is selected on the "의미 검색" page, and only through the AI connection picked for that pack there. Until a connection is picked, or after it is removed, nothing is sent; no other connection stands in.
 - **Session usage:** each model call names its feature for the `ai` plugin's session usage accounting.
 

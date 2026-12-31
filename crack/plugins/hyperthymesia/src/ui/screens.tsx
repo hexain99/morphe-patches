@@ -18,6 +18,7 @@ import { NOTE, NOTE_LIMIT, noteOf, size } from '../compose/preview.ts';
 import { LEARN_TEXT } from '../learn/prompt.ts';
 import { criteriaText, PROMPTS } from '../prompts.ts';
 import type { PromptEdit, PromptName } from '../prompts.ts';
+import { rewriteReasoning } from '../compose/rewrite.ts';
 import { decidable, KINDS as SENT, rewriteConnection } from '../room/destinations.ts';
 import type { Destinations, Feature, FeatureWords } from '../room/destinations.ts';
 import type { LearnModel } from '../room/learning.ts';
@@ -33,6 +34,7 @@ import { VALUE_ROLE } from '../learn/contract.ts';
 import { LEARNED_SOURCE } from '../store/view.ts';
 import type { Entry, RoomView } from '../store/view.ts';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
+import type { ScrollView } from 'react-native';
 import { isAgeArmor } from '../../../lib/age.ts';
 import {
   crack,
@@ -63,6 +65,7 @@ import type { Detail, Option } from '../../../lib/kit.tsx';
 import {
   Fragment,
   h,
+  native,
   useEffect,
   useMemo,
   useRef,
@@ -116,12 +119,15 @@ const DECIDER_LACKS = {
   connection: '학습에 쓸 AI 연결을 아직 고르지 않았습니다. 다른 연결을 고르면 쓸 수 있습니다.',
 };
 const SAME_AS_LEARNING = 'AI 학습 연결과 같음';
+const SAME_AS_LEARNING_MODEL = '학습 모델과 같음';
+const REWRITE_LACKS = '쓸 수 있는 모델이 없어 지금은 검색문을 만들지 않습니다.';
 const ORDER_LABEL = '필요한 기억 고르기';
 const REPLY_CHECK_LABEL = '답변을 기억과 대조';
 const REPLY_CHECK_NOTE = '답변이 기억과 어긋나면 답변 아래에 알려 줍니다.';
 const ASK_TITLE = '기억에 대해 묻기';
 const COLLECTIONS_TITLE = '규칙 모음';
 const MEMORY_TITLE = '이 채팅의 기억';
+const SEARCH_LABEL = '기억 검색';
 const CURRENT_LABEL = '지금 상태';
 const STANDING_TITLE = '늘 붙는 기억';
 const SPEECH_TITLE = '호칭·말투';
@@ -1344,11 +1350,14 @@ function MemoryFilter(props: { current: boolean; onChange(current: boolean): voi
 /**
  * What the room remembers: the rules of its collections and what it learned, as the composer sees
  * them. Each opens to its details, and to editing them. 지금 상태 keeps only what still holds, in
- * groups. With `focus`, only that entry shows, open.
+ * groups, and a query only what it finds. With `focus`, only that entry shows, open.
  */
 function Memory(
   props: Pick<MemoryParams, 'app' | 'chatId' | 'focus' | 'loaded'> & {
+    query: string;
     visits: number;
+    /** Told whether there are entries to search, once they are read. */
+    onSearchable: (searchable: boolean) => void;
     /** Shows every entry again. */
     onAll: () => void;
     /** Shows the entry, by its node, in the graph. */
@@ -1356,11 +1365,11 @@ function Memory(
   },
 ) {
   const { app, chatId, focus, visits } = props;
-  const { Button, Divider, InputBar, View } = crack();
+  const query = props.query.trim();
+  const { Button, Divider, View } = crack();
   const { status } = useLearning(app, chatId);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set(props.focus ? [props.focus] : []));
   const [removed, setRemoved] = useState<Entry | null>(null);
-  const [query, setQuery] = useState('');
   const [filtered, setFiltered] = useState(false);
   // A room that does not learn takes up a fork's checkpoint without moving `through`.
   const prepared = useStored(app.sessions, () => app.sessions.view(chatId));
@@ -1377,14 +1386,14 @@ function Memory(
       memoryEditScreen.open({ app, chatId, revision: entry.revision });
     }
   };
-  const sections = state && !focus && !filtered && !query.trim() ? state.view : null;
+  const sections = state && !focus && !filtered && !query ? state.view : null;
   const standing = sections?.standing ?? [];
   const speech = sections?.speech ?? [];
   const shown =
     state &&
     (focus
       ? [...state.view.entries, ...state.closed].filter((entry) => entry.nodeId === focus)
-      : query.trim()
+      : query
         ? state.view.find(query)
         : state.view.entries.filter(
             (entry) => !standing.includes(entry) && !speech.includes(entry),
@@ -1402,6 +1411,11 @@ function Memory(
   const pin = (entry: Entry, put: 'pin' | 'unpin') =>
     act(() => app.amend(chatId, [{ from: entry.revision, put }], 'edit').finally(reload));
   const searchable = !!state?.view.entries.length && !focus;
+  useEffect(() => {
+    if (state) {
+      props.onSearchable(searchable);
+    }
+  }, [state, searchable]);
   const current = useMemo(
     () => (state && filtered && searchable ? currentOf(state.view) : null),
     [state, filtered, searchable],
@@ -1466,13 +1480,7 @@ function Memory(
   return (
     <Fragment>
       {searchable ? (
-        <View ph={20} pt={16} gap={12}>
-          <InputBar
-            placeholder="기억 검색"
-            accessibilityLabel="기억 검색"
-            value={query}
-            onChangeText={setQuery}
-          />
+        <View ph={20} pt={16}>
           <MemoryFilter current={filtered} onChange={setFiltered} />
         </View>
       ) : null}
@@ -1513,10 +1521,10 @@ function Memory(
         {focus ? (
           <Button variant="outline" size="small" label="모든 기억 보기" onPress={props.onAll} />
         ) : null}
-        {(groups || shown)?.length === 0 && query.trim() && !focus ? (
+        {(groups || shown)?.length === 0 && query && !focus ? (
           <Note text="찾는 기억이 없습니다." />
         ) : null}
-        {current && !current.length && !query.trim() ? (
+        {current && !current.length && !query ? (
           <Note text="지금 남아 있는 상태나 약속이 없습니다." />
         ) : null}
         {shown && !shown.length && focus ? <Note text="이 기억은 이제 없습니다." /> : null}
@@ -2108,16 +2116,42 @@ function MemoryTabs(props: { tab: MemoryTab; onChange: (tab: MemoryTab) => void 
   );
 }
 
-/** What the room remembers, as a list or a graph, and how that changed. */
+const SearchIcon = crackIcon('searchStroke');
+
+/**
+ * What the room remembers, as a list or a graph, and how that changed. The list's search button puts
+ * a search box in place of the title, which back closes before the screen.
+ */
 function MemoryPage(props: MemoryParams & { navigation: Navigation }) {
   const { app, chatId, navigation } = props;
-  const { NavigationHeader } = crack();
+  const { BackHandler } = native();
+  const { InputBar, NavigationHeader, View } = crack();
   const Layout = keyboardScreenLayout();
   const visits = useVisits(navigation);
   const [tab, setTab] = useState(props.tab ?? 'list');
   const [focus, setFocus] = useState(props.focus);
   const [step, setStep] = useState(props.step);
+  const [searchable, setSearchable] = useState(false);
+  /** What the search box holds, or null while it is closed. */
+  const [query, setQuery] = useState<string | null>(null);
+  const searching = query !== null;
+  const scroll = useRef<ScrollView | null>(null);
+  useEffect(() => {
+    if (!searching) {
+      return undefined;
+    }
+    // This runs before the navigator's handler, also while another screen covers this one.
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!navigation.isFocused()) {
+        return false;
+      }
+      setQuery(null);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [searching]);
   const choose = (next: MemoryTab, node?: string) => {
+    setQuery(null);
     setTab(next);
     setFocus(node);
     setStep(undefined);
@@ -2137,15 +2171,63 @@ function MemoryPage(props: MemoryParams & { navigation: Navigation }) {
       </Layout>
     );
   }
+  const header = searching ? (
+    <NavigationHeader
+      variant="back"
+      divider
+      onBackPress={() => setQuery(null)}
+      title={
+        <View style={{ paddingRight: 16 }}>
+          <InputBar
+            autoFocus
+            returnKeyType="search"
+            placeholder={SEARCH_LABEL}
+            accessibilityLabel={SEARCH_LABEL}
+            value={query}
+            onChangeText={(text) => {
+              setQuery(text);
+              scroll.current?.scrollTo({ y: 0, animated: false });
+            }}
+          />
+        </View>
+      }
+    />
+  ) : (
+    <NavigationHeader
+      variant="modal"
+      title={MEMORY_TITLE}
+      divider
+      onBackPress={() => navigation.goBack()}
+      RightSlot={
+        tab === 'list' && searchable ? (
+          <IconAction
+            icon={SearchIcon}
+            size="large"
+            iconColor="primary"
+            label={SEARCH_LABEL}
+            onPress={() => setQuery('')}
+          />
+        ) : undefined
+      }
+    />
+  );
   return (
-    <ScreenPage title={MEMORY_TITLE} navigation={navigation} banner={tabs}>
+    <ScreenPage
+      title={MEMORY_TITLE}
+      navigation={navigation}
+      header={header}
+      banner={tabs}
+      scrollRef={scroll}
+    >
       {tab === 'list' ? (
         <Memory
           app={app}
           chatId={chatId}
           focus={focus}
           loaded={props.loaded}
+          query={query ?? ''}
           visits={visits}
+          onSearchable={setSearchable}
           onAll={() => setFocus(undefined)}
           onAround={(node) => choose('graph', node)}
         />
@@ -2643,15 +2725,29 @@ const FEATURES: Record<Feature, string> = {
 };
 
 /** The features that ask an AI connection, in this screen's words, with the page where the player chooses their connections. It opens without a chat. */
-export const aiFeatures = (app: App): Array<AiFeature> =>
-  app.features(
-    {
-      features: FEATURES,
-      data: SENT_LABELS,
-      sameAsLearning: SAME_AS_LEARNING,
-    },
-    { place: `앱 설정 > ${SHARED_TITLE}`, open: () => sharedScreen.open({ app }) },
-  );
+export const aiFeatures = (app: App): Array<AiFeature> => {
+  const place = `앱 설정 > ${SHARED_TITLE}`;
+  return app
+    .features(
+      {
+        features: FEATURES,
+        data: SENT_LABELS,
+        sameAsLearning: SAME_AS_LEARNING,
+      },
+      { place, open: () => sharedScreen.open({ app }) },
+    )
+    .map((feature) =>
+      feature.id === 'rewrite'
+        ? {
+            ...feature,
+            settings: {
+              place: `${place} > ${ADVANCED_TITLE}`,
+              open: () => advancedScreen.open({ app }),
+            },
+          }
+        : feature,
+    );
+};
 
 /** Each AI connection and model that is sent something, with what it gets and for which features, as the choices are now. */
 function Sent(props: { sent: Destinations }) {
@@ -2883,6 +2979,63 @@ function Shared(props: SharedParams & { visits: number }) {
   );
 }
 
+/** Whether drafts are turned into search queries, and once they are, who writes them. */
+function RewriteSection(props: { app: App; ai: Ai; credentials: ReadonlyArray<AiConnection> }) {
+  const { app, ai, credentials } = props;
+  const { Switch } = crack();
+  const learn = useLearnModel(app);
+  const on = useStored(app.rewriting, () => app.rewriting.on());
+  const own = useStored(app.rewriting, () => app.rewriting.model());
+  const chosen = own ?? learn;
+  const writer = rewriteConnection(credentials, chosen);
+  const connection = credentials.find((each) => each.id === chosen?.credential);
+  const name = (own ? '' : chosen?.model) || connection?.defaultModel;
+  const receiver = writer ? `(${writer.name} · ${chosen?.model || writer.defaultModel})` : '';
+  return (
+    <Section title={SEMANTIC_TITLE}>
+      <Switch
+        label={FEATURES.rewrite}
+        value={on}
+        description={`의미 검색을 쓸 때 입력을 잠시 멈추면 쓰던 메시지와 최근 메시지 최대 6개를 AI 모델${receiver}에 보내 검색문을 만듭니다. 원문도 함께 검색하며, 요청마다 비용이 들 수 있습니다.`}
+        onValueChange={(next) => act(() => app.rewriting.set(next))}
+      />
+      {on ? (
+        <ai.AiModelPicker
+          operation="generate"
+          selection={own ? selectionOf(own) : { connection: { kind: 'inherited' }, model: '' }}
+          inherited={{ label: SAME_AS_LEARNING_MODEL, choice: choiceOf(learn?.credential) }}
+          labels={{
+            connection: '검색문 AI 연결',
+            model: '검색문 모델',
+            reasoning: '검색문 추론 강도',
+            defaultModel: `${own ? '연결의 기본 모델' : SAME_AS_LEARNING_MODEL}${name ? ` (${name})` : ''}`,
+          }}
+          onChange={(selection, asked) => {
+            // A model picked while the learning connection stands in stays on that connection, also
+            // after learning moves to another.
+            const stays = selection.connection.kind === 'explicit' || (!own && selection.model);
+            const { model } = selection;
+            const same = own && asked?.id === own.credential && model === own.model;
+            act(() =>
+              app.rewriting.setModel(
+                stays && asked
+                  ? {
+                      credential: asked.id,
+                      model,
+                      reasoning: (same && selection.reasoning) || rewriteReasoning(asked, model),
+                      reasoningBudget: selection.reasoningBudget ?? 2048,
+                    }
+                  : undefined,
+              ),
+            );
+          }}
+        />
+      ) : null}
+      {on && !writer ? <Note text={REWRITE_LACKS} /> : null}
+    </Section>
+  );
+}
+
 /** What has a good default: how rooms learn, the prompts, and where the features send what. */
 function Advanced(props: { app: App }) {
   const { app } = props;
@@ -2892,10 +3045,10 @@ function Advanced(props: { app: App }) {
   const how = useStored(app.learning, () => app.learning.settings());
   useStored(app.decider, () => app.decider.credential() + app.decider.model());
   useStored(app.replyChecks, () => app.replyChecks.on());
-  const rewriting = useStored(app.rewriting, () => app.rewriting.on());
+  useStored(app.rewriting, () => app.rewriting.on());
+  useStored(app.rewriting, () => app.rewriting.model());
   useSemantic(app);
   const { credentials } = useCredentials(app);
-  const learner = rewriteConnection(credentials, chosen);
   return (
     <Fragment>
       {ai ? (
@@ -2925,15 +3078,8 @@ function Advanced(props: { app: App }) {
           ) : null}
         </Section>
       ) : null}
-      {learner ? (
-        <Section title={SEMANTIC_TITLE}>
-          <Switch
-            label={FEATURES.rewrite}
-            value={rewriting}
-            description={`의미 검색을 쓸 때 입력을 잠시 멈추면 쓰던 메시지와 최근 메시지 최대 6개를 학습 모델(${learner.name} · ${chosen?.model || learner.defaultModel})에 보내 검색문을 만듭니다. 원문도 함께 검색하며, 요청마다 비용이 들 수 있습니다.`}
-            onValueChange={(on) => act(() => app.rewriting.set(on))}
-          />
-        </Section>
+      {ai && credentials.some((each) => each.supports.includes('generate')) ? (
+        <RewriteSection app={app} ai={ai} credentials={credentials} />
       ) : null}
       <Section title={PROMPTS_TITLE}>
         {PROMPTS.filter((name) => ai || name === 'note').map((name) => (

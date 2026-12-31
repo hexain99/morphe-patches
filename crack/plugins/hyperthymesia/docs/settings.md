@@ -30,7 +30,7 @@ Two rows, both named "Hyperthymesia 설정", open the screens:
 
 "이 채팅의 기억" has three tabs: "목록", "그래프" ([Memory graph](#memory-graph)), and "변경 기록" ([Memory changelog](#memory-changelog)).
 
-"목록" is searchable with the same search as `@` mentions. Each entry opens to its kind, how it was learned, what it links to, the excerpt it cites, its cues, and its revision, with "수정" and "삭제". Editing a learned entry changes its text, cues, and a promise's phase or a state's holder or place (whose name the sentence then follows, without adjusting Korean particles) as one checkpoint of the room's chain, so a rewind to before it takes the edit back. When learning, a rewind, or a deleted message changed the entry after the page read it, "저장" and "삭제" store nothing and say that the memory changed; a change to other entries does not stop them. A rule opens the rule editor, or a note when its collection no longer has it.
+"목록" is searchable with the same search as `@` mentions: the search button at the right of the title bar puts a search box in place of the title, and the back button, Android's back, or another tab closes it and shows the whole list again. A chat without memories shows no button. Each entry opens to its kind, how it was learned, what it links to, the excerpt it cites, its cues, and its revision, with "수정" and "삭제". Editing a learned entry changes its text, cues, and a promise's phase or a state's holder or place (whose name the sentence then follows, without adjusting Korean particles) as one checkpoint of the room's chain, so a rewind to before it takes the edit back. When learning, a rewind, or a deleted message changed the entry after the page read it, "저장" and "삭제" store nothing and say that the memory changed; a change to other entries does not stop them. A rule opens the rule editor, or a note when its collection no longer has it.
 
 "전체" lists everything and "지금 상태" only [what still holds](#what-still-holds).
 
@@ -38,7 +38,7 @@ Two rows, both named "Hyperthymesia 설정", open the screens:
 
 ## What still holds
 
-"지금 상태" on the memory page keeps the memories that say how things stand, in four groups: "가진 물건", "있는 곳", "관계" (from the one who feels it to the one it is about, and what each calls the other in which tone), and "남은 약속" (open or due). The search box searches within them, and each opens to the same details, "수정", and "삭제" as in the whole list. The page always opens with "전체".
+"지금 상태" on the memory page keeps the memories that say how things stand, in four groups: "가진 물건", "있는 곳", "관계" (from the one who feels it to the one it is about, and what each calls the other in which tone), and "남은 약속" (open or due). A search finds only among them, and each opens to the same details, "수정", and "삭제" as in the whole list. The page always opens with "전체".
 
 - **Stored facts only:** a row's first line is made of the roles, value, and promise phase the learning model stored. No text is interpreted and no model is asked. A scene that recalls an earlier handover, or a report of one, is not listed and changes no row. Rules are not listed either.
 - **How far it goes:** the top says up to which message the chat was learned, how many finished turns wait, and why the memories stand still: Hyperthymesia is off in the chat, no AI connection is chosen, the chosen one is gone, or learning is paused. Looking never learns, rewinds, or repairs anything.
@@ -59,7 +59,7 @@ Two rows, both named "Hyperthymesia 설정", open the screens:
 
 ## Memory graph
 
-The "그래프" tab of "이 채팅의 기억" draws a card for every person and thing of the chat on one canvas. Pressing a card opens it in place to list all the memories that link to it, newest first; pressing its name closes it. One card is open at a time. "그래프에서 보기" on an open memory switches to the tab with the card that lists it open and the memory marked, so the memory search also finds a place in the graph.
+The "그래프" tab of "이 채팅의 기억" draws a card for every person and thing of the chat on one canvas. Pressing a card opens it in place to list all the memories that link to it, newest first; pressing its name closes it. One card is open at a time. "그래프에서 보기" on an open memory switches to the tab with the card that lists it open and the memory marked, so the memory search also finds a place in the graph. The tab has no search of its own.
 
 - **Links:** only the roles the learning model stored and the chat still holds. A memory in an open card names its role, such as "장면 한 사람" under a person who acts in that scene. Nothing is worked out from the text. A memory that links to no person or thing, such as most rules, is only in the memory list.
 - **Lines:** each card is joined to the one it shares the most memories with, outwards from the card with the most memories. All pairs at once would be a tangle. While a card is open, the cards that share no memory with it are gray.
@@ -87,7 +87,10 @@ Memories are not cards of their own: in Hermes on an x86 machine, dagre 1.1.8 to
 "고급 설정" holds:
 
 - **"배우기"**: "추론 강도", "몇 턴마다 배울지(턴)" (1 to 20, default 4, shown while "자동으로 배우기" is on), and "에이전트 학습" (see [Agentic learning](learning.md#agentic-learning)).
-- **"의미 검색 → AI로 검색문 만들기"** (off by default): appears when a usable learning model is configured, even without a decision connection. During semantic search, that model turns the draft and up to six recent messages into [additional searches](recall.md#ai-search-queries). The switch shows which model receives the text. Each pause in typing can incur a charge.
+- **"의미 검색 → AI로 검색문 만들기"** (off by default): appears once there is an AI connection that can write, even without a decision connection. During semantic search, a model turns the draft and up to six recent messages into [additional searches](recall.md#ai-search-queries). The switch names the model that receives the text. Each pause in typing can incur a charge.
+  - **"검색문 AI 연결"** and **"검색문 모델"** show while the switch is on. Both start as "학습 모델과 같음", which asks the learning model with its reasoning setting. Another choice applies to the search queries of every chat and leaves learning alone. A model picked while the connection is still "학습 모델과 같음" stays on the connection learning used then, also when learning moves to another. "학습 모델과 같음" under "검색문 AI 연결" goes back to the learning model.
+  - A model chosen here needs no learning model, since a chat can find rules and memories it already has. **"검색문 추론 강도"** below it sets [how hard it thinks](recall.md#ai-search-queries), apart from learning, and goes back to its low start whenever another model is picked. "학습 모델과 같음" shows no slider, since the learning model's setting applies.
+  - While nobody can write the queries, because no model is chosen or the connection is gone, a note says so, and ordinary semantic search goes on.
 - **"프롬프트"**: edits what the AI models are told (see [Prompts](#prompts)).
 - **"데이터 전송 대상"**: one card for each AI connection and model that receives something, with what it receives and for which features (see [Data sent to cloud models](data-sent.md)).
 
@@ -183,9 +186,10 @@ Hyperthymesia registers its AI-using features with the `ai` plugin, which lists 
 - Questions about the memories (`기억에 대해 묻기`)
 - Ordering memories by what the scene needs (`필요한 기억 고르기`)
 - Continuity check (`답변을 기억과 대조`)
+- Search queries (`AI로 검색문 만들기`), while the switch and semantic search are on
 - Each installed cloud encoder pack (`의미 검색 · <pack title>`)
 
-That list and "데이터 전송 대상" agree, but for "답변을 기억과 대조" while it is off: the list says that it is off, and "데이터 전송 대상" leaves it out. A check that inherits the learning connection says so ("AI 학습 연결과 같음"), and each row opens the shared settings page without needing a chat.
+That list and "데이터 전송 대상" agree, but for "답변을 기억과 대조" while it is off: the list says that it is off, and "데이터 전송 대상" leaves it out. A check that inherits the learning connection says so ("AI 학습 연결과 같음"), and each row opens the shared settings page without needing a chat, or "고급 설정" for the search queries, whose model is chosen there.
 
 ## How Hyperthymesia and Lore injector share a room
 
