@@ -17,7 +17,7 @@
 // A reply the continuity check flagged (check/continuity.ts) gets one pill under its text, or under its bubble, while the
 // reply still reads as it was checked. It opens to the sentence and the memory it contradicts, and
 // can be dismissed there. The flag is in memory only, so it is gone after a restart.
-// In a chat that allowed reminders the dialog also repairs the reply: it rerolls it through Crack's
+// In a chat whose messages are given reminders the dialog also repairs the reply: it rerolls it through Crack's
 // own reroll, handleReroll of useEpisodeChatSocketAction (modules 8001 and 8111),
 // and the reroll is given the flagged memory besides what it recalls (deliver/delivery.ts). Crack
 // drops a reroll asked for while it judges or enters a story event, without saying so; the memory
@@ -96,7 +96,7 @@ function useReroll(): Reroll | undefined {
 
 /**
  * Opens a flag: the sentence, when one is known, the memory it contradicts, and a way to dismiss it, and, in a chat
- * that allowed reminders, to reroll the reply with the memory. `replies` counts the row's replies.
+ * whose messages are given reminders, to reroll the reply with the memory. `replies` counts the row's replies.
  */
 function inspectFlag(
   app: App,
