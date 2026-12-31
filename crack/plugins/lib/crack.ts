@@ -640,7 +640,7 @@ export function findStepSlider(): StepSlider | undefined {
 }
 
 /**
- * Crack's bottom sheet: @gorhom/bottom-sheet with Crack's `ThemedBottomSheetModal` (module 5460),
+ * Crack's bottom sheet: @gorhom/bottom-sheet with Crack's `ThemedBottomSheetModal` (module 5463),
  * a sheet in the `card` color over a backdrop, drawn above every screen.
  */
 export interface BottomSheet {
