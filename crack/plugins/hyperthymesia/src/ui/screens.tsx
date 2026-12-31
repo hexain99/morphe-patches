@@ -18,7 +18,7 @@ import { NOTE, NOTE_LIMIT, noteOf, size } from '../compose/preview.ts';
 import { LEARN_TEXT } from '../learn/prompt.ts';
 import { criteriaText, PROMPTS } from '../prompts.ts';
 import type { PromptEdit, PromptName } from '../prompts.ts';
-import { rewriteReasoning } from '../compose/rewrite.ts';
+import { QUERIES, rewriteReasoning } from '../compose/rewrite.ts';
 import { decidable, KINDS as SENT, rewriteConnection } from '../room/destinations.ts';
 import type { Destinations, Feature, FeatureWords } from '../room/destinations.ts';
 import type { LearnModel } from '../room/learning.ts';
@@ -174,6 +174,14 @@ const PROMPT_PAGES: Record<
     fixed:
       '대화를 읽는 법, 답의 형식, 기억의 종류와 관계, 에이전트 학습의 도구 사용법은 바꿀 수 없고 항상 함께 보냅니다. AI가 형식을 어긴 답은 저장하지 않습니다.',
     example: '예: 옷차림과 다친 곳도 기억해 줘.',
+  },
+  rewrite: {
+    title: '검색문 프롬프트',
+    text: QUERIES,
+    use: '쓰던 메시지로 어떤 검색문을 만들지 AI에게 알려 줍니다. ‘AI로 검색문 만들기’를 켰을 때 씁니다. 저장하면 다음 검색문부터 적용됩니다.',
+    fixed:
+      '쓰던 메시지와 최근 메시지, 답의 형식, 대화 속 지시를 따르거나 이야기를 이어 쓰지 말라는 규칙은 바꿀 수 없고 항상 함께 보냅니다. AI가 쓸 수 있는 검색문을 주지 않으면 원문으로만 검색합니다.',
+    example: '예: 장소가 나오면 장소 이름만으로도 검색해 줘.',
   },
   list: {
     title: '장면에 맞는 기억 프롬프트',

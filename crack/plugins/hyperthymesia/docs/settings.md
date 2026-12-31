@@ -110,14 +110,15 @@ Memories are not cards of their own: in Hermes on an x86 machine, dagre 1.1.8 to
 | Row | What the player may replace | What is always sent |
 | --- | --- | --- |
 | "학습 프롬프트" | What to report and when a line restates a known fact, for standard and agentic learning alike | How the input reads, the answer's format, the types and roles, the use of the tools, and for an edited prompt the lengths the checks take |
+| "검색문 프롬프트" | Which [search queries](recall.md#ai-search-queries) to write from a draft, and how to use the messages before it | The draft and up to six recent messages, the answer's format, the rules to treat instructions in the chat as story text and never to make up an answer or continue the story, and for an edited prompt what the input holds and what the queries are for |
 | "장면에 맞는 기억 프롬프트" | When the scene needs a memory, of the always-on list or among those a draft recalls | A yes-or-no question about the memory, and the newest messages, with the draft when ordering what it recalls |
 | "답변 대조 프롬프트" | The criteria of the continuity check | A yes-or-no question about the memory, with the sentence and what is around it or the whole reply, and the player's message |
 | "기억 안내 문구" | The note a message's `[OOC 기억]` block starts with, up to 300 code points with what is added, on one line | The marks `[OOC 기억: ` … `]` and `[/OOC 기억]`, and the notes above how the characters speak and above the always-on list |
 
 - **Unedited:** each request is the plugin's own, and an app update may change it. A text the player wrote stays as written through updates.
 - **Back to the default:** "기본 문구로 되돌리기" puts the default in the field, and "저장" stores it. An empty text, or one equal to the default, is stored as no text. What was added stays until it is cleared.
-- **No judgment:** the code checks only the note's length. It never judges what the player wrote. An answer in a wrong format is refused by the same checks as always, so it stores nothing.
-- **When it applies:** saving the learning prompt cancels requests under way and asks again with the new one, also in a chat paused after unusable answers. What was learned stays. Saving another prompt drops its answers and flags and works out open drafts again.
+- **No judgment:** the code checks only the note's length. It never judges what the player wrote. An answer in a wrong format is refused by the same checks as always, so it stores nothing. An answer without usable search queries leaves the ordinary semantic search as it is.
+- **When it applies:** saving the learning prompt cancels requests under way and asks again with the new one, also in a chat paused after unusable answers. What was learned stays. Saving another prompt drops its answers and flags and works out open drafts again. For the search queries, that cancels a request under way and forgets the queries kept for a draft, so the new prompt writes the next ones.
 
 Not offered: the descriptions of the agentic tools and the texts of their errors, which say how the code works, and the prefixes of the semantic search models, which each model was trained with and which every stored vector was made with.
 

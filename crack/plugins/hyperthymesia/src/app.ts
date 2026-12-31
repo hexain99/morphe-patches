@@ -474,7 +474,7 @@ export function createApp(
       }
       const model = rewriting.model() ?? learning.model();
       return model && rewriteConnection(ai.connections(), model)
-        ? (input, signal) => rewrite(ai, model, input, signal)
+        ? (input, signal) => rewrite(ai, model, prompts.of('rewrite'), input, signal)
         : undefined;
     },
     weigh:
