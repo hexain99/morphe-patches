@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - External image gallery:** Fix images leaving gaps in the gallery after an external image that is missing from its host'
+time: 2026-12-31T06:42:27.017150879Z
