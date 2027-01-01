@@ -1,41 +1,43 @@
-// Whether a draft is turned into search queries, and the AI connection and model that write them when
-// the player chose ones apart from those rooms learn with: stored settings every room shares, kept
-// in memory. They load together, so no draft goes to the learning model before the choice is known.
+// The switches of features that ask a text model, each with the AI connection and model it asks when
+// the player chose ones apart from those rooms learn with: turning drafts into search queries, and
+// checking replies, whose corrections that model writes. They are stored settings every room shares,
+// kept in memory. A switch loads together with its model, so nothing goes to the learning model before
+// the choice is known.
 import { readSettings, storeSettings } from './consent.ts';
 import type { Switch } from './consent.ts';
 import type { LearnModel } from './learning.ts';
 import type { Orm } from '../../../lib/database.ts';
 import { errorMessage } from '../../../lib/util.ts';
 
-const ON = 'rewrite_queries';
-const CREDENTIAL = 'rewrite.credential';
-const MODEL = 'rewrite.model';
-const REASONING = 'rewrite.reasoning';
-const REASONING_BUDGET = 'rewrite.reasoning_budget';
-
-export interface Rewriting extends Switch {
-  /** Who writes the queries, or undefined for the model rooms learn with, also while the choice still loads. */
+export interface ModelSwitch extends Switch {
+  /** Who writes for the feature, or undefined for the model rooms learn with, also while the choice still loads. */
   model(): LearnModel | undefined;
-  /** Stores who writes the queries, undefined for the model rooms learn with, then puts it in force. Rejects, with it as it was, when it cannot be stored. */
+  /** Stores who writes, undefined for the model rooms learn with, then puts it in force. Rejects, with it as it was, when it cannot be stored. */
   setModel(model: LearnModel | undefined): Promise<void>;
 }
 
-/** `ready` resolves once the database can be read. */
-export function createRewriting(
+/** The switch stored as `name`, off at first, with its model stored under `prefix`. `ready` resolves once the database can be read. */
+export function createModelSwitch(
   orm: Orm,
   ready: Promise<void>,
   warn: (message: string) => void,
-): Rewriting {
+  name: string,
+  prefix: string,
+): ModelSwitch {
+  const CREDENTIAL = `${prefix}.credential`;
+  const MODEL = `${prefix}.model`;
+  const REASONING = `${prefix}.reasoning`;
+  const REASONING_BUDGET = `${prefix}.reasoning_budget`;
   let on = false;
   let chosen: LearnModel | undefined;
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((listener) => listener());
 
   const loaded = ready
-    .then(() => readSettings(orm, [ON, CREDENTIAL, MODEL, REASONING, REASONING_BUDGET]))
+    .then(() => readSettings(orm, [name, CREDENTIAL, MODEL, REASONING, REASONING_BUDGET]))
     .then(
       (named) => {
-        on = named.get(ON) === '1';
+        on = named.get(name) === '1';
         const credential = named.get(CREDENTIAL);
         chosen = credential
           ? {
@@ -47,9 +49,7 @@ export function createRewriting(
           : undefined;
       },
       (error: unknown) =>
-        warn(
-          `Cannot read whether and with which model drafts become search queries, so none does: ${errorMessage(error)}`,
-        ),
+        warn(`Cannot read the switch ${name} and its model, so it is off: ${errorMessage(error)}`),
     )
     .then(notify);
 
@@ -59,7 +59,7 @@ export function createRewriting(
     model: () => chosen,
     async set(next) {
       await loaded;
-      await storeSettings(orm, { [ON]: next ? '1' : '0' });
+      await storeSettings(orm, { [name]: next ? '1' : '0' });
       on = next;
       notify();
     },

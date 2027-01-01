@@ -19,8 +19,8 @@ export function rewriteInput(recent: ReadonlyArray<Turn> | null, draft: string):
 }
 
 /**
- * How hard a model just chosen to write queries thinks until the player says otherwise: little, so
- * that the queries come soon and cost little. One without a low level is asked not to think.
+ * How hard a model just chosen to write queries or corrections thinks until the player says otherwise: little, so
+ * that they come soon and cost little. One without a low level is asked not to think.
  */
 export function rewriteReasoning({ provider, defaultModel }: AiConnection, model: string): string {
   const described = getAi().describeModel('generate', { provider }, model || defaultModel);

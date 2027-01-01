@@ -7,16 +7,20 @@ import { createComposer } from './compose/composer.ts';
 import type { Composer } from './compose/composer.ts';
 import { limitOf, LIST_BUDGET, noteOf } from './compose/preview.ts';
 import { lastReplies } from './compose/recall.ts';
+import type { Turn } from './compose/recall.ts';
 import { rewrite } from './compose/rewrite.ts';
 import type { SceneDeps } from './compose/scene.ts';
 import { createStandingOrder } from './compose/standing.ts';
 import { createWeighFound } from './compose/found.ts';
 import { createPrompts } from './prompts.ts';
 import type { Prompts } from './prompts.ts';
-import { createContinuity } from './check/continuity.ts';
+import { correct } from './check/correct.ts';
+import { createContinuity, REPLY_CONTRADICTION } from './check/continuity.ts';
 import type { Continuity } from './check/continuity.ts';
 import { createDelivery } from './deliver/delivery.ts';
 import type { Delivery } from './deliver/delivery.ts';
+import { createCorrector } from './deliver/corrector.ts';
+import type { Corrector, StoredReplies } from './deliver/corrector.ts';
 import type { CloudEncoder } from './embed/cloud.ts';
 import { createSemantic } from './embed/semantic.ts';
 import type { EncoderHost, Semantic } from './embed/semantic.ts';
@@ -30,8 +34,6 @@ import type { MessageLists } from './platform/messages.ts';
 import type { StoryWiki, WikiReader } from '../../lib/story-wiki.ts';
 import { createRoomChoices } from './room/choice.ts';
 import type { RoomChoices } from './room/choice.ts';
-import { createSwitch } from './room/consent.ts';
-import type { Switch } from './room/consent.ts';
 import { createDecider } from './room/decider.ts';
 import type { Decider } from './room/decider.ts';
 import {
@@ -39,17 +41,19 @@ import {
   destinationsOf,
   featureRef,
   featuresOf,
-  rewriteConnection,
+  writingConnection,
 } from './room/destinations.ts';
 import type { Chosen, Destinations, FeatureWords } from './room/destinations.ts';
 import { createLearning } from './room/learning.ts';
 import type { Learning } from './room/learning.ts';
-import { createRewriting } from './room/rewriting.ts';
-import type { Rewriting } from './room/rewriting.ts';
+import { createModelSwitch } from './room/model-switch.ts';
+import type { ModelSwitch } from './room/model-switch.ts';
 import { createSessions } from './room/session.ts';
 import type { ChatReader, Sessions } from './room/session.ts';
 import { createTimeline } from './room/timeline.ts';
 import type { Timeline } from './room/timeline.ts';
+import { createCorrectionLog } from './store/corrections.ts';
+import type { CorrectionLog } from './store/corrections.ts';
 import { createDeliveryLog } from './store/delivery.ts';
 import type { DeliveryLog } from './store/delivery.ts';
 import { exportMemories, importMemories, readMemoryFile, writeMemoryFile } from './store/backup.ts';
@@ -88,12 +92,16 @@ export interface App {
   ready: Promise<void>;
   /** Which rooms use the plugin. */
   choices: RoomChoices;
-  /** Whether rooms let a decision model check each finished reply against their memories. */
-  replyChecks: Switch;
+  /** Whether rooms let a decision model check each finished reply against their memories, and the text model that corrects it when that is not the learning one. */
+  replyChecks: ModelSwitch;
   /** Whether drafts are turned into search queries, and the model that writes them when it is not the learning one. */
-  rewriting: Rewriting;
+  rewriting: ModelSwitch;
   /** Checks finished replies of those rooms, in the background, or undefined in an app without the ai plugin. */
   continuity?: Continuity;
+  /** The replies the player had corrected, with their originals. */
+  corrections: CorrectionLog;
+  /** Stores corrected replies and puts originals back, or undefined in an app without Crack's chat. */
+  corrector?: Corrector;
   graph: Graph;
   /** What messages were sent with. */
   deliveries: DeliveryLog;
@@ -155,11 +163,11 @@ export interface App {
    * Rejects with a stale head (`isStaleHead`) when the step is no longer in the room's history.
    */
   resetTo(chatId: string, checkpoint: number, learn: boolean): Promise<void>;
-  /** Forgets a room whose chat is gone: its memories, what its messages were sent with, and its name. Its switches stay. */
+  /** Forgets a room whose chat is gone: its memories, what its messages were sent with, the originals of its corrected replies, and its name. Its switches stay. */
   remove(chatId: string): Promise<void>;
   /** The chats with memories or a history of them, last changed first. Reads only this device. */
   storedChats(): Promise<Array<StoredChat>>;
-  /** Crack made the chat `branch` with the messages of `chatId` up to one of them: they keep what they were sent with. */
+  /** Crack made the chat `branch` with the messages of `chatId` up to one of them: they keep what they were sent with and the originals of corrected replies. */
   branched(chatId: string, branch: string, messageId: string): Promise<void>;
   /** What the chats are called. */
   names: ChatNames;
@@ -213,6 +221,8 @@ export interface App {
 
 /** How many of the newest messages a reroll reads to find the player's message it answers. */
 const REROLL_READ = 6;
+/** How many of the messages before a reply its correction is told: two exchanges. */
+const CORRECTION_CONTEXT = 4;
 /** How many of the newest messages the continuity check reads: a page, which holds what recall searched also behind a reply's rerolls. */
 const CHECK_READ = 20;
 /** How often a pin is tried again when something else moved the room's head meanwhile. */
@@ -243,6 +253,8 @@ export interface Platform {
    * of a message again. Without it no message is sent with reminders.
    */
   messages?: Pick<Chat, 'holds' | 'typed' | 'onChange'>;
+  /** The chats' stored replies. Without them no reply is corrected. */
+  replies?: StoredReplies;
   /** What a chip's dialog shows of its entry. */
   details?: (
     chatId: string,
@@ -351,6 +363,7 @@ export function createApp(
   };
   const sessions = createSessions({ uses, prepare: view, reader, warn });
   const deliveries = createDeliveryLog(orm, ready, warn);
+  const corrections = createCorrectionLog(orm, ready, warn);
   const learning = createLearning(orm, ready, warn);
   const names = createChatNames(orm, ready, platform.listedName ?? (() => Promise.resolve('')));
   const rank = createRanker(() => semantic);
@@ -402,7 +415,7 @@ export function createApp(
     const credentials = platform.ai?.connections() || [];
     return decidable(credentials, decider.credential() || learning.model()?.credential)?.id;
   }
-  const rewriting = createRewriting(orm, ready, warn);
+  const rewriting = createModelSwitch(orm, ready, warn, 'rewrite_queries', 'rewrite');
   const ordersWith = (chatId: string) => (reminds(chatId) ? decidesWith() : undefined);
   const { ai } = platform;
   const decisionModel = (credential: string) => {
@@ -473,7 +486,7 @@ export function createApp(
         return undefined;
       }
       const model = rewriting.model() ?? learning.model();
-      return model && rewriteConnection(ai.connections(), model)
+      return model && writingConnection(ai.connections(), model)
         ? (input, signal) => rewrite(ai, model, prompts.of('rewrite'), input, signal)
         : undefined;
     },
@@ -491,8 +504,28 @@ export function createApp(
     semantic: semantic && (() => semantic.on()),
     passages: semantic && ((entries, texts) => semantic.passages(entries, texts)),
   });
-  const replyChecks = createSwitch(orm, ready, warn, 'reply_check');
+  const replyChecks = createModelSwitch(orm, ready, warn, 'reply_check', 'correct');
+  const corrector =
+    platform.replies &&
+    createCorrector({
+      replies: platform.replies,
+      log: corrections,
+      holds: (chatId, messageId, content) =>
+        messages?.holds(storyRoom(chatId), messageId, content) !== undefined,
+      onHeld: (chatId, listener) =>
+        messages?.onChange((room) => {
+          if (!room || room.chatId === chatId) {
+            listener();
+          }
+        }) ?? (() => {}),
+      written(chatId, messageId, text) {
+        sessions.rewritten(chatId);
+        void learner.edited(chatId, messageId, text);
+      },
+      warn,
+    });
   const continuity =
+    ai &&
     deciding &&
     createContinuity({
       ai: {
@@ -516,10 +549,42 @@ export function createApp(
           .slice(0, at)
           .filter((turn) => !turnId || turn.parentTurnId !== turnId);
         const { id, content } = before[lastOfPlayer(before)] ?? { content: '' };
+        const typed = (turn: Pick<Turn, 'id' | 'content'>) =>
+          (turn.id && messages?.typed(storyRoom(chatId), turn.id, turn.content)) ?? turn.content;
         return {
-          message: (id && messages?.typed(storyRoom(chatId), id, content)) ?? content,
+          message: typed({ id, content }),
           earlier: lastReplies(before),
+          recent: before
+            // Of a turn's rerolls only the newest reply.
+            .filter(
+              (turn, at) =>
+                !turn.parentTurnId ||
+                !before.slice(at + 1).some((later) => later.parentTurnId === turn.parentTurnId),
+            )
+            .slice(-CORRECTION_CONTEXT)
+            .map((turn) => ({ ...turn, content: typed(turn) })),
         };
+      },
+      async correct(chatId, input, signal) {
+        const model = replyChecks.model() ?? learning.model();
+        if (!corrector || !model || !writingConnection(ai.connections(), model)) {
+          return null;
+        }
+        const changes = await correct(
+          ai,
+          model,
+          prompts.of('replies'),
+          REPLY_CONTRADICTION,
+          input,
+          signal,
+        );
+        if ('error' in changes) {
+          if (!signal.aborted) {
+            warn(`Cannot correct a reply of chat ${chatId}: ${changes.error}`);
+          }
+          return null;
+        }
+        return changes;
       },
       warn,
       log: platform.log || (() => {}),
@@ -620,6 +685,7 @@ export function createApp(
     checking: continuity !== undefined && replyChecks.on(),
     rewriting: rewriting.on(),
     rewriter: rewriting.model(),
+    corrector: replyChecks.model(),
   });
 
   /**
@@ -687,6 +753,8 @@ export function createApp(
     replyChecks,
     rewriting,
     continuity,
+    corrections,
+    corrector,
     graph,
     deliveries,
     delivery,
@@ -745,17 +813,17 @@ export function createApp(
       asker?.clear(chatId);
       await graph.deleteRoom(chatId);
       await deliveries.clear(chatId);
+      await corrections.clear(chatId);
       await names.forget(chatId);
       sessions.changed();
     },
-    branched: (chatId, branch, messageId) =>
-      deliveries.branched(
-        chatId,
-        branch,
-        ['desc', 'asc']
-          .map((sortOrder) => rerolledSince(platform.lists?.data(chatId, sortOrder), messageId))
-          .find((id) => id !== undefined),
-      ),
+    async branched(chatId, branch, messageId) {
+      const without = ['desc', 'asc']
+        .map((sortOrder) => rerolledSince(platform.lists?.data(chatId, sortOrder), messageId))
+        .find((id) => id !== undefined);
+      await deliveries.branched(chatId, branch, without);
+      await corrections.branched(chatId, branch);
+    },
     async storedChats() {
       await ready;
       const kept = await names.all();

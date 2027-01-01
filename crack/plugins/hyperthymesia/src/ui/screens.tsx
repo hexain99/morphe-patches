@@ -19,9 +19,10 @@ import { LEARN_TEXT } from '../learn/prompt.ts';
 import { criteriaText, PROMPTS } from '../prompts.ts';
 import type { PromptEdit, PromptName } from '../prompts.ts';
 import { QUERIES, rewriteReasoning } from '../compose/rewrite.ts';
-import { decidable, KINDS as SENT, rewriteConnection } from '../room/destinations.ts';
+import { decidable, KINDS as SENT, writingConnection } from '../room/destinations.ts';
 import type { Destinations, Feature, FeatureWords } from '../room/destinations.ts';
 import type { LearnModel } from '../room/learning.ts';
+import type { ModelSwitch } from '../room/model-switch.ts';
 import { isChangedMemory, isStaleHead } from '../store/graph.ts';
 import type { Collection, Rule } from '../store/graph.ts';
 import type { Amendment, Cited } from '../store/facts.ts';
@@ -123,7 +124,10 @@ const SAME_AS_LEARNING_MODEL = '학습 모델과 같음';
 const REWRITE_LACKS = '쓸 수 있는 모델이 없어 지금은 검색문을 만들지 않습니다.';
 const ORDER_LABEL = '필요한 기억 고르기';
 const REPLY_CHECK_LABEL = '답변을 기억과 대조';
-const REPLY_CHECK_NOTE = '답변이 기억과 어긋나면 답변 아래에 알려 줍니다.';
+const REPLY_CHECK_NOTE =
+  '답변이 기억과 어긋나면 고친 문장을 답변 아래에 제안합니다. 반영하기 전에는 답변이 바뀌지 않습니다.';
+const CORRECT_LACKS =
+  '쓸 수 있는 모델이 없어 지금은 고친 문장을 만들지 못하고, 어긋난 기억만 알려 줍니다.';
 const ASK_TITLE = '기억에 대해 묻기';
 const COLLECTIONS_TITLE = '규칙 모음';
 const MEMORY_TITLE = '이 채팅의 기억';
@@ -193,9 +197,9 @@ const PROMPT_PAGES: Record<
   replies: {
     title: '답변 대조 프롬프트',
     text: criteriaText(CONTRADICTION),
-    use: '답변이 기억과 어긋나는지 판단 모델이 정하는 기준입니다. ‘답변을 기억과 대조’를 켰을 때 씁니다.',
+    use: '답변이 기억과 어긋나는지 정하는 기준입니다. 판단 모델과 고친 문장을 쓰는 교정 모델이 함께 따릅니다. ‘답변을 기억과 대조’를 켰을 때 씁니다.',
     fixed:
-      '판단 모델은 어긋나는지를 예나 아니요로만 답합니다. 기억과 내 메시지, 그리고 답변의 문장과 그 앞뒤나 답변 전체는 항상 함께 보냅니다.',
+      '판단 모델은 어긋나는지를 예나 아니요로만 답하고, 교정 모델은 바꿀 곳만 답합니다. 기억과 내 메시지, 그리고 답변의 문장과 그 앞뒤나 답변 전체는 항상 함께 보냅니다. 교정 모델에는 답변 전체와 최근 대화를 보냅니다.',
     example: '예: 말투나 호칭이 기억과 달라도 어긋난 것으로 봐 줘.',
   },
   note: {
@@ -221,7 +225,7 @@ const GONE_NOTE =
   '크랙에서 삭제했거나 다른 계정으로 만든 채팅입니다. 기억은 이 기기에 남아 있습니다.';
 const REMOVE_TITLE = '이 채팅의 기억 삭제';
 const REMOVE_NOTE =
-  '이 채팅이 배운 기억과 직접 고친 기억, 변경 기록, 메시지에 붙여 보낸 기억의 기록을 모두 지웁니다. 되돌릴 수 없습니다. 규칙 모음과 분기한 채팅을 포함한 다른 채팅의 기억은 그대로입니다.';
+  '이 채팅이 배운 기억과 직접 고친 기억, 변경 기록, 메시지에 붙여 보낸 기억의 기록, 고친 답변의 원본을 모두 지웁니다. 되돌릴 수 없습니다. 규칙 모음과 분기한 채팅을 포함한 다른 채팅의 기억은 그대로입니다.';
 const DELETE_COLLECTION_TITLE = '규칙 모음 삭제';
 const STALE_NOTE = '다른 화면에서 먼저 바뀌었습니다. 화면을 다시 열어 주세요.';
 const CHANGED_NOTE = '이 기억은 이미 바뀌었습니다. 목록에서 다시 열어 주세요.';
@@ -2728,6 +2732,7 @@ const FEATURES: Record<Feature, string> = {
   order: ORDER_LABEL,
   rewrite: 'AI로 검색문 만들기',
   replies: REPLY_CHECK_LABEL,
+  correct: '기억에 맞게 고치기',
   checks: '판단 모델 확인',
   semantic: SEMANTIC_TITLE,
 };
@@ -2817,7 +2822,7 @@ const storeModel = (app: App, credential: string, selection: AiSelection) =>
     }),
   );
 
-/** The connection and decision model that put what a scene needs first and check replies, with the switch of that check. */
+/** The connection and decision model that put what a scene needs first and check replies, with the switch of that check and who corrects the replies. */
 function Deciding(props: { app: App; ai: Ai; credentials: ReadonlyArray<AiConnection> }) {
   const { app, ai, credentials } = props;
   const { Switch } = crack();
@@ -2879,6 +2884,20 @@ function Deciding(props: { app: App; ai: Ai; credentials: ReadonlyArray<AiConnec
         value={!!deciding && checking}
         onValueChange={(on) => act(() => app.replyChecks.set(on))}
       />
+      {deciding && checking ? (
+        <WriterPicker
+          app={app}
+          ai={ai}
+          credentials={credentials}
+          feature={app.replyChecks}
+          labels={{
+            connection: '교정 AI 연결',
+            connectionDesc: '어긋난 답변과 최근 대화를 보내 고칠 문장을 받습니다.',
+            model: '교정 모델',
+          }}
+          lacks={CORRECT_LACKS}
+        />
+      ) : null}
     </Section>
   );
 }
@@ -2987,17 +3006,66 @@ function Shared(props: SharedParams & { visits: number }) {
   );
 }
 
+/** Who writes for a feature: the learning model until the player picks another, with a note while none can. */
+function WriterPicker(props: {
+  app: App;
+  ai: Ai;
+  credentials: ReadonlyArray<AiConnection>;
+  feature: ModelSwitch;
+  labels: { connection: string; connectionDesc?: string; model: string; reasoning?: string };
+  /** What the feature does without a model that can write. */
+  lacks: string;
+}) {
+  const { app, ai, credentials, feature, labels } = props;
+  const learn = useLearnModel(app);
+  const own = useStored(feature, () => feature.model());
+  const chosen = own ?? learn;
+  const connection = credentials.find((each) => each.id === chosen?.credential);
+  const name = (own ? '' : chosen?.model) || connection?.defaultModel;
+  return (
+    <Fragment>
+      <ai.AiModelPicker
+        operation="generate"
+        selection={own ? selectionOf(own) : { connection: { kind: 'inherited' }, model: '' }}
+        inherited={{ label: SAME_AS_LEARNING_MODEL, choice: choiceOf(learn?.credential) }}
+        reasoningElsewhere={!labels.reasoning}
+        labels={{
+          ...labels,
+          defaultModel: `${own ? '연결의 기본 모델' : SAME_AS_LEARNING_MODEL}${name ? ` (${name})` : ''}`,
+        }}
+        onChange={(selection, asked) => {
+          // A model picked while the learning connection stands in stays on that connection, also
+          // after learning moves to another.
+          const stays = selection.connection.kind === 'explicit' || (!own && selection.model);
+          const { model } = selection;
+          const same = own && asked?.id === own.credential && model === own.model;
+          act(() =>
+            feature.setModel(
+              stays && asked
+                ? {
+                    credential: asked.id,
+                    model,
+                    reasoning: (same && selection.reasoning) || rewriteReasoning(asked, model),
+                    reasoningBudget: selection.reasoningBudget ?? 2048,
+                  }
+                : undefined,
+            ),
+          );
+        }}
+      />
+      {writingConnection(credentials, chosen) ? null : <Note text={props.lacks} />}
+    </Fragment>
+  );
+}
+
 /** Whether drafts are turned into search queries, and once they are, who writes them. */
 function RewriteSection(props: { app: App; ai: Ai; credentials: ReadonlyArray<AiConnection> }) {
   const { app, ai, credentials } = props;
   const { Switch } = crack();
   const learn = useLearnModel(app);
   const on = useStored(app.rewriting, () => app.rewriting.on());
-  const own = useStored(app.rewriting, () => app.rewriting.model());
-  const chosen = own ?? learn;
-  const writer = rewriteConnection(credentials, chosen);
-  const connection = credentials.find((each) => each.id === chosen?.credential);
-  const name = (own ? '' : chosen?.model) || connection?.defaultModel;
+  const chosen = useStored(app.rewriting, () => app.rewriting.model()) ?? learn;
+  const writer = writingConnection(credentials, chosen);
   const receiver = writer ? `(${writer.name} · ${chosen?.model || writer.defaultModel})` : '';
   return (
     <Section title={SEMANTIC_TITLE}>
@@ -3008,38 +3076,19 @@ function RewriteSection(props: { app: App; ai: Ai; credentials: ReadonlyArray<Ai
         onValueChange={(next) => act(() => app.rewriting.set(next))}
       />
       {on ? (
-        <ai.AiModelPicker
-          operation="generate"
-          selection={own ? selectionOf(own) : { connection: { kind: 'inherited' }, model: '' }}
-          inherited={{ label: SAME_AS_LEARNING_MODEL, choice: choiceOf(learn?.credential) }}
+        <WriterPicker
+          app={app}
+          ai={ai}
+          credentials={credentials}
+          feature={app.rewriting}
           labels={{
             connection: '검색문 AI 연결',
             model: '검색문 모델',
             reasoning: '검색문 추론 강도',
-            defaultModel: `${own ? '연결의 기본 모델' : SAME_AS_LEARNING_MODEL}${name ? ` (${name})` : ''}`,
           }}
-          onChange={(selection, asked) => {
-            // A model picked while the learning connection stands in stays on that connection, also
-            // after learning moves to another.
-            const stays = selection.connection.kind === 'explicit' || (!own && selection.model);
-            const { model } = selection;
-            const same = own && asked?.id === own.credential && model === own.model;
-            act(() =>
-              app.rewriting.setModel(
-                stays && asked
-                  ? {
-                      credential: asked.id,
-                      model,
-                      reasoning: (same && selection.reasoning) || rewriteReasoning(asked, model),
-                      reasoningBudget: selection.reasoningBudget ?? 2048,
-                    }
-                  : undefined,
-              ),
-            );
-          }}
+          lacks={REWRITE_LACKS}
         />
       ) : null}
-      {on && !writer ? <Note text={REWRITE_LACKS} /> : null}
     </Section>
   );
 }
@@ -3053,6 +3102,7 @@ function Advanced(props: { app: App }) {
   const how = useStored(app.learning, () => app.learning.settings());
   useStored(app.decider, () => app.decider.credential() + app.decider.model());
   useStored(app.replyChecks, () => app.replyChecks.on());
+  useStored(app.replyChecks, () => app.replyChecks.model());
   useStored(app.rewriting, () => app.rewriting.on());
   useStored(app.rewriting, () => app.rewriting.model());
   useSemantic(app);

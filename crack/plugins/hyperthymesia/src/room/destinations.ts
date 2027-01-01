@@ -10,9 +10,17 @@ import type { LearnModel } from './learning.ts';
 
 /**
  * What sends: learning from completed turns, the player's questions about the memories, which memories a scene needs, the check of finished
- * replies, any of these checks for the memories they all send, or a cloud encoder pack.
+ * replies, the correction of those that contradict memories, any of these checks for the memories they all send, or a cloud encoder pack.
  */
-export type Feature = 'learn' | 'ask' | 'order' | 'rewrite' | 'replies' | 'checks' | 'semantic';
+export type Feature =
+  | 'learn'
+  | 'ask'
+  | 'order'
+  | 'rewrite'
+  | 'replies'
+  | 'correct'
+  | 'checks'
+  | 'semantic';
 
 export interface Destination {
   feature: Feature;
@@ -24,13 +32,13 @@ export interface Destination {
 }
 
 export interface Destinations {
-  /** Completed turns: the player's messages and the replies to them, to the learning model, which also answers questions with them, to the decision model that tells which memories a scene needs, and to a cloud encoder that ranks what the room knows against them. */
+  /** Completed turns: the player's messages and the replies to them, to the learning model, which also answers questions with them, to the text model that corrects a reply after them, to the decision model that tells which memories a scene needs, and to a cloud encoder that ranks what the room knows against them. */
   turns: Array<Destination>;
   /** What is being typed, before it is sent. */
   drafts: Array<Destination>;
   /** What rooms remember. */
   memories: Array<Destination>;
-  /** Finished replies or their sentences: with the message they answer to a check, or to a cloud encoder for recall or the check. */
+  /** Finished replies or their sentences: with the message they answer to a check, to the text model that corrects them, or to a cloud encoder for recall or the check. */
   replies: Array<Destination>;
   /** What the player asks about the memories: to the learning model that answers, and to a cloud encoder that searches with it. */
   questions: Array<Destination>;
@@ -57,10 +65,12 @@ export interface Chosen {
   rewriting?: boolean;
   /** Who writes the queries, when it is not the learning model. */
   rewriter?: Chosen['learn'];
+  /** Who corrects replies that contradict the memories, when it is not the learning model. */
+  corrector?: Chosen['learn'];
 }
 
-/** The connection that can write search queries as chosen, or undefined when it is gone, cannot write, or has no model to ask. */
-export function rewriteConnection(
+/** The connection that can write search queries or corrections as chosen, or undefined when it is gone, cannot write, or has no model to ask. */
+export function writingConnection(
   credentials: ReadonlyArray<AiConnection>,
   writer: Chosen['learn'],
 ): AiConnection | undefined {
@@ -86,10 +96,16 @@ export function destinationsOf(chosen: Chosen): Destinations {
   const writer = chosen.rewriter ?? learn;
   const writing =
     chosen.rewriting && chosen.semantic?.chosen
-      ? rewriteConnection(credentials, writer)
+      ? writingConnection(credentials, writer)
       : undefined;
   const rewrite: Array<Destination> =
     writer && writing ? [{ feature: 'rewrite', credential: writing, model: writer.model }] : [];
+  const corrector = chosen.corrector ?? learn;
+  const correcting = decider && chosen.checking && writingConnection(credentials, corrector);
+  const correct: Array<Destination> =
+    corrector && correcting
+      ? [{ feature: 'correct', credential: correcting, model: corrector.model }]
+      : [];
   const provider = decider && aiHelpers().decisionProviderOf(decider.provider);
   const offered =
     provider &&
@@ -130,18 +146,19 @@ export function destinationsOf(chosen: Chosen): Destinations {
       ...asking,
       ...check('order'),
       ...rewrite,
+      ...correct,
       ...(learning.length ? cloud : []),
     ],
     drafts: [...(rewrite.length ? rewrite : check('order')), ...cloud],
-    memories: [...learning, ...asking, ...check('checks'), ...cloud],
-    replies: [...(chosen.checking ? check('replies') : []), ...rewrite, ...cloud],
+    memories: [...learning, ...asking, ...check('checks'), ...correct, ...cloud],
+    replies: [...(chosen.checking ? check('replies') : []), ...correct, ...rewrite, ...cloud],
     questions: [...asking, ...(asking.length ? cloud : [])],
   };
 }
 
 /** The feature a call is made for, as the ai plugin's usage counts it: one of those `featuresOf` registers. */
 export const featureRef = (
-  feature: 'learn' | 'ask' | 'order' | 'rewrite' | 'replies',
+  feature: 'learn' | 'ask' | 'order' | 'rewrite' | 'replies' | 'correct',
 ): AiFeatureRef => ({
   plugin: PLUGIN.id,
   feature,
@@ -159,7 +176,7 @@ export interface FeatureWords {
 /**
  * The features as the ai plugin lists them under the connections they use: whom each chooses now,
  * and what it sends there, which is what `destinationsOf` says it sends. A feature whose connection
- * is gone or not chosen sends nothing, and the check of replies is listed as off while it is. Every one of them sends only from the chats that turned it on,
+ * is gone or not chosen sends nothing, and the check of replies and their correction are listed as off while it is. Every one of them sends only from the chats that turned it on,
  * but for the player's questions, which any chat sends when they ask.
  */
 export function featuresOf(
@@ -169,6 +186,7 @@ export function featuresOf(
 ): Array<AiFeature> {
   const sent = destinationsOf({ ...chosen, checking: true });
   const writer = chosen.rewriter ?? chosen.learn;
+  const corrector = chosen.corrector ?? chosen.learn;
   const sends = (to: (destination: Destination) => boolean) =>
     KINDS.filter((kind) => sent[kind].some(to)).map((kind) => words.data[kind]);
   const modelOf = (feature: Feature) =>
@@ -234,6 +252,23 @@ export function featuresOf(
         ]
       : []),
     check('replies'),
+    // A reply is corrected only once a decision model found it to contradict a memory.
+    ...(corrector && decidable(chosen.credentials, chosen.decider || chosen.learn?.credential)
+      ? [
+          {
+            id: 'correct',
+            label: words.features.correct,
+            operation: 'generate',
+            choice: explicit(corrector.credential),
+            ...(chosen.corrector ? null : { inherited: words.sameAsLearning }),
+            model: corrector.model,
+            sends: sends((each) => each.feature === 'correct'),
+            enabled: chosen.checking,
+            chats: {},
+            settings,
+          } satisfies AiFeature,
+        ]
+      : []),
     ...packs,
     {
       id: 'ask',

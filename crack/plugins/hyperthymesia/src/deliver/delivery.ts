@@ -16,8 +16,8 @@
 // the player deleted its reply. It names no message either, so it is given reminders as a reroll
 // is, only when the chat's last message is the player's.
 //
-// A repair is a reroll the player starts from a continuity flag: it is given what a reroll is, with
-// the flagged entries ahead as automatic reminders.
+// A repair is a reroll the player starts from a reply that contradicts memories and could not be
+// corrected: it is given what a reroll is, with those memories ahead as automatic reminders.
 //
 // With the switch for it on, the reply before a message holds the message's block in its place, for a
 // send, a reroll, and an autoPlay alike, and the chat plugin takes it out at the same time. When no

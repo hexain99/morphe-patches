@@ -16,7 +16,10 @@ export interface ChatNotice {
 }
 
 export function crackChat(): ChatReader &
-  Pick<ReturnType<typeof createCrackChat>, 'title' | 'link' | 'listedName'> {
+  Pick<
+    ReturnType<typeof createCrackChat>,
+    'title' | 'link' | 'listedName' | 'readMessage' | 'patchMessage'
+  > {
   const chat = createCrackChat(nativeCrackRequest());
   return {
     ...chat,

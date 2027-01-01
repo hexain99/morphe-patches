@@ -9,7 +9,7 @@ import { nativeEncoder } from './platform/encoder.ts';
 import { cloudEncoder, PLUGIN } from './embed/cloud.ts';
 import { crackHistory } from './platform/history.ts';
 import { crackMessageLists } from './platform/messages.ts';
-import { nativeCrackRequest } from '../../lib/crack-chat.ts';
+import { nativeCrackRequest, nativeShowMessage } from '../../lib/crack-chat.ts';
 import { createWikiReader } from '../../lib/story-wiki.ts';
 import { keepRunning } from '../../lib/background.ts';
 import { nativeUserFiles } from '../../lib/user-files.ts';
@@ -42,11 +42,24 @@ palace.plugin({
     }
     const binary = nativeBinary();
     const outgoing = getChat();
+    const show = nativeShowMessage();
     const app = createApp(db, warn, {
       switchedOn: (chatId) => outgoing.enabled('hyperthymesia', { chatId, kind: 'episode' }),
       reader: chat,
       listedName: chat.listedName,
       messages: outgoing,
+      replies: {
+        read: async (chatId, messageId) =>
+          (await chat.readMessage(chatId, messageId))?.content ?? null,
+        async write(chatId, messageId, text) {
+          const answer = await chat.patchMessage(chatId, messageId, text);
+          if (answer.ok) {
+            show(chatId, messageId, text);
+          }
+          return answer;
+        },
+        hold: (chatId, until) => outgoing.hold({ chatId, kind: 'episode' }, until),
+      },
       details: (chatId, chip) => chipDetails(app, chatId, chip),
       alert: (message) => showToast(message, 'error'),
       ai,
@@ -88,6 +101,7 @@ palace.plugin({
             app.composer.onChange(() => invalidate(null)),
             app.learner.onChange(() => invalidate(null)),
             app.semantic?.onChange(() => invalidate(null)) ?? (() => {}),
+            app.continuity?.onChange(() => invalidate(null)) ?? (() => {}),
           ];
           return () => stops.forEach((stop) => stop());
         },
@@ -100,6 +114,7 @@ palace.plugin({
           const indexing = app.semantic?.state().indexing.get(chatId);
           return [
             app.learner.status(chatId).state === 'working' ? '기억 배우는 중' : '',
+            app.continuity?.correcting(chatId) ? '답변 고치는 중' : '',
             indexing ? `의미 검색 준비 ${indexing.done}/${indexing.total}` : '',
           ].filter(Boolean);
         },
@@ -142,15 +157,24 @@ palace.plugin({
         }
       }),
     );
+    const moved = (chatId: string, messageId: string) => {
+      app.continuity?.edited(chatId, messageId);
+      app.corrections
+        .forget(chatId, messageId)
+        .catch((error: unknown) =>
+          warn(`Cannot drop the original of a corrected reply: ${errorMessage(error)}`),
+        );
+    };
     const unwatchEdits = watchEdits({
       onEdited(chatId, messageId, content) {
         app.delivery.edited(chatId, messageId, content);
         app.sessions.rewritten(chatId);
-        app.continuity?.edited(chatId, messageId);
+        moved(chatId, messageId);
         void app.learner.edited(chatId, messageId, content);
       },
       onDeleted(chatId, messageId) {
         app.sessions.rewritten(chatId);
+        moved(chatId, messageId);
         void app.learner.deleted(chatId, messageId);
       },
       warn,
@@ -164,7 +188,7 @@ palace.plugin({
           app
             .branched(chatId, branch._id, messageId)
             .catch((error: unknown) =>
-              warn(`Cannot copy what a branch's messages were sent with: ${errorMessage(error)}`),
+              warn(`Cannot copy what is kept of a branch's messages: ${errorMessage(error)}`),
             );
         },
       ),
