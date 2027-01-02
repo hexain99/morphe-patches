@@ -6,6 +6,7 @@
 //     and goal cards anew, for the player to look over or to be stored at once (summarizer.ts).
 // Both are off until the player turns them on, for every story chat or for one. Character chats have
 // neither long-term memories nor cards, and are left alone.
+import * as v from 'valibot';
 import { getAi } from '../../ai/src/api.ts';
 import { getChat } from '../../chat/src/api.ts';
 import { createCrackChat, nativeCrackRequest } from '../../lib/crack-chat.ts';
@@ -20,11 +21,19 @@ import { createSummarizer } from './summarizer.ts';
 import { turnKeyOf } from './turns.ts';
 import { createScreens } from './ui.tsx';
 
+/** What the name of a chat's record starts with (records.ts). */
+const CHAT = 'chat:';
+
+const backupSchema = v.object({
+  settings: v.unknown(),
+  chats: v.record(v.string(), v.unknown()),
+});
+
 palace.plugin({
   id: PLUGIN.id,
   name: PLUGIN.name,
 
-  init({ db, logger, onCleanup }) {
+  init({ backup, db, logger, onCleanup }) {
     const ai = getAi();
     const chat = getChat();
     const request = nativeCrackRequest();
@@ -58,6 +67,26 @@ palace.plugin({
       warn,
     });
     onCleanup(() => summarizer.stopAll());
+
+    backup({
+      version: 1,
+      export: async (options) => ({
+        settings: await settings.backup.export(options),
+        chats: Object.fromEntries(
+          [...(await documents.all(CHAT))].map(([name, text]): [string, unknown] => [
+            name.slice(CHAT.length),
+            JSON.parse(text),
+          ]),
+        ),
+      }),
+      async import(data, from) {
+        const { settings: stored, chats } = v.parse(backupSchema, data);
+        for (const [chatId, record] of Object.entries(chats)) {
+          await summarizer.addRecord(chatId, record);
+        }
+        await settings.backup.import(stored, from);
+      },
+    });
 
     onCleanup(screens.install());
     onCleanup(ai.registerFeatures(PLUGIN, () => featuresOf(settings.get(), screens.openShared)));

@@ -58,7 +58,7 @@ export function reasonOf(reminder: Pick<Reminder, 'origin' | 'why'>, writing: st
     case 'meaning':
       return `${writing}과 뜻이 가까워 자동으로 떠올렸습니다.`;
     case 'repair':
-      return '이전 AI 답변이 이 기억과 어긋나, 연속성 확인에서 다시 생성하며 붙였습니다.';
+      return '이전 AI 답변이 이 기억과 어긋나, 다시 생성하며 붙였습니다.';
     case 'standing':
       return '크랙이 잊지 않도록, 쓴 내용과 상관없이 모든 메시지에 붙는 기억입니다.';
     case 'speech':

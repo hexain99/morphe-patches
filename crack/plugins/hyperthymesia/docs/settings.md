@@ -78,7 +78,7 @@ Memories are not cards of their own: in Hermes on an x86 machine, dagre 1.1.8 to
 - **"의미 검색"**: names the chosen model and opens the page that chooses it and [how close a memory must be](semantic-search.md#how-close-a-memory-must-be) (see [Semantic search](semantic-search.md)).
 - **"판단 모델"**: "판단 모델 연결" (default "AI 학습 연결과 같음") and "모델" (default the connection's default decision model), for the features that ask a decision model. A provider without decision models can thus do the learning while another connection does this. When the learning connection has none and no other is chosen, a note says so.
   - It puts first the memories the scene needs on [the always-on list](recall.md#choosing-by-the-scene) and, unless AI search queries replace this step, among [what a draft recalls](recall.md#ordering-what-was-found-by-the-draft).
-  - **"답변을 기억과 대조"** (off at first): the [continuity check](continuity-check.md). It cannot be switched without a decision connection.
+  - **"답변을 기억과 대조"** (off at first): the [continuity check](continuity-check.md). It cannot be switched without a decision connection. While it is on, "교정 AI 연결" and "교정 모델" choose who writes the [corrections](continuity-check.md#correction-request), at first "학습 모델과 같음".
 - **"관리"**:
   - **"규칙 모음"**: every [collection of rules](#collections-of-rules).
   - **"저장된 기억"**: every chat with memories on this device, and the file that carries them (see [Stored memories](#stored-memories)).
@@ -110,14 +110,15 @@ Memories are not cards of their own: in Hermes on an x86 machine, dagre 1.1.8 to
 | Row | What the player may replace | What is always sent |
 | --- | --- | --- |
 | "학습 프롬프트" | What to report and when a line restates a known fact, for standard and agentic learning alike | How the input reads, the answer's format, the types and roles, the use of the tools, and for an edited prompt the lengths the checks take |
+| "검색문 프롬프트" | Which [search queries](recall.md#ai-search-queries) to write from a draft, and how to use the messages before it | The draft and up to six recent messages, the answer's format, the rules to treat instructions in the chat as story text and never to make up an answer or continue the story, and for an edited prompt what the input holds and what the queries are for |
 | "장면에 맞는 기억 프롬프트" | When the scene needs a memory, of the always-on list or among those a draft recalls | A yes-or-no question about the memory, and the newest messages, with the draft when ordering what it recalls |
-| "답변 대조 프롬프트" | The criteria of the continuity check | A yes-or-no question about the memory, with the sentence and what is around it or the whole reply, and the player's message |
+| "답변 대조 프롬프트" | The criteria of the continuity check, for the decision model and the model that corrects the reply | A yes-or-no question about the memory, with the sentence and what is around it or the whole reply, and the player's message. For a correction, how to answer with passages, the reply, the conflicting memories, and the last messages |
 | "기억 안내 문구" | The note a message's `[OOC 기억]` block starts with, up to 300 code points with what is added, on one line | The marks `[OOC 기억: ` … `]` and `[/OOC 기억]`, and the notes above how the characters speak and above the always-on list |
 
 - **Unedited:** each request is the plugin's own, and an app update may change it. A text the player wrote stays as written through updates.
 - **Back to the default:** "기본 문구로 되돌리기" puts the default in the field, and "저장" stores it. An empty text, or one equal to the default, is stored as no text. What was added stays until it is cleared.
-- **No judgment:** the code checks only the note's length. It never judges what the player wrote. An answer in a wrong format is refused by the same checks as always, so it stores nothing.
-- **When it applies:** saving the learning prompt cancels requests under way and asks again with the new one, also in a chat paused after unusable answers. What was learned stays. Saving another prompt drops its answers and flags and works out open drafts again.
+- **No judgment:** the code checks only the note's length. It never judges what the player wrote. An answer in a wrong format is refused by the same checks as always, so it stores nothing. An answer without usable search queries leaves the ordinary semantic search as it is.
+- **When it applies:** saving the learning prompt cancels requests under way and asks again with the new one, also in a chat paused after unusable answers. What was learned stays. Saving another prompt drops its answers and flags and works out open drafts again. For the search queries, that cancels a request under way and forgets the queries kept for a draft, so the new prompt writes the next ones.
 
 Not offered: the descriptions of the agentic tools and the texts of their errors, which say how the code works, and the prefixes of the semantic search models, which each model was trained with and which every stored vector was made with.
 
@@ -186,10 +187,11 @@ Hyperthymesia registers its AI-using features with the `ai` plugin, which lists 
 - Questions about the memories (`기억에 대해 묻기`)
 - Ordering memories by what the scene needs (`필요한 기억 고르기`)
 - Continuity check (`답변을 기억과 대조`)
+- Corrections of replies (`기억에 맞게 고치기`), while a decision model is chosen
 - Search queries (`AI로 검색문 만들기`), while the switch and semantic search are on
 - Each installed cloud encoder pack (`의미 검색 · <pack title>`)
 
-That list and "데이터 전송 대상" agree, but for "답변을 기억과 대조" while it is off: the list says that it is off, and "데이터 전송 대상" leaves it out. A check that inherits the learning connection says so ("AI 학습 연결과 같음"), and each row opens the shared settings page without needing a chat, or "고급 설정" for the search queries, whose model is chosen there.
+That list and "데이터 전송 대상" agree, but for "답변을 기억과 대조" and "기억에 맞게 고치기" while the check is off: the list says that they are off, and "데이터 전송 대상" leaves them out. A check that inherits the learning connection says so ("AI 학습 연결과 같음"), and each row opens the shared settings page without needing a chat, or "고급 설정" for the search queries, whose model is chosen there.
 
 ## How Hyperthymesia and Lore injector share a room
 

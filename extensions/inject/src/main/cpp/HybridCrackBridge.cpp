@@ -361,6 +361,13 @@ std::shared_ptr<Promise<Bytes>> HybridCrackBridge::randomBytes(double count) {
   });
 }
 
+Bytes HybridCrackBridge::randomBytesSync(double count) {
+  return sync([&] {
+    static const auto method = java<jbyteArray(jdouble)>("randomBytesSync");
+    return buffer(method(bridge(), count));
+  });
+}
+
 std::shared_ptr<Promise<Bytes>> HybridCrackBridge::sha256(const Bytes& input) {
   return async<Bytes>([&] {
     return [input = bytes(input)] {

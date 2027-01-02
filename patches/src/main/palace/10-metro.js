@@ -28,7 +28,7 @@
       try {
         callback(exports, id);
       } catch (e) {
-        logger.error(`Module ${id} listener failed: ${(e && e.stack) || e}`);
+        palace.errors.report(logger, `Module ${id} listener`, e);
       }
     }
 

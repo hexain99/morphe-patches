@@ -19,6 +19,9 @@ bouncycastle = "1.87"
 junit = "4.13.2"
 mockito = "5.25.0"
 android-json = "0.0.20131108.vaadin1"
+# The Coil that ImageDeduplication.kt is compiled and tested against. The app carries its own, of about this
+# version (before 3.4, by its NetworkFetcher).
+coil = "3.3.0"
 
 [libraries]
 xz = { module = "org.tukaani:xz", version.ref = "xz" }
@@ -30,3 +33,4 @@ fbjni = { module = "com.facebook.fbjni:fbjni", version.ref = "fbjni" }
 junit = { module = "junit:junit", version.ref = "junit" }
 mockito-core = { module = "org.mockito:mockito-core", version.ref = "mockito" }
 android-json = { module = "com.vaadin.external.google:android-json", version.ref = "android-json" }
+coil-core = { module = "io.coil-kt.coil3:coil-core", version.ref = "coil" }

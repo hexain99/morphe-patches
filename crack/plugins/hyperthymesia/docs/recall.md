@@ -63,6 +63,8 @@ With semantic search and "고급 설정 → 의미 검색 → AI로 검색문 �
 
 The learning model writes the queries, with its reasoning setting, until the player picks [another connection or model](settings.md#shared-settings-screen) for them. A picked model has its own "검색문 추론 강도". It starts at the "low" level, so that the queries come soon and cost little. One without that level, such as DeepSeek's, starts without thinking. Nothing limits how long an answer may be, thinking included, but a request that takes more than 15 seconds is given up.
 
+The player may change which queries the model is asked to write ("검색문 프롬프트" in [Prompts](settings.md#prompts)).
+
 The selected encoder searches the original draft and the additional queries. Each memory keeps its highest score, with the same cutoff and no limit on matches. The two recent replies still contribute their own results. Send never waits for the extra searches. A failed or unusable answer leaves the original results in place, and no other model or connection is asked. The chat keeps its last rewrite in memory for the same draft and context, including a reroll. The switch leaves word matching, the always-on list, reply checks, learning and indexing alone.
 
 ### Ordering what was found by the draft
@@ -71,7 +73,7 @@ A chat with hundreds of memories can recall far more than fits. Unless AI search
 
 - **When it asks:** once semantic search has answered and the draft has rested 600 ms past the usual 150 ms (750 ms total), and only in a chat that sends reminders when not all that was found fits. What the player took out of the message counts as gone. Typing again cancels the request, and so does a change after which all of it fits. It needs a connection with a Decisions API (a Gemini or OpenAI API key, an OpenAI-compatible server, or OpenRouter): the shared "판단 모델 연결", or when that is left as "AI 학습 연결과 같음", the learning connection. The request uses the chosen model when valid for that provider, or else the connection's default.
 - **What it asks:** one request with the six newest messages and the draft after them, and one yes-or-no question for each memory found, by the same criteria as [the always-on list](#choosing-by-the-scene). Each question takes about 160 input tokens, and nothing limits how many one request asks, so one can run into the connection's rate limit.
-- **What the answer does:** everything found is ordered by its score, surest first, whether the draft, a reply, or a link brought it. It drops nothing, so a memory it scores low still goes when there is space. `@` picks and memories asked for from a continuity flag stay ahead.
+- **What the answer does:** everything found is ordered by its score, surest first, whether the draft, a reply, or a link brought it. It drops nothing, so a memory it scores low still goes when there is space. `@` picks and memories a reply is regenerated with after the continuity check stay ahead.
 - **No wait:** the chips show the usual order until the answer is there, and Send never waits for it. A message sent before the answer, about 750 ms plus the model's time after the last key, goes in the usual order. So does one whose request fails (10 s timeout), or that found a memory without a score yet.
 - **Suggested replies and rerolls:** a suggested reply goes in the usual order, since nothing was asked about it. A reroll uses the answer about its message when this session still has it, and asks for none.
 

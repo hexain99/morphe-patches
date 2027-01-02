@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack - Quality of life:** Fix the Google button on the login page doing nothing by opening the web login instead'
+time: 2027-01-02T16:23:58.726493348Z

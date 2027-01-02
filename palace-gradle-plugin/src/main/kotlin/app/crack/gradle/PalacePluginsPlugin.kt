@@ -76,7 +76,8 @@ abstract class PalacePluginsExtension @Inject constructor(objects: ObjectFactory
  * crack-inject/plugins/. It
  * compiles the Palace runtime of `palacePlugins.palace` the same way into crack-inject/palace.hbc,
  * where embedPalace finds it, and copies the record `palacePlugins.lastKnownGood` names to
- * crack-hot-updates/lkg.json, which the Pin last-known-good bundle patch reads. The
+ * crack-hot-updates/lkg.json, which the Pin last-known-good bundle patch reads. The source maps of
+ * all that bytecode stay out of the patches file, in the project's build/palace/source-maps/. The
  * extensions declared in the `palaceExtensions` configuration add the libraries they pack to the
  * notices build.mjs gives the about plugin, and their native libraries, those they build and those
  * of the libraries they pack, such as AndroidX Bundled SQLite's, to crack-inject/lib/<abi>/ as
@@ -104,6 +105,7 @@ class PalacePluginsPlugin @Inject constructor(private val exec: ExecOperations) 
         extension.license.convention(source.file("../morphe-patches/LICENSE"))
         val generated = project.layout.buildDirectory.dir("generated/palace-plugins")
         val built = project.layout.buildDirectory.dir("palace/plugins")
+        val maps = project.layout.buildDirectory.dir("palace/source-maps/plugins")
         val extensions = project.configurations.create("palaceExtensions") {
             description = "The extensions whose libraries the about plugin lists and whose native libraries the patches file carries."
             isCanBeConsumed = false
@@ -142,12 +144,18 @@ class PalacePluginsPlugin @Inject constructor(private val exec: ExecOperations) 
             inputs.files(notices)
             // build.mjs reads this LICENSE, Palace's own, for the about plugin.
             inputs.file(extension.license).withPropertyName("palacePlugins.license")
-            outputs.dir(built)
+            // build.mjs builds both into the plugin-reports plugin. Gradle does not track a task's
+            // environment, so without the inputs a build would keep the plugin of an earlier one.
+            val version = patchesVersion(project)
+            inputs.property("patchesVersion", version)
+            inputs.property("postHogToken", project.providers.environmentVariable("POSTHOG_PROJECT_TOKEN").orElse(""))
+            outputs.dirs(built, maps)
             doFirst {
-                project.delete(built)
+                project.delete(built, maps)
+                environment("PATCHES_VERSION", version.get())
                 environment("PALACE_LICENSE", extension.license.get().asFile.absolutePath)
                 environment("PALACE_LIBRARY_NOTICES", notices.files.joinToString(File.pathSeparator) { it.absolutePath })
-                commandLine("node", "build.mjs", "--out-dir", built.get().asFile.absolutePath)
+                commandLine("node", "build.mjs", "--out-dir", built.get().asFile.absolutePath, "--maps-dir", maps.get().asFile.absolutePath)
             }
         }
 
@@ -192,6 +200,9 @@ class PalacePluginsPlugin @Inject constructor(private val exec: ExecOperations) 
         }
     }
 
+    /** The version of the patches file, which build.mjs puts in the IDs of the source maps. */
+    private fun patchesVersion(project: Project): Provider<String> = project.provider { project.version.toString() }
+
     /** Adds `directory`, which `tasks` write, to the resources of the patches file. */
     private fun addResources(project: Project, directory: Provider<Directory>, vararg tasks: Any) {
         project.extensions.getByType(SourceSetContainer::class.java).named("main") {
@@ -206,13 +217,20 @@ class PalacePluginsPlugin @Inject constructor(private val exec: ExecOperations) 
             description = "Compiles the Palace runtime to Hermes bytecode. Needs node on PATH."
             dependsOn(install)
             val output = resources.map { it.dir("crack-inject") }
+            val maps = project.layout.buildDirectory.dir("palace/source-maps/runtime")
+            val version = patchesVersion(project)
             workingDir(source)
+            inputs.property("patchesVersion", version)
             inputs.dir(extension.palace)
             inputs.files(source.file("build.mjs"), source.file("package-lock.json"))
-            outputs.dir(resources)
+            outputs.dirs(resources, maps)
             doFirst {
-                project.delete(resources)
-                commandLine("node", "build.mjs", "--palace", extension.palace.get().asFile.absolutePath, "--out-dir", output.get().asFile.absolutePath)
+                project.delete(resources, maps)
+                environment("PATCHES_VERSION", version.get())
+                commandLine(
+                    "node", "build.mjs", "--palace", extension.palace.get().asFile.absolutePath,
+                    "--out-dir", output.get().asFile.absolutePath, "--maps-dir", maps.get().asFile.absolutePath,
+                )
             }
         }
         addResources(project, resources, build)

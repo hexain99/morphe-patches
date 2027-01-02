@@ -75,6 +75,18 @@ export function createRecords(
 
   return {
     read: (chatId: string): Promise<ChatRecord> => inTurn(chatId, (entry) => load(chatId, entry)),
+    /** Stores the record of a backup for a chat that has none. One the chat has is newer on where its cards stand. */
+    add(chatId: string, backup: unknown): Promise<void> {
+      const record = v.parse(recordSchema, backup);
+      return inTurn(chatId, async (entry) => {
+        if ((await documents.read(`chat:${chatId}`)) !== null) {
+          return;
+        }
+        await documents.write(`chat:${chatId}`, JSON.stringify(record));
+        entry.stored = record;
+        onRecord(chatId, record);
+      });
+    },
     /** Stores what `change` makes of the chat's latest record. Rejects, with nothing changed, when that fails. */
     change: (chatId: string, change: (record: ChatRecord) => Partial<ChatRecord>): Promise<void> =>
       inTurn(chatId, async (entry) => {

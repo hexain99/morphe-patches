@@ -1,0 +1,3 @@
+kind: feature
+body: '**Crack:** Add `Plugin usage and error reports` patch, on by default, that sends which plugins run, app starts, opened screens, and plugin errors'
+time: 2027-01-02T16:24:02.745779169Z

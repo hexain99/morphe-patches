@@ -33,6 +33,20 @@
 // so a plugin gets what another exposes in the same stage whichever of them registered first. It
 // returns undefined for a plugin that is not registered, has stopped, or exposes nothing.
 //
+// api.backup(backup) says how the plugin's data goes into a backup of every plugin and comes back:
+//
+//   backup({
+//     version: 1,
+//     export: async ({ secrets }) => ({ greeting: settings.greeting }),
+//     import: async (data, { version }) => settings.store(data.greeting),
+//   });
+//
+// export resolves to a JSON value, or to undefined when there is nothing to keep. It leaves out API
+// keys and the like unless `secrets` is true. import stores what an export of this `version` or an
+// older one gave and puts it in force at once, or resolves to 'restart' when that takes a restart. It
+// rejects when it cannot. palace.plugins.backups() lists what the running plugins registered; the
+// plugin `backup` makes one file of them.
+//
 // api.db is the plugin's own SQLite database, files/crack-inject/<id>/data.db, through Java:
 //
 //   await db.transaction(['CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT)']);
@@ -73,10 +87,6 @@
   /** Options configured before their plugin registered. */
   const earlyOptions = new Map();
   let stagesReached = 0;
-
-  function describe(error) {
-    return (error && error.stack) || String(error);
-  }
 
   function ignore() {}
 
@@ -174,7 +184,7 @@
     try {
       undo();
     } catch (e) {
-      record.api.logger.error(`Cleanup failed: ${describe(e)}`);
+      palace.errors.report(record.api.logger, 'Cleanup', e, record.api.plugin.id);
     }
   }
 
@@ -182,6 +192,7 @@
     if (record.stopped) return;
     record.stopped = true;
     record.exposed = undefined;
+    record.backup = undefined;
 
     if (typeof record.definition.stop === 'function') runCleanup(record, () => record.definition.stop(record.api));
     while (record.cleanups.length) runCleanup(record, record.cleanups.pop());
@@ -205,7 +216,7 @@
       logger.log(`Plugin ${record.api.plugin.id} ran ${stage}`);
     } catch (e) {
       // Undo what the plugin did so far, so Crack runs unmodified instead of half modified.
-      record.api.logger.error(`${stage} failed: ${describe(e)}`);
+      palace.errors.report(record.api.logger, stage, e, record.api.plugin.id);
       stop(record);
     }
   }
@@ -228,6 +239,7 @@
       stopped: false,
       stagesRun: 0,
       exposed: undefined,
+      backup: undefined,
       cleanups: [],
       api: {
         plugin: { id, name: definition.name || id },
@@ -240,6 +252,9 @@
         },
         expose(value) {
           if (!record.stopped) record.exposed = value;
+        },
+        backup(backup) {
+          if (!record.stopped) record.backup = backup;
         },
       },
     };
@@ -277,6 +292,15 @@
       if (!record) return undefined;
       catchUp(record);
       return record.exposed;
+    },
+
+    /** What the running plugins registered with api.backup, as { id, name, backup }. */
+    backups() {
+      const list = [];
+      plugins.forEach((record) => {
+        if (record.backup) list.push(Object.assign({ backup: record.backup }, record.api.plugin));
+      });
+      return list;
     },
 
     /**

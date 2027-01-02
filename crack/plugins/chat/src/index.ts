@@ -36,7 +36,7 @@ palace.plugin({
   id: 'chat',
   name: 'Chat',
 
-  init({ db, expose, logger, onCleanup }) {
+  init({ backup, db, expose, logger, onCleanup }) {
     const warn = (message: string) => logger.warn(message);
     const database = openDatabase(db, migrations);
     const rooms = createRooms({
@@ -44,6 +44,8 @@ palace.plugin({
       warn,
       unsaved: () => showToast(UNSAVED, 'error'),
     });
+    // The records of stored messages stay out: they follow what Crack's server holds right now.
+    backup(rooms.backup);
     const coordinator = createCoordinator({
       priority: (room, plugins, defaultOn) => rooms.priority(room, plugins, defaultOn),
       loading: () => (rooms.state() === 'loading' ? rooms.loaded : null),

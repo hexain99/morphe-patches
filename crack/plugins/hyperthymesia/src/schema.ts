@@ -61,6 +61,22 @@ export const delivery = sqliteTable(
 );
 
 /**
+ * A reply the player had corrected to agree with the memories: its text before that, and the
+ * passages replaced with the memories they follow, as a JSON list. It stands only while the reply
+ * reads as the two make it, and goes when the reply is restored, edited, or deleted.
+ */
+export const correction = sqliteTable(
+  'correction',
+  {
+    chatId: text('chat_id').notNull(),
+    messageId: text('message_id').notNull(),
+    original: text('original').notNull(),
+    changes: text('changes').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.chatId, table.messageId] })],
+);
+
+/**
  * What wrote a room's checkpoint: a batch learned on a wake or by 지금 배우기, the player's
  * review of the stored memories, which covers no message of its own, the player's edit, delete,
  * or 되돌리기 of an entry, a collection turned on, off, or to another release, a rewind after the

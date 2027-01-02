@@ -6,6 +6,7 @@ import { installClosedEventSheet } from './closed-event-sheet.tsx';
 import { installComposerGuard } from './composer-guard.tsx';
 import { installCrackerShop } from './cracker-shop.tsx';
 import { installDailyAttendance } from './daily-attendance.ts';
+import { installGoogleLogin } from './google-login.ts';
 import { installHideChatSets } from './hide-chat-sets.ts';
 import { installHideKujiRequest } from './hide-kuji-request.ts';
 import { installHomeSwitch } from './home-switch.ts';
@@ -40,6 +41,7 @@ palace.plugin({
     installHideKujiRequest(api);
     installNewWorksTab(api);
     installCrackerShop(api);
+    installGoogleLogin(api);
     installDailyAttendance(api);
     installModelStatus(api);
     installHideChatSets(api);

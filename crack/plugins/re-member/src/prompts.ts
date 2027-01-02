@@ -1,5 +1,18 @@
 // What the summary model is told, and the words that say nothing about a scene, both word for word from the userscript.
 
+const DATE_GUIDANCE = `- 각 사건의 시점은 작품 속 로그를 우선한다. \`storyTime\`은 사용자가 정한 날짜 계산의 기준이다. 모든 사건에 같은 날짜를 반복하지 않는다. 채팅 턴 수나 실제 채팅 시각으로 날짜를 정하지 않는다.
+- 로그에 월·일만 있고 기준 연도가 지정됐다면 그 연도만 보충한다. 연도가 확인되면 \`YYYY.MM.DD\`로 적고 925년은 \`0925\`로 적는다. 연도를 모르면 \`M월 D일\`로 적는다. 시간대는 확인될 때만 덧붙인다.
+- 로그에 일차가 나오면 \`storyCalendar.dayDates\`에서 그 일차에 대응하는 날짜를 참고한다. 기준일에 (해당 일차 − 기준 일차)일을 더한다. 예를 들어 1일차가 6월 12일이면 2일차는 6월 13일이다. 날짜가 바뀌거나 연도가 넘어가면 반영하고, 회상은 해당 사건의 시점에 맞춘다. 날짜로 환산할 근거가 없으면 ‘2일차’처럼 원래 표기를 유지한다.
+- 상대적인 시간 경과만 있으면 기준점과 연결되는 경우에만 계산한다. 날짜를 알 수 없으면 확인된 시간대만 쓰거나 사건부터 바로 쓴다. 추측한 날짜나 예시 날짜, 확인을 요청하는 표시를 넣지 않는다.`;
+
+/** What the default instructions said about dates up to 2.3.0. */
+const OLD_DATE_GUIDANCE = `- 본문 첫머리는 작품 속 장면의 \`YYYY.MM.DD 시간대\`로 시작한다. 시간대는 새벽·아침·오전·점심·오후·저녁·밤 중 하나다. 연도 925는 \`0925\`로 적는다.
+- 로그에서 시점이 불분명할 때만 사용자가 지정한 \`storyTime\`을 보조 기준으로 쓴다. 그마저 없으면 \`[시점 확인]\`으로 검토를 요청한다. 실제 채팅 시각이나 예시 날짜를 대입하지 않는다.`;
+
+/** Instructions the player stored, with what they still say of dates word for word as up to 2.3.0 brought up to date. */
+export const withDateGuidance = (instructions: string): string =>
+  instructions.replace(OLD_DATE_GUIDANCE, DATE_GUIDANCE);
+
 /** The default instructions for a summary. The player can replace them. */
 export const INSTRUCTIONS = `# API 요약 지침
 
@@ -75,8 +88,7 @@ export const INSTRUCTIONS = `# API 요약 지침
 ### 단기 기억 본문
 
 - 각 \`s\` 슬롯에 한 장씩 작성한다. **PC 이름과 별칭은 단기 기억 제목에서만 제외한다.** 본문에는 주체를 밝히기 위해 로그에 나온 PC 이름을 쓸 수 있다.
-- 본문 첫머리는 작품 속 장면의 \`YYYY.MM.DD 시간대\`로 시작한다. 시간대는 새벽·아침·오전·점심·오후·저녁·밤 중 하나다. 연도 925는 \`0925\`로 적는다.
-- 로그에서 시점이 불분명할 때만 사용자가 지정한 \`storyTime\`을 보조 기준으로 쓴다. 그마저 없으면 \`[시점 확인]\`으로 검토를 요청한다. 실제 채팅 시각이나 예시 날짜를 대입하지 않는다.
+${DATE_GUIDANCE}
 - 날짜를 포함해 **290자 안팎**으로 압축한다. 목표 범위는 281~299자, 최대 300자다. 분량을 채우려고 지어내지 않는다.
 - 각 문장을 \`~임\`, \`~함\`, \`~했음\`, \`~됨\`, \`~있음\`처럼 명사형으로 마친다.
 

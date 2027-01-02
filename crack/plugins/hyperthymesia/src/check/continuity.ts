@@ -4,13 +4,15 @@
 // by semantic search alone in a room that finds by it, a cloud encoder included, and by their words in
 // a room that does not. A reply for which none is found, such as one that cannot be encoded in a room
 // that finds by semantic search, asks nothing. The others go to a decision model in one
-// request, one yes-or-no question per memory, and only the surest contradiction is kept, as a flag on
-// that reply for the player to read. Nothing here changes a message, and nothing waits for it: the
+// request, one yes-or-no question per memory. When it finds contradictions, a text model is asked for the
+// passages that would correct them (correct.ts), and what it gives is kept as a finding on that reply
+// for the player to accept or refuse. Nothing here changes a message, and nothing waits for it: the
 // check starts after the reply and is dropped when the chat moves on.
 //
-// It sends sentences of the reply or all of it, the player's message before it, and the memories they
-// are checked against, and a cloud encoder every text it finds memories by, so only rooms whose player
-// turned it on ask.
+// The decision model is sent sentences of the reply or all of it, the player's message before it, and
+// the memories they are checked against, the text model the reply, the messages before it, and the
+// memories it contradicts, and a cloud encoder every text memories are found by, so only rooms whose
+// player turned it on ask.
 import type { AbortSignalLike } from '@azure/abort-controller';
 import type { Ai, NoulQuestion } from '../../../ai/src/api.ts';
 import { statement } from '../compose/recall.ts';
@@ -18,6 +20,9 @@ import type { Entry, RoomView } from '../store/view.ts';
 import { errorMessage } from '../../../lib/util.ts';
 import { candidates, sentences } from './candidates.ts';
 import type { Close, CloseTo, Exchange, Pair } from './candidates.ts';
+import type { Conflict, CorrectionInput } from './correct.ts';
+import type { Change } from './passages.ts';
+import type { Turn } from '../compose/recall.ts';
 import type { Criteria, PromptEdit } from '../prompts.ts';
 import renderQuestion from './question.hbs';
 
@@ -25,14 +30,21 @@ import renderQuestion from './question.hbs';
 export const CONTRADICTS = 0.9;
 const TIMEOUT_MS = 15_000;
 
-/** A reply that contradicts an entry, as the decision model found. */
-export interface Flag {
+/** A reply that contradicts memories. */
+export interface Finding {
   messageId: string;
-  /** The reply's text when it was checked. The flag stands only for this text. */
+  /** The reply's text when it was checked. The finding stands only for this text. */
   reply: string;
-  /** The sentence that contradicts it, or absent when the whole reply was asked about. */
-  passage?: string;
-  entry: Entry;
+  /** The memories the decision model found it to contradict. */
+  conflicts: ReadonlyArray<Conflict>;
+  /** What would correct it, in the order of the reply, or null when no text model gave a usable correction. */
+  changes: ReadonlyArray<Change> | null;
+}
+
+/** What came before a stored reply, for the check and for its correction. */
+export interface Before extends Omit<Exchange, 'reply'> {
+  /** The last exchanges before the reply, oldest first. */
+  recent: ReadonlyArray<Turn>;
 }
 
 export interface Continuity {
@@ -40,11 +52,15 @@ export interface Continuity {
   replied(chatId: string, messageId: string, reply: string): void;
   /** The player sent a message, as typed. */
   sent(chatId: string, message: string): void;
-  /** The player edited a stored message. */
+  /** The player edited or deleted a stored message. */
   edited(chatId: string, messageId: string): void;
-  /** The flag on the message, or undefined: the same object until it changes. */
-  flag(chatId: string, messageId: string): Flag | undefined;
-  /** Drops the flag of the chat, or with null of every chat, and cancels its request. */
+  /** What was found on the chat's newest reply, or undefined: the same object until it changes. */
+  finding(chatId: string): Finding | undefined;
+  /** Whether the text model is correcting the chat's newest reply now. */
+  correcting(chatId: string): boolean;
+  /** Drops the finding, if the chat still has it. */
+  dismiss(chatId: string, finding: Finding): void;
+  /** Drops the finding of the chat, or with null of every chat, and cancels its requests. */
   close(chatId: string | null): void;
   onChange(listener: () => void): () => void;
 }
@@ -56,10 +72,19 @@ export interface ContinuityDeps {
   /** The room's prepared view, when it is in memory. */
   view(chatId: string): RoomView | undefined;
   /**
-   * What came before a stored reply: the player's message it answers, and the earlier replies the room
-   * recalls by. Null when the chat's messages do not hold the reply. Rejects when they cannot be read.
+   * What came before a stored reply: the player's message it answers, the earlier replies the room
+   * recalls by, and the last exchanges. Null when the chat's messages do not hold the reply. Rejects when they cannot be read.
    */
-  before(chatId: string, messageId: string): Promise<Omit<Exchange, 'reply'> | null>;
+  before(chatId: string, messageId: string): Promise<Before | null>;
+  /**
+   * Asks the room's text model to correct a reply that contradicts memories. Resolves to the changes,
+   * none when the model finds no contradiction, or null when it gave no usable correction. Never rejects.
+   */
+  correct(
+    chatId: string,
+    input: CorrectionInput,
+    signal: AbortSignalLike,
+  ): Promise<ReadonlyArray<Change> | null>;
   /**
    * For each text, the entries semantically close to it, nearest first, by the room's encoder, a
    * cloud one included. Null when the texts cannot be encoded.
@@ -83,8 +108,8 @@ export const CONTRADICTION: Criteria = {
     'The sentence agrees with the memory or is about something else, or the reply or player_message shows the change happening, such as a handover, a move, or a kept promise, or the sentence is a flashback, a lie, a guess, a wish, or a hypothetical, or who or what it speaks of is unclear.',
 };
 
-/** The same of a whole reply. */
-const REPLY_CONTRADICTION: Criteria = {
+/** The same of a whole reply, and what a text model correcting it goes by. */
+export const REPLY_CONTRADICTION: Criteria = {
   true: 'The reply states as fact, in the present of the story, something that cannot be true while the memory holds, and nothing in the reply or player_message explains the change.',
   false:
     'The reply agrees with the memory or says nothing of what it is about, or the reply or player_message shows the change happening, such as a handover, a move, or a kept promise, or what contradicts it is a flashback, a lie, a guess, a wish, or a hypothetical, or who or what it speaks of is unclear.',
@@ -116,7 +141,8 @@ interface Room {
   asked: string;
   /** The reply that was last checked for. */
   messageId?: string;
-  flag?: Flag;
+  finding?: Finding;
+  correcting?: boolean;
   cancel?: () => void;
 }
 
@@ -134,14 +160,15 @@ export function createContinuity(deps: ContinuityDeps): Continuity {
     return held;
   }
 
-  /** The chat moved on: its flag and its request are for a reply that is no longer the newest. */
+  /** The chat moved on: its finding and its requests are for a reply that is no longer the newest. */
   function reset(held: Room): void {
     held.cancel?.();
     held.cancel = undefined;
-    if (!held.flag) {
+    if (!held.finding && !held.correcting) {
       return;
     }
-    held.flag = undefined;
+    held.finding = undefined;
+    held.correcting = false;
     notify();
   }
 
@@ -151,14 +178,22 @@ export function createContinuity(deps: ContinuityDeps): Continuity {
     held: Room,
     messageId: string,
     reply: string,
-  ): Promise<Exchange> {
+  ): Promise<Before & Exchange> {
     const before = await deps.before(chatId, messageId).catch((error: unknown) => {
       deps.warn(
         `Cannot read what came before the reply ${messageId} of chat ${chatId}: ${errorMessage(error)}`,
       );
       return null;
     });
-    return { reply, ...(before ?? { message: held.asked, earlier: [] }) };
+    const { asked } = held;
+    return {
+      reply,
+      ...(before ?? {
+        message: asked,
+        earlier: [],
+        recent: asked ? [{ role: 'user', content: asked }] : [],
+      }),
+    };
   }
 
   /**
@@ -223,8 +258,8 @@ export function createContinuity(deps: ContinuityDeps): Continuity {
     if (stopped()) {
       return;
     }
-    held.cancel = undefined;
     if (!answer.ok) {
+      held.cancel = undefined;
       return deps.warn(
         `Cannot check the reply ${messageId} of chat ${chatId} against its memories, so it is left alone: ${answer.error.message}`,
       );
@@ -234,16 +269,27 @@ export function createContinuity(deps: ContinuityDeps): Continuity {
         `Continuity check for chat ${chatId}: ${pairs.length} pairs, ${usage.inTok} in, ${usage.outTok} out`,
       );
     }
-    const scored = pairs
-      .map((pair, index) => ({ pair, probability: answer.value.probabilities[`pair_${index}`] }))
-      .filter((each) => each.probability >= CONTRADICTS);
-    if (!scored.length) {
+    const conflicts = pairs.filter(
+      (_, index) => answer.value.probabilities[`pair_${index}`] >= CONTRADICTS,
+    );
+    if (!conflicts.length) {
+      held.cancel = undefined;
       return;
     }
-    const { pair } = scored.reduce((surest, each) =>
-      each.probability > surest.probability ? each : surest,
+    held.correcting = true;
+    notify();
+    const changes = await deps.correct(
+      chatId,
+      { reply, conflicts, recent: exchange.recent },
+      signal,
     );
-    held.flag = { messageId, reply, passage: pair.passage, entry: pair.entry };
+    if (stopped()) {
+      return;
+    }
+    held.cancel = undefined;
+    held.correcting = false;
+    // No change at all is the text model finding that the story explains the difference.
+    held.finding = changes?.length === 0 ? undefined : { messageId, reply, conflicts, changes };
     notify();
   }
 
@@ -278,9 +324,13 @@ export function createContinuity(deps: ContinuityDeps): Continuity {
         held.asked = '';
       }
     },
-    flag: (chatId, messageId) => {
-      const flag = rooms.get(chatId)?.flag;
-      return flag?.messageId === messageId ? flag : undefined;
+    finding: (chatId) => rooms.get(chatId)?.finding,
+    correcting: (chatId) => rooms.get(chatId)?.correcting ?? false,
+    dismiss(chatId, finding) {
+      const held = rooms.get(chatId);
+      if (held?.finding === finding) {
+        reset(held);
+      }
     },
     close(chatId) {
       for (const [id, held] of rooms) {

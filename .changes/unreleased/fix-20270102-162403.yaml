@@ -1,0 +1,3 @@
+kind: fix
+body: '**Crack:** Fix Antigravity quota reads sending the same sign-in renewal twice beside a model call'
+time: 2027-01-02T16:24:03.750114538Z

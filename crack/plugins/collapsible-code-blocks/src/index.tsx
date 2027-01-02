@@ -209,12 +209,13 @@ palace.plugin({
   id: 'collapsible-code-blocks',
   name: 'Collapsible code blocks',
 
-  init({ onCleanup, db, logger }) {
+  init({ backup, onCleanup, db, logger }) {
     const settings = createSettingsStore({
       documents: pluginDocuments(db, migrations),
       parse: readSettings,
       report: (message) => logger.error(message),
     });
+    backup(settings.backup);
     const defaultMode = () => settings.get().defaultMode;
     const choose = (next: DefaultMode) => settings.change(() => ({ defaultMode: next }));
 

@@ -32,7 +32,7 @@
         const replaced = hook.call(receiver, args);
         if (Array.isArray(replaced)) args = replaced;
       } catch (e) {
-        logger.error(`before hook on ${String(state.key)} failed: ${(e && e.stack) || e}`);
+        palace.errors.report(logger, `before hook on ${String(state.key)}`, e);
       }
     });
 
@@ -50,7 +50,7 @@
         const replaced = hook.call(receiver, result, args);
         if (replaced !== undefined) result = replaced;
       } catch (e) {
-        logger.error(`after hook on ${String(state.key)} failed: ${(e && e.stack) || e}`);
+        palace.errors.report(logger, `after hook on ${String(state.key)}`, e);
       }
     });
     return result;

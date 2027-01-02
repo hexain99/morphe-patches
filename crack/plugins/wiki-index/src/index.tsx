@@ -1,4 +1,4 @@
-// A port of the userscript "Crack Wiki Index" (1.2.1.1): gives the story's AI the parts of the
+// A port of the userscript "Crack Wiki Index" (1.2.3): gives the story's AI the parts of the
 // story's own wiki (오리지널 위키) that fit the message the player sends, or all of it.
 //
 // The text goes where the userscript puts it: after the text of the chat's last reply, on Crack's
@@ -32,7 +32,7 @@ palace.plugin({
   id: ID,
   name: 'Wiki index',
 
-  init({ db, logger, onCleanup }) {
+  init({ backup, db, logger, onCleanup }) {
     const chat = getChat();
     const warn = (message: string) => logger.warn(message);
     const database = openDatabase(db, migrations);
@@ -41,6 +41,7 @@ palace.plugin({
       parse: readSettings,
       report: (message) => logger.error(message),
     });
+    backup(settings.backup);
 
     const request = nativeCrackRequest();
     const library = createLibrary({ request, store: workStore(database) });

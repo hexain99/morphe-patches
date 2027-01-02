@@ -3,12 +3,7 @@
 import { uid } from 'uid/single';
 import { AbortError } from '@azure/abort-controller';
 import type { AbortSignalLike } from '@azure/abort-controller';
-import {
-  authorize,
-  completeLogin,
-  fetchAntigravityQuota,
-  refreshAntigravityTokens,
-} from './antigravity.ts';
+import { authorize, completeLogin, fetchAntigravityQuota } from './antigravity.ts';
 import type { Authorization, Crypto, QuotaReading } from './antigravity.ts';
 import { createAgent } from './agent.ts';
 import type { AgentTranscript } from './agent.ts';
@@ -34,7 +29,7 @@ import type { Credential, CredentialOf, Provider } from './credentials.ts';
 import { createGenerate } from './generate.ts';
 import { customModelOf, CUSTOM_MODELS_DOCUMENT, readCustomModels } from './models.ts';
 import type { CustomModel } from './models.ts';
-import { createRenew, needsRenewal } from './renew.ts';
+import { createRenew } from './renew.ts';
 import type { AiResult } from './result.ts';
 import { createUsageSummary } from './usage.ts';
 import type { UsageRow } from './usage.ts';
@@ -84,6 +79,11 @@ export interface CredentialsExport {
 
 /** What other plugins get (Ai) apart from the helpers, and what only this plugin's own settings screen gets: the credentials and the means to change them. */
 export interface AiStore extends Omit<Ai, keyof AiHelpers | keyof AiPicker> {
+  /**
+   * For api.backup: the custom models, and the credentials when the backup may hold secrets. An
+   * import puts each in place of the one with its ID and keeps the others.
+   */
+  backup: PalaceBackup;
   /** Calls back each time a tool run starts, its transcript grows, or it ends. Returns the unsubscribe. */
   onRunsChange: (listener: () => void) => () => void;
   /** Another number after each such change. The transcripts themselves change in place. */
@@ -169,6 +169,18 @@ export interface AiStore extends Omit<Ai, keyof AiHelpers | keyof AiPicker> {
     pasted: string,
     signal: AbortSignalLike,
   ): Promise<void>;
+}
+
+/** `current` with each imported item in place of the one with its ID, and the rest of them after it. */
+function withImported<T extends { id: string }>(
+  current: ReadonlyArray<T>,
+  imported: ReadonlyArray<T>,
+): Array<T> {
+  const byId = new Map(imported.map((item) => [item.id, item]));
+  const ids = new Set(current.map((item) => item.id));
+  return current
+    .map((item) => byId.get(item.id) ?? item)
+    .concat(imported.filter((item) => !ids.has(item.id)));
 }
 
 export function createAi(platform: AiPlatform): AiStore {
@@ -329,7 +341,37 @@ export function createAi(platform: AiPlatform): AiStore {
 
   const ready = Promise.all([storedCredentials.settled(), storedModels.settled()]).then(() => {});
 
+  const backup: PalaceBackup = {
+    version: 1,
+    async export(options) {
+      return {
+        models: await storedModels.backup.export(options),
+        ...(options.secrets
+          ? { credentials: await storedCredentials.backup.export(options) }
+          : null),
+      };
+    },
+    async import(data, from) {
+      if (!isRecord(data)) {
+        throw new Error(NOT_AN_EXPORT);
+      }
+      await ready;
+      // Read before the merge, so what could not be read is not taken for nothing stored.
+      await storedModels.backup.export({ secrets: true });
+      await storedCredentials.backup.export({ secrets: true });
+      await storedCredentials.backup.import(
+        { credentials: withImported(credentials, readCredentials(data.credentials)) },
+        from,
+      );
+      await storedModels.backup.import(
+        { models: withImported(customModels, readCustomModels(data.models)) },
+        from,
+      );
+    },
+  };
+
   return {
+    backup,
     ready,
     credentials: () => credentials,
     connections: (operation) =>
@@ -441,14 +483,8 @@ export function createAi(platform: AiPlatform): AiStore {
       };
     },
     importCredentials(imported) {
-      const byId = new Map(imported.map((credential) => [credential.id, credential]));
       const added = imported.filter((credential) => !stored(credential.id)).length;
-      save((current) => {
-        const ids = new Set(current.map((credential) => credential.id));
-        return current
-          .map((credential) => byId.get(credential.id) ?? credential)
-          .concat(imported.filter((credential) => !ids.has(credential.id)));
-      });
+      save((current) => withImported(current, imported));
       return { added, replaced: imported.length - added };
     },
     customModels: () => customModels,
@@ -485,24 +521,20 @@ export function createAi(platform: AiPlatform): AiStore {
       if (found?.provider !== 'antigravity' || !found.refreshToken) {
         throw new Error('Google 로그인 필요');
       }
-      let credential = found;
-      const renew = async (from: typeof found): Promise<typeof found> => {
-        const tokens = await refreshAntigravityTokens(fetch, from).catch((error: unknown) => {
+      const renew = async (refused?: string): Promise<typeof found> => {
+        const current = await renewSignIn.antigravity(found, refused).catch((error: unknown) => {
           throw new Error(`Google 로그인 갱신 실패. 다시 로그인할 것: ${errorMessage(error)}`);
         });
-        if (isError(tokens)) {
-          throw new Error(`Google 로그인 갱신 실패: ${tokens.message}`);
+        if (isError(current)) {
+          throw new Error(`Google 로그인 갱신 실패: ${current.message}`);
         }
-        signedIn(id, tokens, from.refreshToken);
-        return { ...from, ...tokens };
+        return current;
       };
-      if (needsRenewal(credential)) {
-        credential = await renew(credential);
-      }
+      const credential = await renew();
       // An access token Antigravity no longer takes: renewed once, and asked again.
       const readings =
         (await fetchAntigravityQuota(fetch, credential, signal)) ||
-        (await fetchAntigravityQuota(fetch, await renew(credential), signal));
+        (await fetchAntigravityQuota(fetch, await renew(credential.accessToken), signal));
       if (!readings) {
         throw new Error('Google이 로그인을 받지 않음. 다시 로그인할 것');
       }

@@ -46,7 +46,7 @@ palace.plugin({
   id: 'image-cache',
   name: 'Image cache size',
 
-  init({ onCleanup, logger }) {
+  init({ backup, onCleanup, logger }) {
     let writing: Promise<unknown> = Promise.resolve();
 
     async function readSize(): Promise<string> {
@@ -62,6 +62,20 @@ palace.plugin({
           showToast('이미지 캐시 설정을 저장하지 못했습니다.', 'error');
         });
     }
+
+    backup({
+      version: 1,
+      export: readSize,
+      async import(data) {
+        const size = SIZES.find(([, megabytes]) => megabytes === data);
+        if (!size) {
+          throw new Error('알 수 없는 용량');
+        }
+        await writing;
+        await palace.native.writeFile(FILE, size[1]);
+        return 'restart';
+      },
+    });
 
     function ImageCacheScreen(props: ScreenProps<undefined>) {
       const { Button, showDialog } = crack();

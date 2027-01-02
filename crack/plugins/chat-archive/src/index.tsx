@@ -21,12 +21,13 @@ palace.plugin({
   id: 'chat-archive',
   name: TITLE,
 
-  init({ db, logger, onCleanup }) {
+  init({ backup, db, logger, onCleanup }) {
     const settings = createSettingsStore({
       documents: pluginDocuments(db, migrations),
       parse: readSettings,
       report: (message) => logger.error(message),
     });
+    backup(settings.backup);
     const saves = createSaves(nativeCrackRequest(), logger);
     onCleanup(saves.stop);
     const screen = defineScreen<ScreenChat>('chat-archive/save', ({ navigation, route }) => (

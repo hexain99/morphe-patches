@@ -1,0 +1,3 @@
+kind: feature
+body: '**Crack:** Add `Deduplicate cached images` patch that stores an image once even when it comes from several addresses'
+time: 2027-01-02T16:24:01.741044126Z

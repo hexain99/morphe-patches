@@ -1,7 +1,7 @@
 // Which parts of a story's wiki go with a message, and the text they go as. A port of the
 // userscript's own search: an index of the wiki's words on the device, scored with BM25 and weights
 // for titles and headings, asked with the message and, for less, the chat's latest messages. No
-// model is called. Scores, limits, and wording are upstream's (1.2.1.1), so that the same wiki and
+// model is called. Scores, limits, and wording are upstream's (1.2.3), so that the same wiki and
 // the same chat pick the same passages.
 import { beforeNotes, WIKI_NOTE, withoutMarks } from '../../lib/reply-notes.ts';
 import { formatCount } from '../../lib/util.ts';

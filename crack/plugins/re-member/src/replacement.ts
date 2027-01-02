@@ -9,7 +9,7 @@ import type { Room } from '../../chat/src/api.ts';
 import type { CrackRequest } from '../../lib/crack-chat.ts';
 import { memoriesOf, rewrite } from './memory.ts';
 import type { Backup, Records } from './records.ts';
-import { CARD_NAMES, CARD_TYPES, problemsOf } from './summary.ts';
+import { CARD_NAMES, CARD_TYPES, flawsOf, TITLE_LIMIT } from './summary.ts';
 import type { Card, Memories, Written } from './summary.ts';
 import type { Checkpoint } from './turns.ts';
 
@@ -102,7 +102,10 @@ export function createReplacement(deps: ReplacementDeps) {
         request,
         chatId,
         card.id,
-        card.type === 'goal' ? { summary } : { title, summary },
+        // A title Crack wrote longer than it takes is left as it is, and not sent back.
+        card.type === 'goal' || (title.length > TITLE_LIMIT && title === now.title)
+          ? { summary }
+          : { title, summary },
       );
     }
     for (const type of CARD_TYPES) {
@@ -125,11 +128,9 @@ export function createReplacement(deps: ReplacementDeps) {
     /** Checks that nothing changed since the cards were read, then replaces them. */
     async replace(room: Room, { cards, next }: Draft, check: () => void): Promise<void> {
       const { chatId } = room;
-      const wrong = cards.find((card) => problemsOf(card).length);
-      if (wrong) {
-        throw new Error(
-          `${CARD_NAMES[wrong.type]} ${wrong.key} · ${problemsOf(wrong).join(' · ')}`,
-        );
+      const [flaw] = flawsOf(cards);
+      if (flaw) {
+        throw new Error(flaw);
       }
       const record = await records.read(chatId);
       mustBeFinished(record.backup, cards);

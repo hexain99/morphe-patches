@@ -2,7 +2,7 @@
 // build of expo-image (module 1923), backed by its native WrtnImageView. It loads,
 // decodes, and caches as Crack's own images do, so the gallery keeps no cache and downloads nothing
 // itself. React Native also exports an `Image`; Crack's is the one that carries the cache's static
-// methods, which this never calls.
+// methods, of which present.ts calls getCachePathAsync.
 import { useEffect, useState } from '../../lib/react.ts';
 import type { Component, Style } from '../../lib/react.ts';
 import { defines } from '../../lib/modules.ts';
@@ -16,7 +16,10 @@ export type CrackImage = Component<{
   /** The image's size in pixels is in `source`. */
   onLoad(event: { source: { width: number; height: number } }): void;
   onError(event: { error: string }): void;
-}>;
+}> & {
+  /** Where the disk cache holds the whole file downloaded from an address, or null when it does not. */
+  getCachePathAsync(url: string): Promise<string | null>;
+};
 
 function isCrackImage(value: unknown): boolean {
   if (value == null || (typeof value !== 'object' && typeof value !== 'function')) {

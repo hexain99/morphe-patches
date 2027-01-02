@@ -63,13 +63,14 @@ export function createSaves(request: CrackRequest, logger: PalaceLogger): Saves 
 
   const remove = (path: string) => palace.native.deleteFile(path).catch(() => false);
 
-  // What a save left behind when the app closed, and the reader of an earlier version.
+  // What a save left behind when the app closed, and the reader of an earlier version. The plugin's
+  // database is in the same directory.
   void palace.native
     .listFiles(DIRECTORY)
     .then((names) =>
       Promise.all(
         (names ?? [])
-          .filter((name) => name !== READER_FILE)
+          .filter((name) => name !== READER_FILE && !name.startsWith('data.db'))
           .map((name) => remove(`${DIRECTORY}/${name}`)),
       ),
     )

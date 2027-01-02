@@ -6,7 +6,8 @@ import type { App } from '../app.ts';
 import { MEMORY_SECTION_TITLE, registerChatSettingRow } from '../../../lib/chat-screen.ts';
 import { crackIcon } from '../../../lib/crack.ts';
 import { registerSettingRow } from '../../../lib/setting-list.ts';
-import { openRoom, openShared, registerScreens, SHARED_TITLE } from './screens.tsx';
+import { openRoom, openShared, registerScreens } from './screens.ts';
+import { SHARED_TITLE } from './words.ts';
 
 const ROW_TITLE = 'Hyperthymesia 설정';
 

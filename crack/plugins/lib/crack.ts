@@ -32,6 +32,7 @@ export type Color =
   | 'blue'
   | 'blueForeground'
   | 'border'
+  | 'brand'
   | 'brandForeground'
   | 'brandStroke'
   | 'card'
@@ -145,10 +146,15 @@ interface ButtonProps extends Spacing {
   onPress(): void;
 }
 
-/** A pill to press, 36 high. Crack's filters are a row of them: "primary" is the chosen one and "outline" the others. */
+/** A pill to press, 36 high, or 28 when small. Crack's filters are a row of them: "primary" is the chosen one and "outline" the others. */
 interface ChipProps extends Accessibility, Pick<AccessibilityProps, 'accessibilityState'> {
   label: string;
   variant: 'primary' | 'outline';
+  size?: 'default' | 'small';
+  /** Drawn before the label in its color, such as a ThemedIcon given only its icon. */
+  LeftIcon?: Node;
+  /** The same after the label. */
+  RightIcon?: Node;
   onPress(): void;
 }
 
@@ -192,6 +198,7 @@ export const ICON_NAMES = [
   'arrowShortDownStroke',
   'arrowShortRightStroke',
   'arrowShortUpStroke',
+  'bookStroke',
   'cancelStroke',
   'checkStroke',
   'copyStroke',
@@ -200,9 +207,11 @@ export const ICON_NAMES = [
   'editStroke',
   'imagescaleStroke',
   'informationCircleStroke',
+  'linkStroke',
   'moreHStroke',
   'moreVStroke',
   'myCharacterFill',
+  'plusStroke',
   'searchStroke',
   'settingStroke',
   'shieldWithPersonFill',
@@ -355,6 +364,9 @@ interface TextFieldProps {
   /** Crack shows the word "Placeholder" unless one is given. */
   placeholder: string;
   minHeight?: number;
+  maxLength?: number;
+  /** Drawn in the box under the text, such as a count of its letters. */
+  BottomAdornment?: Node;
   /** Passed to the TextInput. The field is multiline unless this says otherwise. */
   textInputProps?: TextInputProps;
 }
@@ -478,6 +490,8 @@ interface DesignSystem {
   Chip?: Component<ChipProps>;
   /** The box of a checkbox alone, which takes no presses. */
   CheckboxButton?: Component<{ checked: boolean }>;
+  /** What a list says when it has nothing to show. */
+  EmptyCase?: Component<{ title: string; description: string }>;
 }
 
 const EXPORTS = [

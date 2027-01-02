@@ -440,6 +440,35 @@ test('a plugin whose stage throws is stopped: cleanups run newest first and late
   ]);
 });
 
+test('palace.errors tells of what Palace caught, before anyone listened too, and past a listener that throws', () => {
+  const g = boot();
+  const bug = (name) => {
+    throw new Error(name);
+  };
+  g.palace.plugin({ id: 'broken', init: () => bug('stage bug') });
+  defineApp(g);
+  g.__r(0);
+
+  const heard = [];
+  g.palace.errors.onError(() => bug('listener bug'));
+  const stop = g.palace.errors.onError(({ where, error, plugin }) => heard.push([where, error.message, plugin]));
+  const api = { send: () => 'sent' };
+  g.palace.patcher.after(api, 'send', () => bug('hook bug'));
+  assert.equal(api.send(), 'sent');
+  stop();
+  api.send();
+
+  assert.deepEqual(heard, [['after hook on send', 'hook bug', undefined]], 'the first listener took the early error');
+  assert.match(errors(g)[0], /^\[Palace:broken\] init failed: Error: stage bug/);
+  const late = [];
+  const g2 = boot();
+  g2.palace.plugin({ id: 'broken', init: () => bug('stage bug') });
+  defineApp(g2);
+  g2.__r(0);
+  g2.palace.errors.onError(({ where, plugin }) => late.push([where, plugin]));
+  assert.deepEqual(late, [['init', 'broken']]);
+});
+
 test('a plugin gets what another exposes, whichever registered first, until that one stops', () => {
   const events = [];
   const g = boot();
@@ -466,6 +495,27 @@ test('a plugin gets what another exposes, whichever registered first, until that
   g.palace.plugins.stop('provider');
   assert.equal(g.palace.plugins.use('provider'), undefined, 'a stopped plugin offers nothing');
   assert.deepEqual(errors(g), []);
+});
+
+test('backups lists what the running plugins registered, the last of each', () => {
+  const g = boot();
+  const backup = (version) => ({ version, export: async () => version, import: async () => {} });
+  const last = backup(2);
+  g.palace.plugin({
+    id: 'keeps',
+    name: 'Keeps data',
+    init(api) {
+      api.backup(backup(1));
+      api.backup(last);
+    },
+  });
+  g.palace.plugin({ id: 'plain', init() {} });
+  assert.deepEqual(g.palace.plugins.backups(), []);
+  defineApp(g);
+  g.__r(0);
+  assert.deepEqual(g.palace.plugins.backups(), [{ id: 'keeps', name: 'Keeps data', backup: last }]);
+  g.palace.plugins.stop('keeps');
+  assert.deepEqual(g.palace.plugins.backups(), []);
 });
 
 test('a removed plugin is stopped and forgotten, so its ID can register again and catches up', () => {

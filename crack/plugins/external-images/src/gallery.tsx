@@ -2,13 +2,13 @@
 // full size, on black, over a strip of its group's images that seeks through them. Every image is
 // drawn by Crack's own image component (image.ts) from its address, so Crack loads and caches it;
 // the lists mount only the images near what is on screen, and the full-size viewer mounts the ones
-// next to the one shown too, so a swipe finds them loading. An image whose host answers 404 is left
-// out of every screen (missing.ts); a tile that fails otherwise says so and loads again on request,
-// by mounting its image anew. With "스포일러 방지" on in the room's settings, every image is drawn
-// blurred until the chat has been read, and then those it has not shown; for a story
-// opened from its own page, those none of its chats has (seen.ts). Crack's image component ignores
-// `blurRadius` on the phone, so a blurred image is React Native's own Image, as Crack's locked
-// ending cards are, which loads it apart from Crack's cache.
+// next to the one shown too, so a swipe finds them loading. An image whose host answers 404, or that
+// repeats one before it in its group, is left out of every screen (present.ts); a tile that fails
+// otherwise says so and loads again on request, by mounting its image anew. With "스포일러 방지" on in the
+// room's settings, every image is drawn blurred until the chat has been read, and then those it has
+// not shown; for a story opened from its own page, those none of its chats has (seen.ts). Crack's
+// image component ignores `blurRadius` on the phone, so a blurred image is React Native's own Image,
+// as Crack's locked ending cards are, which loads it apart from Crack's cache.
 import type { RefObject } from 'react';
 import type { FlatList as NativeFlatList } from 'react-native';
 import {
@@ -27,7 +27,7 @@ import type { Navigation } from '../../lib/screen.tsx';
 import { errorMessage } from '../../lib/util.ts';
 import { useCrackImage } from './image.ts';
 import type { CrackImage } from './image.ts';
-import { isNotFound, markMissing, usePresent } from './missing.ts';
+import { isNotFound, markLoaded, markMissing, usePresent } from './present.ts';
 import type { Seen, Shown } from './seen.ts';
 import type { GalleryRoom, Room, Store } from './store.ts';
 import { expand } from './template.ts';
@@ -184,7 +184,8 @@ interface PictureProps {
 /**
  * One image, filling its box: whole, or cropped to it with `cover`. With `lingers`, a sharp image
  * stays until the one at the next address has loaded. An image that is not found is marked missing,
- * except with `lingers`: its error may be of the address before, and names none.
+ * except with `lingers`: its error may be of the address before, and names none. A sharp one that
+ * loads is compared with the others, to merge repeats.
  */
 function Drawing(
   props: PictureProps & { fit: 'contain' | 'cover'; lingers?: boolean; onError?(): void },
@@ -218,7 +219,12 @@ function Drawing(
       contentFit={props.fit}
       recyclingKey={props.lingers ? undefined : props.uri}
       style={{ width: '100%', height: '100%' }}
-      onLoad={({ source }) => onLoad(source)}
+      onLoad={({ source }) => {
+        onLoad(source);
+        if (!props.lingers) {
+          markLoaded(props.uri, props.Image);
+        }
+      }}
       onError={({ error }) => onError(error)}
     />
   );
@@ -537,7 +543,7 @@ function GroupTiles(props: {
   onOpen(index: number): void;
 }) {
   const { images } = props.group;
-  const present = images.filter(usePresent());
+  const present = usePresent((url) => props.spoilers.hides(url))(images);
   return (
     <Tiles
       header={props.spoilers.header}
@@ -571,9 +577,9 @@ export function GalleryScreen(props: {
   useVisits(props.navigation);
   const gallery = galleryOf(props.store, props.room);
   const spoilers = useSpoilers(props);
-  const isPresent = usePresent();
+  const presentOf = usePresent((url) => spoilers.hides(url));
   const covered = (gallery?.groups ?? [])
-    .map((group, at) => ({ group, at, images: group.images.filter(isPresent) }))
+    .map((group, at) => ({ group, at, images: presentOf(group.images) }))
     .filter(({ images }) => images.length);
   const count = covered.reduce((sum, { images }) => sum + images.length, 0);
   return (
@@ -842,7 +848,7 @@ function SeekStrip(props: {
 export function ViewerScreen(props: {
   room: GalleryRoom;
   group: number;
-  /** Among all the group's images, missing ones too. */
+  /** Among all the group's images, those left out too. */
   index: number;
   store: Store;
   seen: Seen;
@@ -864,11 +870,13 @@ export function ViewerScreen(props: {
     [props.store.known(props.room)],
   );
   const group = gallery?.groups[props.group];
-  const isPresent = usePresent();
+  const presentOf = usePresent((url) => spoilers.hides(url));
   const all = group?.images ?? [];
-  const images = all.filter(isPresent);
-  // In place of a missing image, the next one shows, or the last.
-  const image = all.slice(chosen).find(isPresent) ?? images.slice(-1).pop();
+  // In place of a missing image, the next one shows, or the last. One that turns out to repeat another
+  // stays until the user leaves it, since the other may be many pages back.
+  const next = presentOf(all.slice(chosen)).shift();
+  const images = presentOf(all, next);
+  const image = next ?? images.slice(-1).pop();
   const index = image ? images.indexOf(image) : -1;
   /** The page the pager is at, or is scrolling to. */
   const page = useRef(index);

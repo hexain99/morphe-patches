@@ -96,12 +96,13 @@ palace.plugin({
   id: 'hide-adult-recents',
   name: 'Hide adult story chats in Recents',
 
-  init({ onCleanup, db, logger, expose }) {
+  init({ onCleanup, db, logger, expose, backup }) {
     const settings = createSettingsStore({
       documents: pluginDocuments(db, migrations),
       parse: (stored) => ({ enabled: isRecord(stored) && stored.enabled === true }),
       report: (message) => logger.error(message),
     });
+    backup(settings.backup);
     const isEnabled = () => settings.get().enabled;
     let adultChats = 0;
     let hidden = false;

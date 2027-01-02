@@ -21,9 +21,10 @@ palace.plugin({
   id: 'mode-prompts',
   name: 'Chat mode prompts',
 
-  init({ db, logger, onCleanup }) {
+  init({ backup, db, logger, onCleanup }) {
     const chat = getChat();
     const prompts = createPrompts(openDatabase(db, migrations), (message) => logger.error(message));
+    backup(prompts.backup);
 
     /** The prompt that goes with a message of the room now, or an empty text. */
     function promptOf(room: Room): string {

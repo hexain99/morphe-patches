@@ -59,6 +59,8 @@ export interface StoryRoom {
 export type GalleryRoom = ScreenChat | StoryRoom;
 
 export interface Store {
+  /** For api.backup: the settings, which an import replaces, and the setups, which it adds to those of other rooms. */
+  backup: PalaceBackup;
   /** The room's saved setup, or null when it has none. Rejects when it cannot be read; the next call reads again. */
   setup(room: Room): Promise<Setup | null>;
   /** The room's saved setup when it has been read or saved since the plugin started. */
@@ -96,7 +98,42 @@ export function createStore(documents: StoredDocuments, warn: (message: string) 
     return done;
   };
 
+  function saveAs(name: string, setup: Setup): Promise<void> {
+    const text = JSON.stringify(setup);
+    return write(async () => {
+      await documents.write(name, text);
+      known.set(name, setup);
+    });
+  }
+
+  const backup: PalaceBackup = {
+    version: 1,
+    async export(options) {
+      await writing;
+      const stored = [...(await documents.all('story:')), ...(await documents.all('room:'))];
+      return {
+        settings: await settings.backup.export(options),
+        setups: Object.fromEntries(
+          stored.map(([name, text]): [string, unknown] => [name, JSON.parse(text)]),
+        ),
+      };
+    },
+    async import(data, from) {
+      if (!isRecord(data) || !isRecord(data.setups)) {
+        throw new Error('외부 이미지 백업이 아님');
+      }
+      for (const [name, stored] of Object.entries(data.setups)) {
+        const setup = /^(story|room):/.test(name) ? readSetup(stored) : null;
+        if (setup) {
+          await saveAs(name, setup);
+        }
+      }
+      await settings.backup.import(data.settings, from);
+    },
+  };
+
   return {
+    backup,
     settingsLoaded: settings.settled(),
     onSettingsChange: settings.subscribe,
     async setup(room) {
@@ -111,14 +148,7 @@ export function createStore(documents: StoredDocuments, warn: (message: string) 
       return known.get(name) ?? null;
     },
     known: (room) => known.get(nameOf(room)) ?? null,
-    save(room, setup) {
-      const name = nameOf(room);
-      const text = JSON.stringify(setup);
-      return write(async () => {
-        await documents.write(name, text);
-        known.set(name, setup);
-      });
-    },
+    save: (room, setup) => saveAs(nameOf(room), setup),
     clear(room) {
       const name = nameOf(room);
       return write(async () => {

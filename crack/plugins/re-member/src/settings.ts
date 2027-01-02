@@ -8,7 +8,7 @@ import { hasNote } from '../../lib/reply-notes.ts';
 import { isRecord } from '../../lib/util.ts';
 import { DEFAULT_PREFIX, DEFAULT_RULE, frame } from './notes.ts';
 import type { Format } from './notes.ts';
-import { INSTRUCTIONS } from './prompts.ts';
+import { INSTRUCTIONS, withDateGuidance } from './prompts.ts';
 
 /** Crack's limit for a message with everything added to it, in UTF-16 units. */
 export const MESSAGE_LIMIT = 2000;
@@ -35,7 +35,7 @@ const own = {
   /** What happens when Crack has summarized the chat: nothing, a draft to look over, or a replacement. */
   mode: v.picklist(['watch', 'draft', 'apply']),
   /** What the summary model is told, or '' for the default. */
-  instructions: v.string(),
+  instructions: v.pipe(v.string(), v.transform(withDateGuidance)),
 };
 
 /** What a chat can have a value of its own for. */
@@ -52,7 +52,7 @@ const roomSchema = v.pipe(
     rule: v.fallback(v.optional(own.rule), undefined),
     mode: v.fallback(v.optional(own.mode), undefined),
     instructions: v.fallback(v.optional(own.instructions), undefined),
-    /** The date and time of day in the story, for a summary of a chat that does not say them. */
+    /** What the player says of the story's time, such as the year or the date of a numbered day, for a summary. */
     storyTime: v.fallback(v.string(), ''),
   }),
 );

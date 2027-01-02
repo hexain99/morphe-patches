@@ -10,6 +10,7 @@
 // back.
 //
 // The order is priority alone. Where a block goes in the message is its plugin's to say.
+import * as v from 'valibot';
 import type { Room } from './api.ts';
 import { errorMessage } from '../../lib/util.ts';
 
@@ -24,6 +25,18 @@ export interface Choice {
 
 const NONE: Choice = { order: [], on: [], off: [] };
 
+const ids = v.array(v.string());
+const backupSchema = v.array(
+  v.object({
+    kind: v.picklist(['episode', 'character']),
+    chatId: v.string(),
+    order: ids,
+    on: ids,
+    off: ids,
+  }),
+);
+const UNREADABLE = '저장된 설정을 읽지 못함';
+
 /** Whether a plugin is on in a room whose player never set its switch. */
 export type DefaultOn = (pluginId: string) => boolean;
 const offByDefault: DefaultOn = () => false;
@@ -34,6 +47,8 @@ export interface Row {
 }
 
 export interface Rooms {
+  /** For api.backup: each chat's choice, which an import puts in place of that chat's own. */
+  backup: PalaceBackup;
   /** Resolves once the first read of the stored choices is over, whether or not it succeeded. Never rejects. */
   loaded: Promise<void>;
   /** 'ready' once the stored choices are in memory, and 'unreadable' after a read that failed. */
@@ -158,7 +173,37 @@ export function createRooms(deps: RoomsDeps): Rooms {
     }));
   }
 
+  const backup: PalaceBackup = {
+    version: 1,
+    async export() {
+      await reading;
+      await writing;
+      if (state !== 'ready') {
+        throw new Error(UNREADABLE);
+      }
+      return (await deps.store.read()).map(([room, choice]) => ({ ...room, ...choice }));
+    },
+    async import(data) {
+      const imported = v.parse(backupSchema, data);
+      await reading;
+      if (!choices) {
+        throw new Error(UNREADABLE);
+      }
+      const changes = imported.map(({ kind, chatId, ...choice }) => ({
+        room: { kind, chatId },
+        choice,
+      }));
+      changes.forEach(({ room, choice }) => change(room, choice));
+      await writing;
+      // A change that could not be saved was taken back.
+      if (changes.some(({ room, choice }) => saved?.[keyOf(room)] !== choice)) {
+        throw new Error('채팅별 설정을 저장하지 못함');
+      }
+    },
+  };
+
   return {
+    backup,
     loaded,
     state: () => state,
     retry() {

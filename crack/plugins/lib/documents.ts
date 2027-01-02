@@ -20,6 +20,8 @@ export interface Documents {
 /** A plugin's stored documents, which it can also take away. */
 export interface StoredDocuments extends Documents {
   remove(name: string): Promise<void>;
+  /** The texts of the documents whose names start with `prefix`, by name. */
+  all(prefix: string): Promise<Map<string, string>>;
 }
 
 /** `migrations` are the plugin's, from its src/migrations.ts. */
@@ -48,6 +50,13 @@ export function pluginDocuments(
     async remove(name) {
       await ready;
       await orm.delete(documents).where(eq(documents.name, name));
+    },
+    async all(prefix) {
+      await ready;
+      const rows = await orm.select().from(documents);
+      return new Map(
+        rows.filter((row) => row.name.startsWith(prefix)).map((row) => [row.name, row.text]),
+      );
     },
   };
 }

@@ -12,7 +12,7 @@
 //
 // Messages also change after they were read: the player edits or deletes one, or a plugin edits a
 // reply. All of these go through Crack's API client on this device, as a PATCH or a DELETE of
-// .../messages/<messageId> (modules 7050, 7051, 8082, and 8160), which `watchChanges`
+// .../messages/<messageId> (modules 7050, 7051, 8082, and 8160), which `watchMessageChanges`
 // reports, and the next read goes back past the changed message. A change made on another device is
 // noticed only on the pages a read gets anyway, until the app starts again.
 //
@@ -58,39 +58,6 @@ const toMessage = (row: StoryMessage): Message => ({
   id: row._id,
   urls: urlsIn(markdownOf(row)).map(keyOf),
 });
-
-const MESSAGE_PATH = /^\/(?:v3\/chats|character-chats)\/([^/]+)\/messages\/([^/]+)$/;
-
-/** Crack's API client, as far as it changes messages. */
-type MessageClient = Record<'patch' | 'delete', (path: string) => PromiseLike<unknown>>;
-
-/**
- * Calls back with every message Crack's API client edited or deleted, once the request has settled:
- * one that failed, such as by timing out, may still have changed the message. Returns the undo.
- */
-export function watchChanges(changed: Seen['changed']): () => void {
-  const undo: Array<() => void> = [];
-  undo.push(
-    palace.modules.getModules(
-      palace.modules.withProps<{ ApiInstance: { CrackGen: MessageClient } }>('ApiInstance'),
-      ({ ApiInstance: { CrackGen } }) => {
-        for (const method of ['patch', 'delete'] as const) {
-          undo.push(
-            palace.patcher.after(CrackGen, method, (result, [path]) => {
-              const [, chatId, messageId] = MESSAGE_PATH.exec(path) ?? [];
-              if (chatId && messageId) {
-                const settled = () => changed(chatId, messageId);
-                result.then(settled, settled);
-              }
-            }),
-          );
-        }
-      },
-      { max: 1 },
-    ),
-  );
-  return () => undo.forEach((each) => each());
-}
 
 export function createSeen(request: CrackRequest): Seen {
   /** The messages of each chat read, newest first. */

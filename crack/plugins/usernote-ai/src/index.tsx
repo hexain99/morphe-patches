@@ -82,7 +82,7 @@ palace.plugin({
   id: 'usernote-ai',
   name: 'User note AI',
 
-  init({ db, logger, onCleanup }) {
+  init({ backup, db, logger, onCleanup }) {
     // The model providers' credentials, shared with the other plugins, and the requester.
     const ai = getAi();
     let documents = pluginDocuments(db, migrations);
@@ -94,15 +94,15 @@ palace.plugin({
       listeners.forEach((listener) => listener());
     }
 
-    function read() {
-      Promise.all([ai.ready, documents.read('settings')])
+    function read(): Promise<void> {
+      return Promise.all([ai.ready, documents.read('settings')])
         .then(([, text]) => readSettings(text == null ? {} : JSON.parse(text)))
         .then(change, (error: unknown) => {
           logger.error(`Cannot read the settings: ${errorMessage(error)}`);
           change('unreadable');
         });
     }
-    read();
+    let reading = read();
 
     onCleanup(
       ai.registerFeatures(PLUGIN, () => (typeof settings === 'string' ? [] : featuresOf(settings))),
@@ -115,7 +115,7 @@ palace.plugin({
           change('loading');
           // The database's migrations run once per opening, and may be what failed.
           documents = pluginDocuments(db, migrations);
-          read();
+          reading = read();
         }
       },
       save(next) {
@@ -139,6 +139,23 @@ palace.plugin({
         return () => void listeners.delete(listener);
       },
     };
+
+    backup({
+      version: 1,
+      async export() {
+        await reading;
+        if (typeof settings === 'string') {
+          throw new Error('저장된 설정을 읽지 못함');
+        }
+        return settings;
+      },
+      async import(data) {
+        await reading;
+        if (!(await store.save(readSettings(data)))) {
+          throw new Error('설정을 저장하지 못함');
+        }
+      },
+    });
 
     return wrapFunction('UserNoteSettingScreen', (Screen) => {
       return function UserNoteAiScreen(props: object) {

@@ -94,6 +94,8 @@ export interface CrackBridge extends HybridObject<{ android: 'c++' }> {
   /** Reads standard base64, with or without padding. */
   base64Decode(text: string): ArrayBuffer;
   randomBytes(count: number): Promise<ArrayBuffer>;
+  /** Secure random bytes, at once on the JavaScript thread: for small counts. */
+  randomBytesSync(count: number): ArrayBuffer;
   sha256(bytes: ArrayBuffer): Promise<ArrayBuffer>;
   /** The hash, at once on the JavaScript thread: for small inputs. */
   sha256Sync(bytes: ArrayBuffer): ArrayBuffer;

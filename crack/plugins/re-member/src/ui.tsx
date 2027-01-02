@@ -249,8 +249,8 @@ function RoomScreen(props: { deps: UiDeps; chatId: string; navigation: Navigatio
       <Section title="이 채팅방">
         <TextRow
           label="작품 속 시점"
-          desc="대화에 날짜가 없을 때 요약 모델이 참고합니다."
-          placeholder="예: 0925.05.03 아침"
+          desc="자유롭게 입력하세요. ‘925년’은 빠진 연도만 보충합니다. ‘1일차=6월 12일’이면 2일차는 6월 13일입니다. 실제 장면의 날짜를 우선하며, 비워 둘 수도 있습니다."
+          placeholder="925년 또는 1일차=6월 12일"
           value={storyTime}
           onChange={(next) => change({ storyTime: next })}
         />

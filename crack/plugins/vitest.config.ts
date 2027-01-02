@@ -4,6 +4,10 @@ import { defineConfig, type Plugin } from 'vitest/config';
 import type { Vitest } from 'vitest/node';
 import { buildPlugins } from './build.mjs';
 
+// What build.mjs builds into plugin-reports, whatever the environment of the run has.
+process.env.POSTHOG_PROJECT_TOKEN = 'phc_test';
+process.env.PATCHES_VERSION = '1.2.3';
+
 const BUILT = '\0virtual:built-plugins';
 
 /**

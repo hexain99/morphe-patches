@@ -57,7 +57,7 @@
       const value = plainDefault(exports);
       if (searchable(value) && filter(value, id)) return value;
     } catch (e) {
-      logger.error(`Filter failed on module ${id}: ${(e && e.stack) || e}`);
+      palace.errors.report(logger, `Filter on module ${id}`, e);
     }
     return undefined;
   }
@@ -115,7 +115,7 @@
       try {
         waiter.callback(matched, id);
       } catch (e) {
-        logger.error(`waitForModules callback failed on module ${id}: ${(e && e.stack) || e}`);
+        palace.errors.report(logger, `waitForModules callback on module ${id}`, e);
       }
     });
   });
@@ -173,7 +173,7 @@
       try {
         callback(matched, id);
       } catch (e) {
-        logger.error(`getModules callback failed on module ${id}: ${(e && e.stack) || e}`);
+        palace.errors.report(logger, `getModules callback on module ${id}`, e);
       }
     }
 
