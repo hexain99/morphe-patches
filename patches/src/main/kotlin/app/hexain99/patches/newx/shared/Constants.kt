@@ -17,8 +17,15 @@ object Constants {
         apkFileType = ApkFileType.APKM,
         appIconColor = 0x000000,
         targets = listOf(
-            AppTarget(version = "12.50.0-prod.01"),
+            AppTarget(version = "12.48.1-prod.01", minSdk = 28),
+            AppTarget(version = "12.49.0-prod.01", minSdk = 28),
+            AppTarget(version = "12.50.0-prod.01", minSdk = 28),
             AppTarget(version = "12.53.0-prod.01", minSdk = 28),
+            AppTarget(version = "12.54.2-prod.01", minSdk = 28),
+            AppTarget(version = "12.54.3-prod.01", minSdk = 28),
+            AppTarget(version = "12.54.4-prod.01", minSdk = 28),
+            AppTarget(version = "12.57.0-alpha.02", isExperimental = true, minSdk = 32),
+            AppTarget(version = "12.58.0-alpha.01", isExperimental = true, minSdk = 32),
         ),
     )
 
