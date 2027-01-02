@@ -15,10 +15,16 @@
 //   node build.mjs --palace <dir>     compiles the scripts of the Palace runtime in <dir>, in name
 //                                     order, into one file, palace.hbc in dist/ or --out-dir,
 //                                     instead of building every plugin (the Gradle build uses this)
+//   node build.mjs --maps-dir <dir>   with every plugin or --palace, also writes the source map of
+//                                     each script there, as plugins/<id>.hbc.map,
+//                                     chunks/<name>.hbc.map, and palace.hbc.map (the Gradle build
+//                                     uses this)
 //
 // PALACE_LIBRARY_NOTICES names the licenses of the extensions' Java libraries, which the Gradle
 // build writes, for the about plugin. PALACE_LICENSE names Palace's own license file, when it is
-// not ../morphe-patches/LICENSE.
+// not ../morphe-patches/LICENSE. POSTHOG_PROJECT_TOKEN is the token of the PostHog project that
+// plugin-reports sends to, which sends nothing without it, and PATCHES_VERSION the version its
+// reports and the source maps name, which the Gradle build sets.
 //
 // Three steps, each needed by what Crack's Hermes does (see README.md, "Hermes"):
 //
@@ -34,9 +40,11 @@
 //    without that flag and then scopes `let` and `const` to the function, so closures made in a
 //    loop all see the last value. A syntax problem fails the build here instead of showing up as
 //    a plugin that does not load in the app. -g0 leaves out debug info, which cuts the bytecode
-//    by about a quarter: stack traces give no source line or column.
+//    by about a quarter: stack traces give an address in the bytecode instead of a source line and
+//    column, which the script's source map turns into them.
 import { execFileSync } from 'node:child_process';
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -46,13 +54,15 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transformAsync } from '@babel/core';
 import blockScoping from '@babel/plugin-transform-block-scoping';
+import remapping from '@jridgewell/remapping';
+import { decodedMappings, TraceMap } from '@jridgewell/trace-mapping';
 import { parseSync, transformSync } from '@swc/core';
 import workletsPlugin from 'react-native-worklets/plugin/index.js';
-import { build } from 'rolldown';
+import { build, RolldownMagicString } from 'rolldown';
 import { rolldown as tempura } from 'tempura/plugins';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -288,8 +298,9 @@ function hermesPackages() {
       if (!/\bclass\b|\dn\b/.test(code)) return null;
       const program = parseSync(code, { syntax: 'ecmascript', isModule: 'unknown' });
       bigIntCalls(program);
-      const lowered = transformSync(program, {
+      const { code: lowered, map } = transformSync(program, {
         filename: id,
+        sourceMaps: true,
         isModule: 'unknown',
         // Node 24 runs all of a package's other syntax, so only the class transforms run. Without the
         // ones for class members, lowering a class drops its fields. A lowered class is a function
@@ -306,8 +317,11 @@ function hermesPackages() {
           ],
         },
         jsc: { parser: { syntax: 'ecmascript' }, externalHelpers: true },
-      }).code;
-      return id.includes('/drizzle-orm/pg-core/') ? pureEntityKinds(lowered) : lowered;
+      });
+      return {
+        code: id.includes('/drizzle-orm/pg-core/') ? pureEntityKinds(lowered) : lowered,
+        map,
+      };
     },
   };
 }
@@ -330,10 +344,28 @@ function worklets() {
         babelrc: false,
         configFile: false,
         envName: 'production',
+        sourceMaps: true,
         parserOpts: { plugins: id.endsWith('x') ? ['typescript', 'jsx'] : ['typescript'] },
         plugins: [[workletsPlugin, { extraPlugins: [blockScoping] }]],
       });
-      return result.code;
+      return { code: result.code, map: result.map };
+    },
+  };
+}
+
+/** Compiles tempura templates. Tempura gives no source map, so this one names only the template's file. */
+function templates() {
+  const { name, transform } = tempura.transform();
+  return {
+    name,
+    transform: {
+      filter: transform.filter,
+      handler(source, id) {
+        const compiled = transform.handler(source);
+        const mappings = compiled.code.replace(/.+/g, 'AAAA').replaceAll('\n', ';');
+        const map = { version: 3, sources: [id], sourcesContent: [source], names: [], mappings };
+        return { ...compiled, map };
+      },
     },
   };
 }
@@ -351,12 +383,11 @@ function noticesModule() {
     name: 'palace-notices',
     resolveId: (source) => (source === 'palace:notices' ? NOTICES_MODULE : null),
     load: (id) => (id === NOTICES_MODULE ? `export const NOTICES = ${NOTICES_GLOBAL};` : null),
-    generateBundle(_options, output) {
-      const chunks = Object.values(output).filter((file) => file.type === 'chunk');
-      for (const chunk of chunks) {
-        if (chunk.code.includes(NOTICES_GLOBAL))
-          chunk.code = chunk.code.replaceAll(NOTICES_GLOBAL, () => JSON.stringify(notices(chunks)));
-      }
+    renderChunk(code, _chunk, _options, { chunks }) {
+      if (!code.includes(NOTICES_GLOBAL)) return null;
+      const rendered = new RolldownMagicString(code);
+      rendered.replaceAll(NOTICES_GLOBAL, JSON.stringify(notices(Object.values(chunks))));
+      return { code: rendered.toString(), map: rendered.generateMap({ hires: 'boundary' }) };
     },
   };
 }
@@ -368,17 +399,23 @@ function noticesModule() {
  * tsconfig.json, as the type check does.
  *
  * `node:crypto` and `node:buffer` are replaced with lib/node/, which holds only what the packages'
- * bundled modules use; any other `node:` import fails the build. `process.platform` and
- * `process.arch`, which Hermes lacks, are a Mac's, and `process.env` is empty: a package that reads
- * them at all is one written for a desktop.
+ * bundled modules use; any other `node:` import fails the build. A package with a version for Node.js
+ * and one for browsers gives the first, since Hermes lacks a browser's globals, such as `crypto`.
+ * `process.platform` and `process.arch`, which Hermes lacks, are a Mac's, and `process.env` is empty:
+ * a package that reads them at all is one written for a desktop.
+ *
+ * POSTHOG_PROJECT_TOKEN, PATCHES_VERSION, and PLUGIN_IDS, the IDs of every plugin, are constants that
+ * plugin-reports reads.
  */
 async function bundle(input, split) {
   const { output } = await build({
     input,
     tsconfig: join(root, 'tsconfig.json'),
     logLevel: 'warn',
+    platform: 'node',
     resolve: {
       alias: {
+        crypto: join(root, 'lib/node/crypto.ts'),
         'node:crypto': join(root, 'lib/node/crypto.ts'),
         'node:buffer': join(root, 'lib/node/buffer.ts'),
       },
@@ -387,10 +424,17 @@ async function bundle(input, split) {
     // Puts what a plugin's own script shares with a module it loads with import() in a chunk.
     // Otherwise that module would require the plugin's script, which is not a chunk.
     preserveEntrySignatures: 'strict',
-    plugins: [worklets(), noticesModule(), hermesPackages(), tempura.transform()],
+    plugins: [worklets(), noticesModule(), hermesPackages(), templates()],
     transform: {
       target: 'es2016',
-      define: { 'process.platform': '"darwin"', 'process.arch': '"arm64"', 'process.env': '{}' },
+      define: {
+        'process.platform': '"darwin"',
+        'process.arch': '"arm64"',
+        'process.env': '{}',
+        POSTHOG_PROJECT_TOKEN: JSON.stringify((process.env.POSTHOG_PROJECT_TOKEN ?? '').trim()),
+        PATCHES_VERSION: JSON.stringify(process.env.PATCHES_VERSION ?? ''),
+        PLUGIN_IDS: JSON.stringify(pluginIds()),
+      },
     },
     output: {
       format: split ? 'cjs' : 'iife',
@@ -400,6 +444,8 @@ async function bundle(input, split) {
       chunkFileNames: '[name]-[hash].js',
       hashCharacters: 'base36',
       comments: false,
+      sourcemap: 'hidden',
+      sourcemapPathTransform: (source, map) => relative(root, resolve(dirname(map), source)),
       // Names are not mangled: the mangler gives an inner variable the name of an outer one that only
       // a `finally` uses, and hermesc -block-scoping then runs that `finally` on the inner one when a
       // `return`, `break`, or `continue` leaves the `try` (see README.md, "Hermes"). It would save
@@ -467,11 +513,12 @@ function checkHelpers(output) {
  *   plugins   by ID: `source`, the plugin's script, and `chunks`, the file names of the chunks it requires
  *   chunks    by file name, such as database-1x2y3z.js: the chunk's script
  *   modules   by script, a plugin's ID or a chunk's file name: the IDs of the modules built into it
+ *   maps      by script, as modules: the script's source map
  *
  * Which code is shared depends on which plugins are built, so the build that ships builds them all.
  *
  * @param {Record<string, string>} [entries]
- * @returns {Promise<{ plugins: Record<string, { source: string, chunks: string[] }>, chunks: Record<string, string>, modules: Record<string, string[]> }>}
+ * @returns {Promise<{ plugins: Record<string, { source: string, chunks: string[] }>, chunks: Record<string, string>, modules: Record<string, string[]>, maps: Record<string, import('rolldown').SourceMap> }>}
  */
 export async function buildPlugins(
   entries = Object.fromEntries(pluginIds().map((id) => [id, pluginEntry(id)])),
@@ -482,8 +529,11 @@ export async function buildPlugins(
   const plugins = {};
   const chunks = {};
   const modules = {};
+  const maps = {};
   for (const chunk of output) {
-    modules[chunk.isEntry ? chunk.name : chunk.fileName] = chunk.moduleIds;
+    const script = chunk.isEntry ? chunk.name : chunk.fileName;
+    modules[script] = chunk.moduleIds;
+    maps[script] = chunk.map;
     if (!chunk.isEntry) {
       chunks[chunk.fileName] = chunk.code;
       continue;
@@ -491,18 +541,15 @@ export async function buildPlugins(
     const required = requiredChunks(chunk, byName);
     plugins[chunk.name] = { source: chunk.code, chunks: required };
   }
-  return { plugins, chunks, modules };
+  return { plugins, chunks, modules, maps };
 }
 
-/** Compiles `source` into bytecode at `outFile`, through a file in a directory of its own. */
-function compile(source, outFile) {
-  const directory = mkdtempSync(join(tmpdir(), 'palace-plugin-'));
-  const name = `${basename(outFile, extname(outFile))}.js`;
+/** Runs hermesc on `name`, a script in `directory`, and writes its bytecode, with `flags`, to `out`. */
+function runHermesc(directory, name, out, flags) {
   try {
-    writeFileSync(join(directory, name), source);
     execFileSync(
       HERMESC,
-      ['-O', '-g0', '-block-scoping', '-emit-binary', '-out', resolve(outFile), name],
+      ['-O', '-g0', '-block-scoping', '-emit-binary', ...flags, '-out', out, name],
       { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] },
     );
   } catch (error) {
@@ -514,9 +561,63 @@ function compile(source, outFile) {
     throw new Error(
       `hermesc rejected ${name}:\n${`${error.stdout || ''}${error.stderr || ''}`.trim()}`,
     );
+  }
+}
+
+/**
+ * Compiles `source` into bytecode at `outFile`, through files in a directory of its own. Given
+ * `sourceMap`, that of `source`, also writes the one of the bytecode: `file`, in `dir`. Its line is
+ * always the first and its column an address, as in Hermes's stack traces, and its chunk ID, by which
+ * PostHog finds it, is the one plugin-reports gives the script's frames.
+ */
+function compile(source, outFile, sourceMap) {
+  const directory = mkdtempSync(join(tmpdir(), 'palace-plugin-'));
+  const name = `${basename(outFile, extname(outFile))}.js`;
+  const compiled = join(directory, 'out.hbc');
+  try {
+    writeFileSync(join(directory, name), source);
+    runHermesc(directory, name, compiled, sourceMap ? ['-output-source-map'] : []);
+    copyFileSync(compiled, outFile);
+    if (sourceMap) writeMap(JSON.parse(readFileSync(`${compiled}.map`, 'utf8')), source, sourceMap);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+}
+
+/** For each byte of `line` in UTF-8, and its end, the index in the string of the character it is in. */
+function characterIndexes(line) {
+  const indexes = [];
+  let index = 0;
+  for (const character of line) {
+    for (let bytes = Buffer.byteLength(character); bytes > 0; bytes--) indexes.push(index);
+    index += character.length;
+  }
+  return [...indexes, index];
+}
+
+/**
+ * Writes the source map of bytecode: `addresses`, the one hermesc made from `source`, traced on
+ * through `map`, the one of `source`. hermesc counts columns in bytes of UTF-8, while source maps
+ * count them in UTF-16 code units, so Korean text would move every position after it on its line.
+ */
+function writeMap(addresses, source, { map, dir, file }) {
+  const columns = source.split('\n').map(characterIndexes);
+  const mappings = decodedMappings(new TraceMap(addresses)).map((segments) =>
+    segments.map(([address, script, line, column]) =>
+      script === undefined ? [address] : [address, script, line, columns[line][column]],
+    ),
+  );
+  const composed = remapping([{ ...addresses, mappings }, map], () => null);
+  const outFile = join(dir, `${file}.map`);
+  mkdirSync(dirname(outFile), { recursive: true });
+  writeFileSync(
+    outFile,
+    JSON.stringify({
+      ...composed,
+      x_hermes_function_offsets: addresses.x_hermes_function_offsets,
+      chunk_id: `${process.env.PATCHES_VERSION ?? ''}/${file}`,
+    }),
+  );
 }
 
 /**
@@ -537,21 +638,24 @@ export async function buildScript(entries, outFile) {
 /**
  * Writes what `buildPlugins` returned to `outDir`: <id>.hbc for each plugin, with <id>.chunks next
  * to it when it requires chunks, and chunks/<name>.hbc for each chunk. With `sources`, also the
- * JavaScript each was compiled from.
+ * JavaScript each was compiled from, and with `mapsDir`, the source map of each there.
  */
-export function writePlugins({ plugins, chunks }, outDir, sources) {
+export function writePlugins({ plugins, chunks, maps }, outDir, sources, mapsDir) {
   const chunksDir = join(outDir, 'chunks');
   // Chunks are named by their content, so the ones of an earlier build would pile up.
   rmSync(chunksDir, { recursive: true, force: true });
   mkdirSync(chunksDir, { recursive: true });
   const bytecode = (name) => `${basename(name, '.js')}.hbc`;
+  // A script of nothing but Rolldown's own helpers has no map.
+  const mapOf = (script, file) =>
+    mapsDir && maps[script] && { map: maps[script], dir: mapsDir, file };
   for (const [name, source] of Object.entries(chunks)) {
-    compile(source, join(chunksDir, bytecode(name)));
+    compile(source, join(chunksDir, bytecode(name)), mapOf(name, `chunks/${bytecode(name)}`));
     if (sources) writeFileSync(join(chunksDir, name), source);
   }
   for (const [id, plugin] of Object.entries(plugins)) {
     const out = join(outDir, `${id}.hbc`);
-    compile(plugin.source, out);
+    compile(plugin.source, out, mapOf(id, `plugins/${id}.hbc`));
     if (sources) writeFileSync(join(outDir, `${id}.js`), plugin.source);
     if (plugin.chunks.length)
       writeFileSync(chunksFile(out), plugin.chunks.map((name) => `${bytecode(name)}\n`).join(''));
@@ -562,14 +666,25 @@ export function writePlugins({ plugins, chunks }, outDir, sources) {
 /**
  * Compiles the scripts of the Palace runtime in `dir`, joined in name order, into one bytecode file,
  * `outFile`, as plugins are, so Crack's Hermes scopes their `let` and `const` right too. Each script
- * keeps its names in a function of its own, so joined they run as they would one after another.
+ * keeps its names in a function of its own, so joined they run as they would one after another. With
+ * `mapsDir`, writes the source map there, which gives lines without columns.
  */
-export function compilePalace(dir, outFile) {
+export function compilePalace(dir, outFile, mapsDir) {
   const names = readdirSync(dir)
     .filter((name) => name.endsWith('.js'))
     .sort();
   mkdirSync(dirname(outFile), { recursive: true });
-  compile(names.map((name) => readFileSync(join(dir, name), 'utf8')).join('\n'), outFile);
+  const scripts = names.map((name) => readFileSync(join(dir, name), 'utf8'));
+  const map = {
+    version: 3,
+    names: [],
+    sources: names.map((name) => `palace/${name}`),
+    sourcesContent: scripts,
+    mappings: scripts.flatMap((script, index) =>
+      script.split('\n').map((_, line) => [[0, index, line, 0]]),
+    ),
+  };
+  compile(scripts.join('\n'), outFile, mapsDir && { map, dir: mapsDir, file: 'palace.hbc' });
   return names;
 }
 
@@ -600,19 +715,22 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const args = process.argv.slice(2);
   const outIndex = args.indexOf('--out-dir');
   const palaceIndex = args.indexOf('--palace');
+  const mapsIndex = args.indexOf('--maps-dir');
   const outDir = resolve(outIndex >= 0 ? args[outIndex + 1] : join(root, 'dist'));
+  const mapsDir = mapsIndex >= 0 ? resolve(args[mapsIndex + 1]) : undefined;
   const named = args.filter(
-    (arg, index) => !arg.startsWith('--') && !['--out-dir', '--palace'].includes(args[index - 1]),
+    (arg, index) =>
+      !arg.startsWith('--') && !['--out-dir', '--maps-dir', '--palace'].includes(args[index - 1]),
   );
 
   if (palaceIndex >= 0) {
     const out = join(outDir, 'palace.hbc');
-    const names = compilePalace(resolve(args[palaceIndex + 1]), out);
+    const names = compilePalace(resolve(args[palaceIndex + 1]), out, mapsDir);
     console.log(`compiled ${names.length} Palace scripts into ${out}`);
   } else if (!named.length) {
     // Every plugin, split. A plugin that is named is built alone instead, as one file.
     const built = await buildPlugins();
-    writePlugins(built, outDir, outIndex < 0);
+    writePlugins(built, outDir, outIndex < 0, mapsDir);
     console.log(`built ${pluginIds().length} plugins in ${outDir}`);
   }
   const targets = named.map((id) => [id, pluginEntry(id)]);

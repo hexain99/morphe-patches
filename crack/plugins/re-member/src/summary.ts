@@ -2,6 +2,7 @@
 // cards, each rewritten in place. The rules a card must follow are the userscript's.
 import { hasNote } from '../../lib/reply-notes.ts';
 import type { MemoryItem, MemoryType } from './memory.ts';
+import { storyCalendar } from './story-calendar.ts';
 import type { LogLine } from './turns.ts';
 import { isRecord, text } from '../../lib/util.ts';
 
@@ -33,26 +34,29 @@ export interface Card {
   id: string;
   before: Written;
   after: Written;
-  /** What the answer's structure had wrong, which its text no longer shows. */
-  flaw?: string;
 }
 
 export type Memories = Record<CardType, ReadonlyArray<MemoryItem>>;
 
-/** The cards Crack's last update wrote, oldest first. Throws when they are not as Crack writes them. */
+/**
+ * The cards Crack's last update wrote, oldest first. It may have written none of one type. Throws when
+ * it wrote none at all, or several goals, which the one goal of an answer cannot replace.
+ */
 export function cardsOf(memories: Memories): Array<Card> {
-  return CARD_TYPES.flatMap((type) => {
-    const generated = memories[type].filter((item) => item.generated);
-    const fresh = generated.filter((item) => item.fresh);
-    const items = fresh.length ? fresh : generated;
-    if (!items.length || (type === 'goal' && items.length > 1)) {
-      throw new Error(`${CARD_NAMES[type]}에서 이번에 교체할 카드를 확인하지 못했습니다.`);
+  const cards = CARD_TYPES.flatMap((type) => {
+    const items = memories[type].filter((item) => item.generated && item.fresh);
+    if (type === 'goal' && items.length > 1) {
+      throw new Error('이번에 교체할 목표가 여러 개라 교체 대상을 구분할 수 없습니다.');
     }
-    return [...items].reverse().map(({ id, title, summary }, at): Card => {
+    return items.reverse().map(({ id, title, summary }, at): Card => {
       const written = { title, summary };
       return { type, key: `${CODES[type]}${at + 1}`, id, before: written, after: written };
     });
   });
+  if (!cards.length) {
+    throw new Error('이번에 교체할 수 있는 카드가 없습니다.');
+  }
+  return cards;
 }
 
 export const countsOf = (cards: ReadonlyArray<Card>): string =>
@@ -60,100 +64,33 @@ export const countsOf = (cards: ReadonlyArray<Card>): string =>
     (type) => `${CARD_NAMES[type]} ${cards.filter((card) => card.type === type).length}개`,
   ).join(' · ');
 
-const DATE_FIRST = /^\s*\d{3,4}[./-]\d{1,2}[./-]\d{1,2}(?:\s|$)/;
-
-/** Whether the text starts with a date that exists and a time of day, as "0925.05.03 아침". */
-function startsWithDate(body: string): boolean {
-  const match =
-    /^(\d{4})\.(\d\d)\.(\d\d) (?:새벽|아침|오전|점심|오후|저녁|밤)(?=$|[\s.,·。:/-])/.exec(body);
-  if (!match) {
-    return false;
-  }
-  const [year, month, day] = match.slice(1).map(Number);
-  const leap = year % 400 === 0 || (year % 4 === 0 && year % 100 !== 0);
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1] ?? 0;
-  return year > 0 && day > 0 && day <= days;
-}
-
-/** Whether every sentence ends in a noun form such as "~했음", whose last letter closes with ㅁ. */
-function endsInNouns(body: string): boolean {
-  const sentences = body
-    .replace(/^\d{4}\.\d\d\.\d\d\s+(?:새벽|아침|오전|점심|오후|저녁|밤)\.?\s*/, '')
-    .replace(/“[^”]*”|‘[^’]*’|"[^"\n]*"|「[^」]*」/g, '인용')
-    .split(/(?<=[가-힣])[.!?。]+(?=\s|$)|\n+/)
-    .map((sentence) => sentence.trim())
-    .filter(Boolean);
-  return (
-    sentences.length > 0 &&
-    sentences.every((sentence) => {
-      const bare = sentence.replace(/[ \t.…!?,。'"“”‘’』」\])]+$/g, '');
-      const last = bare.charCodeAt(bare.length - 1);
-      const syllable = last - '가'.charCodeAt(0);
-      return bare !== '' && /[가-힣]$/.test(bare) && syllable % 28 === 16;
-    })
-  );
-}
-
-const PROFILE =
-  /(?:나이|직위|직책|소속|신분|직업)\s*[:：=]|[(（]\s*\d{1,3}\s*(?:세|살)(?:[)）,\s·/])|(?:^|[\s,·])\d{1,3}(?:세|살)[ ·,][가-힣]{2,}(?:은|는|이|가)\s/;
-
-/** What keeps a card from being stored, for the player and the model to read. */
-export function problemsOf({ type, after: { title, summary }, flaw }: Card): Array<string> {
+/**
+ * What keeps a card from being stored, for the player and the model to read. How a card is to be
+ * worded is for the instructions alone. A title left as it was may be longer than a new one.
+ */
+export function problemsOf({ type, before, after: { title, summary } }: Card): Array<string> {
   const problems: Array<string> = [];
   const check = (wrong: boolean, problem: string) => wrong && problems.push(problem);
-  check(
-    type !== 'goal' && (!title || title.length > TITLE_LIMIT || /[\r\n]/.test(title)),
-    '제목 1~20자',
-  );
-  check(!summary || summary.length > BODY_LIMITS[type], `본문 ${BODY_LIMITS[type]}자 이내`);
-  if (type === 'shortTerm') {
-    check(
-      !startsWithDate(summary) || !/\S/.test(summary.slice(13).replace(/^[\s.,·。:/-]+/, '')),
-      'YYYY.MM.DD 시간대와 실제 본문 필요',
-    );
-    check(!endsInNouns(summary), '각 문장을 ~임·~함·~했음 등 명사형으로 마무리');
-    check(PROFILE.test(summary), '나이·소속·신분 소개 삭제');
-  } else if (type === 'relationship') {
-    const match = /^([^()（）\r\n]+)[(（]([^()（）\r\n]+)[)）]$/.exec(title);
-    const [name = '', relation = ''] = match ? match.slice(1) : [];
-    check(
-      !name.trim() ||
-        !relation.trim() ||
-        /^(?:유저와의 관계|user와의 관계|관계|이름)$/i.test(relation.trim()),
-      '이름(유저와의 관계) 형식 필요',
-    );
-    check(DATE_FIRST.test(summary), '연월일 머리말 삭제 후 상대별 관계 중심으로 작성');
-  } else {
-    check(DATE_FIRST.test(summary), '날짜로 시작하는 사건 요약을 최근 쟁점별로 압축');
-    check(!/[·→]/.test(summary), '쟁점 · 현황 → 남은 조건 형식 필요');
-  }
-  if (flaw) {
-    problems.push(flaw);
-  }
+  const newTitle = type !== 'goal' && title !== before.title ? title : '';
+  check(type !== 'goal' && (!title || newTitle.length > TITLE_LIMIT), `제목 1~${TITLE_LIMIT}자`);
+  check(!summary || summary.length > BODY_LIMITS[type], `본문 1~${BODY_LIMITS[type]}자`);
+  const written = newTitle + summary;
   check(
     // eslint-disable-next-line no-control-regex
-    hasNote(title + summary) || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(title + summary),
+    hasNote(written) || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(written),
     '주입 표식 또는 제어문자 제거',
   );
   return problems;
 }
 
-/** What the model may still better in a card: its problems, and a length far from what Crack's cards have. */
-function remarksOf(card: Card): Array<string> {
-  const remarks = problemsOf(card);
-  if (card.type === 'shortTerm') {
-    const { title, summary } = card.after;
-    if (title.length < 15) {
-      remarks.push('실제 사건의 핵심어가 더 있다면 제목을 18~20자로 보강');
-    }
-    if (summary.length < 281) {
-      remarks.push('본문을 290자 가까이 보강');
-    } else if (summary.length === 300) {
-      remarks.push('본문을 290자 가까이 압축');
-    }
-  }
-  return remarks;
-}
+/** Each card that cannot be stored with its problems, for the player to read. */
+export const flawsOf = (cards: ReadonlyArray<Card>): Array<string> =>
+  cards
+    .filter((card) => problemsOf(card).length)
+    .map(
+      (card) =>
+        `${CARD_NAMES[card.type]} ${card.key.toUpperCase()} · ${problemsOf(card).join(' · ')}`,
+    );
 
 export interface Sources {
   logs: ReadonlyArray<LogLine>;
@@ -167,6 +104,8 @@ export interface Sources {
 /** What is sent with the instructions: a request for `slots`, or with `correcting` for better versions of them. */
 function requestOf(sources: Sources, slots: ReadonlyArray<Card>, correcting: boolean): string {
   const written = ({ title, summary }: Written) => ({ title, summary });
+  const { storyTime } = sources;
+  const calendar = storyCalendar(storyTime, sources.logs);
   return JSON.stringify({
     task: 'summary',
     pass: correcting ? 2 : 1,
@@ -177,7 +116,9 @@ function requestOf(sources: Sources, slots: ReadonlyArray<Card>, correcting: boo
       titleLimit: type === 'goal' ? 0 : TITLE_LIMIT,
       bodyLimit: BODY_LIMITS[type],
     })),
-    ...(slots.some(({ type }) => type === 'shortTerm') ? { storyTime: sources.storyTime } : null),
+    ...(slots.some(({ type }) => type === 'shortTerm')
+      ? { storyTime, ...(calendar ? { storyCalendar: calendar } : null) }
+      : null),
     ...(slots.some(({ type }) => type !== 'shortTerm')
       ? {
           memory: {
@@ -197,7 +138,7 @@ function requestOf(sources: Sources, slots: ReadonlyArray<Card>, correcting: boo
             summary: card.after.summary,
             titleLength: card.type === 'goal' ? 0 : card.after.title.length,
             bodyLength: card.after.summary.length,
-            fix: remarksOf(card),
+            fix: problemsOf(card),
           })),
         }
       : null),
@@ -205,7 +146,6 @@ function requestOf(sources: Sources, slots: ReadonlyArray<Card>, correcting: boo
 }
 
 const MISSING = '응답에서 슬롯이 누락되거나 중복되어 저장하지 않았습니다.';
-const nameKey = (name: string) => name.normalize('NFC').replace(/\s+/g, '').toLowerCase();
 const inline = (value: unknown) => text(value).replace(/\s+/g, ' ').trim();
 
 /** The answer's entries for the cards of one type, by key. Throws unless there is one for each and no other. */
@@ -213,70 +153,52 @@ function entriesOf(
   value: unknown,
   slots: ReadonlyArray<Card>,
 ): Map<unknown, Record<string, unknown>> {
+  const given: unknown = value ?? [];
   const entries = new Map(
-    (Array.isArray(value) ? value : []).filter(isRecord).map((entry) => [entry.key, entry]),
+    (Array.isArray(given) ? given : []).filter(isRecord).map((entry) => [entry.key, entry]),
   );
-  const given = value === undefined ? 0 : Array.isArray(value) ? value.length : -1;
-  if (given !== slots.length || !slots.every(({ key }) => entries.has(key))) {
+  if (
+    !Array.isArray(given) ||
+    given.length !== slots.length ||
+    !slots.every(({ key }) => entries.has(key))
+  ) {
     throw new Error(MISSING);
   }
   return entries;
 }
 
-function relationshipOf(entry: Record<string, unknown>): Pick<Card, 'after' | 'flaw'> {
+function relationshipOf(entry: Record<string, unknown>): Written {
   const name = inline(entry.name);
-  const profile = inline(entry.profile);
-  const people = new Set([nameKey(name)]);
-  let flaw: string | undefined;
-  const ties = (Array.isArray(entry.ties) ? entry.ties : []).map((tie: unknown) => {
-    const person = inline(isRecord(tie) && tie.person);
-    const change = inline(isRecord(tie) && tie.change);
-    const id = nameKey(person);
-    if (!person || !change || people.has(id) || person.length > 24 || DATE_FIRST.test(change)) {
-      flaw = '상대마다 이름·사건→감정 키워드를 한 번씩 작성';
+  const relation = inline(entry.relation);
+  const title = name && relation ? `${name}(${relation})` : name || inline(entry.title);
+  const { ties } = entry;
+  if (!Array.isArray(ties)) {
+    const summary = text(entry.summary).trim();
+    if (!summary) {
+      throw new Error('인물 관계 설명이 누락되어 저장하지 않았습니다.');
     }
-    people.add(id);
-    return `${person} — ${change}`;
-  });
-  if (!ties.length || ties.length > 4) {
-    flaw = '상대별 관계를 1~4개 구절로 작성';
+    return { title, summary };
   }
-  if (profile.length > 36) {
-    flaw = '인적 정보는 36자 이내로 줄이고 상대와의 관계를 중심으로 작성';
-  }
+  const told = ties.map((tie: unknown) =>
+    isRecord(tie)
+      ? [inline(tie.person), inline(tie.change)].filter(Boolean).join(' — ')
+      : inline(tie),
+  );
   return {
-    after: {
-      title: `${name}(${inline(entry.relation)})`,
-      summary: (profile ? `${profile} | ` : '') + ties.join(' / '),
-    },
-    flaw,
+    title,
+    summary: [inline(entry.profile), told.filter(Boolean).join(' / ')].filter(Boolean).join(' | '),
   };
 }
 
-function goalOf(issues: ReadonlyArray<unknown>, title: string): Pick<Card, 'after' | 'flaw'> {
-  const topics = new Set<string>();
-  let flaw: string | undefined;
+function goalOf(issues: ReadonlyArray<unknown>, title: string): Written {
   const lines = issues.map((issue) => {
-    const [topic, state, next] = ['topic', 'state', 'next'].map((field) =>
-      inline(isRecord(issue) && issue[field]),
-    );
-    if (
-      !topic ||
-      !state ||
-      topic.length > 24 ||
-      topics.has(nameKey(topic)) ||
-      DATE_FIRST.test(topic) ||
-      DATE_FIRST.test(state)
-    ) {
-      flaw = '중복·날짜 나열 없이 쟁점과 현황을 구분';
+    if (!isRecord(issue)) {
+      return inline(issue);
     }
-    topics.add(nameKey(topic));
-    return `${topic} · ${state}${next ? `→${next}` : ''}`;
+    const now = [inline(issue.topic), inline(issue.state)].filter(Boolean).join(' · ');
+    return [now, inline(issue.next)].filter(Boolean).join('→');
   });
-  if (lines.length > 5) {
-    flaw = '서로 연관된 사안을 합쳐 5개 이내로 압축';
-  }
-  return { after: { title, summary: lines.join(' / ') }, flaw };
+  return { title, summary: lines.filter(Boolean).join(' / ') };
 }
 
 /** The slots as the model's answer has them. Throws when the answer does not hold exactly them. */
@@ -304,36 +226,27 @@ function readAnswer(answer: string, slots: ReadonlyArray<Card>): Array<Card> {
   }
   return slots.map((card) => {
     if (card.type === 'goal') {
-      return { ...card, ...goalOf(issues, card.before.title) };
+      return { ...card, after: goalOf(issues, card.before.title) };
     }
     if (card.type === 'relationship') {
-      return { ...card, ...relationshipOf(relationships.get(card.key) ?? {}) };
+      return { ...card, after: relationshipOf(relationships.get(card.key) ?? {}) };
     }
     const event = events.get(card.key) ?? {};
     return {
       ...card,
-      flaw: undefined,
-      after: { title: text(event.title).trim(), summary: text(event.summary).trim() },
+      after: {
+        title: text(event.title).trim(),
+        // A player's older instructions may have the model mark a time it does not know.
+        summary: text(event.summary)
+          .trim()
+          .replace(/^\[시점\s*확인\]\s*/, ''),
+      },
     };
   });
 }
 
-/** Which of a draft and its correction to keep. */
-function better(draft: Card, corrected: Card): Card {
-  const left = problemsOf(corrected).length;
-  if (problemsOf(draft).length) {
-    return left ? draft : corrected;
-  }
-  if (left) {
-    return draft;
-  }
-  const gap = ({ after: { title, summary } }: Card) =>
-    Math.abs(summary.length - 290) + Math.max(0, 18 - title.length) * 2;
-  return draft.type === 'shortTerm' && gap(draft) < gap(corrected) ? draft : corrected;
-}
-
 /**
- * Has the model rewrite the cards, and once more those it can better. `ask` sends a request and
+ * Has the model rewrite the cards, and once more those that cannot be stored. `ask` sends a request and
  * resolves to the answer's text; `correcting` is called before the second.
  */
 export async function writeCards(
@@ -342,7 +255,7 @@ export async function writeCards(
   correcting: (count: number) => void,
 ): Promise<Array<Card>> {
   const drafts = readAnswer(await ask(requestOf(sources, sources.cards, false)), sources.cards);
-  const flagged = drafts.filter((card) => remarksOf(card).length);
+  const flagged = drafts.filter((card) => problemsOf(card).length);
   if (!flagged.length) {
     return drafts;
   }
@@ -353,8 +266,5 @@ export async function writeCards(
   } catch {
     // The first answer stands, for the player to look over.
   }
-  return drafts.map((draft) => {
-    const again = corrected.find(({ key }) => key === draft.key);
-    return again ? better(draft, again) : draft;
-  });
+  return drafts.map((draft) => corrected.find(({ key }) => key === draft.key) ?? draft);
 }

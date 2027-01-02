@@ -4,7 +4,7 @@
 // the same steps and its own marked. So what counts as a picture, and how its address is written,
 // must stay as the userscript has it.
 import type { AbortSignalLike } from '@azure/abort-controller';
-import { fromBytes, nativeBinary, toBytes } from '../../lib/binary.ts';
+import { base64Of, fromBytes, nativeBinary, toBytes } from '../../lib/binary.ts';
 import { timeoutSignal } from '../../lib/timeout.ts';
 import { forumCopy, isForumImage } from './forum.ts';
 import { referenceFinder } from './markdown.ts';
@@ -167,19 +167,6 @@ function rasterType(base64: string): string {
     return 'avif';
   }
   return start.startsWith('BM') ? 'bmp' : '';
-}
-
-/** A response's body as base64, which React Native's Android code encodes. */
-function base64Of(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = typeof reader.result === 'string' ? reader.result : '';
-      resolve(url.slice(url.indexOf(',') + 1));
-    };
-    reader.onerror = () => reject(new Error('Cannot read the picture'));
-    reader.readAsDataURL(blob);
-  });
 }
 
 const encodeSvg = async (svg: string) => SVG_PREFIX + (await nativeBinary().utf8Encode(svg));

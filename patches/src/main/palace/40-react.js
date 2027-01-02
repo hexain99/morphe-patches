@@ -45,7 +45,7 @@
           try {
             callback();
           } catch (e) {
-            logger.error(`onRunApplication callback failed: ${(e && e.stack) || e}`);
+            palace.errors.report(logger, `onRunApplication callback`, e);
           }
         });
       });

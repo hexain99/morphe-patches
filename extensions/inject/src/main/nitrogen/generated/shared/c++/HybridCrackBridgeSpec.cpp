@@ -35,6 +35,7 @@ namespace margelo::nitro::palace {
       prototype.registerHybridMethod("base64Encode", &HybridCrackBridgeSpec::base64Encode);
       prototype.registerHybridMethod("base64Decode", &HybridCrackBridgeSpec::base64Decode);
       prototype.registerHybridMethod("randomBytes", &HybridCrackBridgeSpec::randomBytes);
+      prototype.registerHybridMethod("randomBytesSync", &HybridCrackBridgeSpec::randomBytesSync);
       prototype.registerHybridMethod("sha256", &HybridCrackBridgeSpec::sha256);
       prototype.registerHybridMethod("sha256Sync", &HybridCrackBridgeSpec::sha256Sync);
       prototype.registerHybridMethod("hmacSha256Sync", &HybridCrackBridgeSpec::hmacSha256Sync);

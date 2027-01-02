@@ -31,7 +31,11 @@ export function useThirdTab(): ThirdTab {
 }
 
 /** Loads the stored choice. Returns what changes the tab and stores that. */
-export function openChoice({ db, logger }: Pick<PalacePluginApi, 'db' | 'logger'>) {
+export function openChoice({
+  backup,
+  db,
+  logger,
+}: Pick<PalacePluginApi, 'backup' | 'db' | 'logger'>) {
   const documents = pluginDocuments(db, migrations);
   let chosen = false;
 
@@ -48,9 +52,27 @@ export function openChoice({ db, logger }: Pick<PalacePluginApi, 'db' | 'logger'
     }
   }
 
-  load().catch((error: unknown) =>
+  const loaded = load();
+  loaded.catch((error: unknown) =>
     logger.error(`Cannot read the third tab: ${errorMessage(error)}`),
   );
+
+  backup({
+    version: 1,
+    async export() {
+      await loaded;
+      return choice;
+    },
+    async import(data) {
+      const tab = TABS.find((each) => each === data);
+      if (!tab) {
+        throw new Error('알 수 없는 탭');
+      }
+      await documents.write(DOCUMENT, tab);
+      chosen = true;
+      show(tab);
+    },
+  });
 
   return (tab: ThirdTab) => {
     chosen = true;

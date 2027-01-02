@@ -24,9 +24,7 @@ export interface Renew {
 }
 
 /** Whether the sign-in's access token is missing or about to expire. */
-export const needsRenewal = (
-  credential: Pick<SignInCredential, 'accessToken' | 'expiresAt'>,
-): boolean =>
+const needsRenewal = (credential: Pick<SignInCredential, 'accessToken' | 'expiresAt'>): boolean =>
   !credential.accessToken ||
   (!!credential.expiresAt && credential.expiresAt - Date.now() < RENEW_MARGIN_MS);
 

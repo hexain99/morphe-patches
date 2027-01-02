@@ -15,11 +15,11 @@
 // that ask whether an image exists (agent.ts).
 import { getAi } from '../../ai/src/api.ts';
 import { pluginDocuments } from '../../lib/documents.ts';
-import { nativeCrackRequest } from '../../lib/crack-chat.ts';
+import { nativeCrackRequest, watchMessageChanges } from '../../lib/crack-chat.ts';
 import { DRAFT_FEATURE, PLUGIN } from './draft-screen.tsx';
 import { AI_TITLE, TITLE } from './editor.tsx';
 import { migrations } from './migrations.ts';
-import { createSeen, watchChanges } from './seen.ts';
+import { createSeen } from './seen.ts';
 import { createStore, draftChoice } from './store.ts';
 import { installUi } from './ui.tsx';
 
@@ -27,12 +27,13 @@ palace.plugin({
   id: 'external-images',
   name: 'External images',
 
-  init({ onCleanup, db, logger }) {
+  init({ backup, onCleanup, db, logger }) {
     const ai = getAi();
     const store = createStore(pluginDocuments(db, migrations), (message) => logger.warn(message));
+    backup(store.backup);
     const request = nativeCrackRequest();
     const seen = createSeen(request);
-    onCleanup(watchChanges((chatId, messageId) => seen.changed(chatId, messageId)));
+    onCleanup(watchMessageChanges((chatId, messageId) => seen.changed(chatId, messageId)));
     onCleanup(installUi(ai, (path, params) => request('Crack', 'get', path, params), store, seen));
     onCleanup(
       ai.registerFeatures(PLUGIN, () => [

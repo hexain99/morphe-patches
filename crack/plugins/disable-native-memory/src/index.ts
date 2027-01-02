@@ -35,8 +35,7 @@ import { migrations } from './migrations.ts';
 
 const SWITCH = '크랙 요약 메모리';
 
-function readChats(text: string | null): Array<string> {
-  const stored: unknown = text === null ? null : JSON.parse(text);
+function readChats(stored: unknown): Array<string> {
   return isRecord(stored) && Array.isArray(stored.chats)
     ? stored.chats.filter((chatId): chatId is string => typeof chatId === 'string')
     : [];
@@ -54,7 +53,7 @@ palace.plugin({
   id: 'disable-native-memory',
   name: 'Disable native memory',
 
-  init({ db, logger, onCleanup }) {
+  init({ backup, db, logger, onCleanup }) {
     const request = nativeCrackRequest();
     const documents = pluginDocuments(db, migrations);
     /** The chats whose memory is off. Undefined until they are read, when nothing is wiped. */
@@ -62,7 +61,7 @@ palace.plugin({
     const loaded = documents
       .read('settings')
       .then((text) => {
-        chats = new Set(readChats(text));
+        chats = new Set(readChats(text === null ? null : JSON.parse(text)));
       })
       .catch((error: unknown) => logger.error(`Cannot read the settings: ${errorMessage(error)}`));
 
@@ -75,6 +74,27 @@ palace.plugin({
           logger.error(`Cannot save the settings: ${errorMessage(error)}`),
         );
     }
+
+    backup({
+      version: 1,
+      async export() {
+        await loaded;
+        if (!chats) {
+          throw new Error('저장된 설정을 읽지 못함');
+        }
+        return { chats: [...chats] };
+      },
+      async import(data) {
+        await loaded;
+        const imported = readChats(data);
+        const written = writing.then(() =>
+          documents.write('settings', JSON.stringify({ chats: imported })),
+        );
+        writing = written.catch(() => {});
+        await written;
+        chats = new Set(imported);
+      },
+    });
 
     const chat = getChat();
     /** The chats the player wrote on in since the last update that this app saw. */

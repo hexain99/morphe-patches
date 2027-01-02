@@ -39,7 +39,8 @@ import type { Reminder } from '../store/delivery.ts';
 import { inspectSent } from './composer.tsx';
 import { CorrectedSheet, ProposalSheet } from './correction.tsx';
 import { MemoryCount } from './memory-count.tsx';
-import { countsOf, headlineOf, onlyChangeOf, openChange } from './screens.tsx';
+import { countsOf, headlineOf, onlyChangeOf } from './changelog-words.ts';
+import { openChange } from './screens.ts';
 import { crackHook, useChatIdOfScreen } from '../../../lib/chat-screen.ts';
 import { crack, findDesignSystem, showToast } from '../../../lib/crack.ts';
 import {

@@ -15,7 +15,7 @@ import { statement } from '../compose/recall.ts';
 import { reasonOf } from '../store/delivery.ts';
 import type { Reminder } from '../store/delivery.ts';
 import type { Entry } from '../store/view.ts';
-import { detailsOf } from './screens.tsx';
+import { detailsOf } from './memory-details.ts';
 import {
   AboveChatInput,
   crackHook,

@@ -26,7 +26,8 @@
 //
 // `open(name, params)` pushes the screen on Crack's stack through Crack's navigationRef, also when the
 // same screen is already open, so a screen can open another instance of itself. It throws for a name
-// that is not registered and logs a warning when the navigator was not found or has not mounted.
+// that is not registered. It answers whether it pushed the screen: when the navigator was not found or
+// has not mounted, it logs a warning and answers false.
 (function () {
   const palace = globalThis.palace;
   if (palace.screens) return;
@@ -46,7 +47,7 @@
       try {
         listener();
       } catch (e) {
-        logger.error(`Screen listener failed: ${(e && e.stack) || e}`);
+        palace.errors.report(logger, `Screen listener`, e);
       }
     });
   }
@@ -131,11 +132,12 @@
       const ref = findNavigationRef();
       if (!root || !ref || (typeof ref.isReady === 'function' && !ref.isReady())) {
         logger.warn(`Cannot open ${name}: Crack's navigator has not mounted`);
-        return;
+        return false;
       }
       // What StackActions.push(name, params) makes. It goes to the focused navigator first and up
       // to the root one, the only one with this screen.
       ref.dispatch({ type: 'PUSH', payload: { name, params } });
+      return true;
     },
   };
 })();

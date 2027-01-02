@@ -48,6 +48,7 @@ class HybridCrackBridge : public HybridCrackBridgeSpec {
   std::string base64Encode(const std::shared_ptr<ArrayBuffer>& bytes) override;
   std::shared_ptr<ArrayBuffer> base64Decode(const std::string& text) override;
   std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> randomBytes(double count) override;
+  std::shared_ptr<ArrayBuffer> randomBytesSync(double count) override;
   std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> sha256(const std::shared_ptr<ArrayBuffer>& bytes) override;
   std::shared_ptr<ArrayBuffer> sha256Sync(const std::shared_ptr<ArrayBuffer>& bytes) override;
   std::shared_ptr<ArrayBuffer> hmacSha256Sync(const std::shared_ptr<ArrayBuffer>& key, const std::shared_ptr<ArrayBuffer>& data) override;

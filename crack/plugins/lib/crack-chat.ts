@@ -123,7 +123,7 @@ export interface ChatMemories {
 }
 
 /** The backends of Crack's API client that the plugins call. */
-type Backend = 'CrackGen' | 'Crack' | 'CrackCash';
+type Backend = 'CrackGen' | 'Crack' | 'CrackCash' | 'CrackPage';
 
 /**
  * One call on Crack's API client. Resolves to what the server answers, `Answer`, which Crack's client
@@ -522,6 +522,41 @@ export function watchDeletions(
       deleted(chatId, id);
     }
   });
+}
+
+const MESSAGE_PATH = /^\/(?:v3\/chats|character-chats)\/([^/]+)\/messages\/([^/]+)$/;
+
+/** Crack's API client, as far as it changes messages. */
+type MessageClient = Record<'patch' | 'delete', (path: string) => PromiseLike<unknown>>;
+
+/**
+ * Calls back with every message Crack's API client edited or deleted, once the request has settled:
+ * one that failed, such as by timing out, may still have changed the message. Returns the undo.
+ */
+export function watchMessageChanges(
+  changed: (chatId: string, messageId: string) => void,
+): () => void {
+  const undo: Array<() => void> = [];
+  undo.push(
+    palace.modules.getModules(
+      palace.modules.withProps<{ ApiInstance: { CrackGen: MessageClient } }>('ApiInstance'),
+      ({ ApiInstance: { CrackGen } }) => {
+        for (const method of ['patch', 'delete'] as const) {
+          undo.push(
+            palace.patcher.after(CrackGen, method, (result, [path]) => {
+              const [, chatId, messageId] = MESSAGE_PATH.exec(path) ?? [];
+              if (chatId && messageId) {
+                const settled = () => changed(chatId, messageId);
+                result.then(settled, settled);
+              }
+            }),
+          );
+        }
+      },
+      { max: 1 },
+    ),
+  );
+  return () => undo.forEach((each) => each());
 }
 
 /** Crack's API client on the device: the `ApiInstance` export of its API module, one client per backend. */

@@ -111,6 +111,8 @@ export interface ConflictPlan {
 export interface ImportReport {
   entries: number;
   touchedPacks: Array<string>;
+  /** The stored ID of each of the backup's entries, or null for one that was not imported. A replace keeps the IDs. */
+  entryIds: ReadonlyMap<number, number | null>;
 }
 
 function toStorageString(key: string, value: unknown): string {
@@ -567,6 +569,7 @@ function runImport(
   return {
     entries: entries.length,
     touchedPacks: Array.from(touchedPacks),
+    entryIds: idMap,
   };
 }
 

@@ -598,6 +598,34 @@ export function DialogScroll(props: { children: Node }) {
   );
 }
 
+/** The password of a file, asked in a dialog. Null when the player backed out. */
+export async function askPassword(
+  title: string,
+  description: string,
+  primaryLabel: string,
+  placeholder: string,
+): Promise<string | null> {
+  let password = '';
+  const pressed = await crack().showDialog({
+    title,
+    description,
+    primaryLabel,
+    secondaryLabel: '취소',
+    backdropDismiss: false,
+    children: (
+      <TextRow
+        placeholder={placeholder}
+        value=""
+        secret
+        onChange={(text) => {
+          password = text;
+        }}
+      />
+    ),
+  });
+  return pressed === 'primary' ? password : null;
+}
+
 /** A labeled text and its details, as a medium dialog's content. */
 export function DetailsDialogContent(props: {
   label: string;

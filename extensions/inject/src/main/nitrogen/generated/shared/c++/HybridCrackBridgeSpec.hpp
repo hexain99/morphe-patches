@@ -93,6 +93,7 @@ namespace margelo::nitro::palace {
       virtual std::string base64Encode(const std::shared_ptr<ArrayBuffer>& bytes) = 0;
       virtual std::shared_ptr<ArrayBuffer> base64Decode(const std::string& text) = 0;
       virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> randomBytes(double count) = 0;
+      virtual std::shared_ptr<ArrayBuffer> randomBytesSync(double count) = 0;
       virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> sha256(const std::shared_ptr<ArrayBuffer>& bytes) = 0;
       virtual std::shared_ptr<ArrayBuffer> sha256Sync(const std::shared_ptr<ArrayBuffer>& bytes) = 0;
       virtual std::shared_ptr<ArrayBuffer> hmacSha256Sync(const std::shared_ptr<ArrayBuffer>& key, const std::shared_ptr<ArrayBuffer>& data) = 0;

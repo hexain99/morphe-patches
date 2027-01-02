@@ -18,6 +18,8 @@ What the player asks under "기억에 대해 묻기" and the answers are kept in
 - A chat imported with matching messages continues learning where the file left off; one with different messages rewinds on its next wake once it learns.
 - **Entries once marked `비밀`:** the plugin keeps no secret entries. The ones an earlier version stored or exported become ordinary entries, which the story's AI may be reminded of. That version's records of who knows which fact are deleted.
 
+The backup of every plugin ("플러그인 데이터 백업" in the app's settings, `src/store/choices.ts`) carries the same tables with the same import semantics, plus the shared settings, each chat's switch, and each chat's overrides, which its import replaces as a whole. Those take a restart of the app.
+
 ## What is deleted
 
 Each time the app starts, Hyperthymesia deletes data nothing can reach any more and logs the counts removed.

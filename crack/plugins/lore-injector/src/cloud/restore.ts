@@ -18,7 +18,7 @@ export interface EmbedRestoreResult {
 }
 
 /** Makes the vectors of the packs an import touched. Never rejects: lore without vectors still works. */
-async function embedTouchedPacks(
+export async function embedTouchedPacks(
   app: App,
   packNames: Array<string>,
   onStatus: (message: string) => void,

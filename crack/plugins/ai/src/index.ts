@@ -20,7 +20,7 @@ palace.plugin({
   id: 'ai',
   name: 'AI connections',
 
-  init({ db, expose, logger, onCleanup }) {
+  init({ backup, db, expose, logger, onCleanup }) {
     const binary = nativeBinary();
     const ai = createAi({
       documents: pluginDocuments(db, migrations),
@@ -32,6 +32,7 @@ palace.plugin({
       warn: (message) => logger.warn(message),
       files: { userFiles: nativeUserFiles(), binary },
     });
+    backup(ai.backup);
     const settings = installSettingsUi(ai);
     /** A model call keeps the app running, so leaving the app does not cut off the answer. However the call ends, it lets go. */
     const held =

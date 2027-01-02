@@ -11,7 +11,7 @@
 # The extension packs that trimmed copy because the app's own standard library cannot stand in for
 # it: the app's R8 kept only the classes the app uses and renamed them and their members, with other
 # names in every release.
--keep class !kotlin.**,!kotlinx.**,!org.bouncycastle.**,** {
+-keep class !kotlin.**,!kotlinx.**,!org.bouncycastle.**,!app.crack.extension.DeduplicatedDiskCache*,** {
     *;
 }
 
@@ -24,3 +24,7 @@
 
 # React Native classes come from the app; the extension only compiles against them.
 -dontwarn com.facebook.react.**
+
+# Coil and okio come from the app too, under the names its R8 gave them. DeduplicatedDiskCache implements Coil's
+# interfaces, so its methods take those names and it is not kept above.
+-applymapping coil-mapping.txt

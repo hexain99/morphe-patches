@@ -152,6 +152,9 @@ internal object Bridge {
     fun randomBytes(count: Double): ByteArray = BinaryMethods.randomBytes(integer(count))
 
     @JvmStatic
+    fun randomBytesSync(count: Double): ByteArray = BinaryMethods.randomBytes(integer(count))
+
+    @JvmStatic
     fun sha256(bytes: ByteArray): ByteArray = BinaryMethods.sha256(bytes)
 
     @JvmStatic

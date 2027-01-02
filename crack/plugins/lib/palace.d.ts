@@ -51,6 +51,22 @@ interface PalaceDatabase {
   };
 }
 
+/** How a plugin's data goes into a backup of every plugin, and comes back. */
+interface PalaceBackup {
+  /** The version of what `export` gives now. Raise it when an older `import` could not read that. */
+  version: number;
+  /**
+   * Resolves to the plugin's data as a JSON value, or to undefined when there is nothing to keep.
+   * Without `secrets` the file is not encrypted, so leave out API keys, tokens, and passwords.
+   */
+  export: (options: { secrets: boolean }) => Promise<unknown>;
+  /**
+   * Stores what an `export` of `version`, this one or an older one, gave, and puts it in force, or
+   * resolves to 'restart' when that takes a restart of the app. Rejects when it cannot be stored.
+   */
+  import: (data: unknown, from: { version: number }) => Promise<void | 'restart'>;
+}
+
 interface PalacePluginApi {
   plugin: { id: string; name: string };
   options: Record<string, string>;
@@ -60,6 +76,8 @@ interface PalacePluginApi {
   onCleanup: (undo: PalaceUndo) => void;
   /** Offers a value to other plugins, which get it from palace.plugins.use. */
   expose: (value: unknown) => void;
+  /** Has the plugin's data go into backups, in place of what an earlier call registered. */
+  backup: (backup: PalaceBackup) => void;
 }
 
 interface PalacePluginDefinition {
@@ -84,8 +102,23 @@ type PalaceFilter<Exports> = (
 type PalaceArgs<Method> = Method extends (...args: infer Args) => unknown ? Args : never;
 type PalaceResult<Method> = Method extends (...args: never) => infer Result ? Result : never;
 
+/** An error that Palace caught in a plugin's code. */
+interface PalaceCaughtError {
+  error: unknown;
+  /** What was running, such as "init" or "after hook on send", in the code's names only. */
+  where: string;
+  /** The ID of the plugin it belongs to, when Palace knows it. */
+  plugin?: string;
+}
+
 interface Palace {
   createLogger: (tag: string) => PalaceLogger;
+  errors: {
+    /** Logs an error that was caught, as Palace does its own, and tells the listeners. */
+    report: (logger: PalaceLogger, where: string, error: unknown, plugin?: string) => void;
+    /** Calls back with each error Palace catches, those from before the first listener too. */
+    onError: (listener: (caught: PalaceCaughtError) => void) => PalaceUndo;
+  };
   plugin: (definition: PalacePluginDefinition) => void;
   plugins: {
     configure: (id: string, options: Record<string, string>) => void;
@@ -98,6 +131,8 @@ interface Palace {
      */
     use: <Api>(id: string) => Api | undefined;
     list: () => Array<{ id: string; name: string; stopped: boolean }>;
+    /** What the running plugins registered with api.backup. */
+    backups: () => Array<{ id: string; name: string; backup: PalaceBackup }>;
     /**
      * The database of the plugin `id`, on the same queue as its own api.db, so calls wait for the
      * plugin's calls and transactions. For development scripts, such as one that seeds test data.
@@ -218,8 +253,11 @@ interface Palace {
      * options. Throws on a name already registered. Returns the undo, which closes it if it is open.
      */
     register: (name: string, component: unknown, options?: Record<string, unknown>) => PalaceUndo;
-    /** Pushes the screen on Crack's stack. Throws for a name that is not registered. */
-    open: (name: string, params?: unknown) => void;
+    /**
+     * Pushes the screen on Crack's stack. Answers false when Crack's navigator has not mounted, and
+     * throws for a name that is not registered.
+     */
+    open: (name: string, params?: unknown) => boolean;
   };
 }
 

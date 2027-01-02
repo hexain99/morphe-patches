@@ -1,9 +1,7 @@
 // Every room's memory as one file that only this plugin writes and reads: the memory graph's rows as
 // stored, so a room comes back with its history, what it learned from which messages, and the
-// collections it pins. The file is a line naming the format, then the rows' JSON gzipped as base64,
-// since the device saves and opens files as text. With a password the gzipped JSON is an armored age
-// file instead (age.ts). Importing gives each room and collection in the file the file's chain, and
-// leaves the rest of the device's alone.
+// collections it pins, packed by lib/packed-file.ts. Importing gives each room and collection in the
+// file the file's chain, and leaves the rest of the device's alone.
 import { getTableColumns } from 'drizzle-orm';
 import { sql } from 'drizzle-orm/sql';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
@@ -25,16 +23,15 @@ import {
   room,
   span,
 } from '../schema.ts';
-import { decrypt, encrypt, isAgeArmor } from '../../../lib/age.ts';
-import type { AgeBinary } from '../../../lib/age.ts';
 import { chunks, newId } from './graph.ts';
 import type { Orm } from '../../../lib/database.ts';
 import { isRecord } from '../../../lib/util.ts';
-import { fromBytes, toBytes } from '../../../lib/binary.ts';
-import type { Binary } from '../../../lib/binary.ts';
+import { packFile, unpackFile } from '../../../lib/packed-file.ts';
+import type { FileBinary } from '../../../lib/packed-file.ts';
 
 export const MEMORY_FORMAT = 'hyperthymesia-memories';
 const MEMORY_VERSION = 1;
+const NOT_MEMORIES = 'Hyperthymesia 기억 파일이 아님';
 
 /** A row ID. Above zero, so that an imported row's ID is past every one the device has used. */
 const id = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
@@ -121,9 +118,6 @@ export interface MemoryFile {
   exportedAt: number;
   tables: MemoryTables;
 }
-
-/** What packing a file takes of the device's binary methods. */
-export type FileBinary = Pick<Binary, 'utf8Encode' | 'utf8Decode' | 'gzip' | 'gunzip'> & AgeBinary;
 
 export async function exportMemories(orm: Orm): Promise<MemoryFile> {
   return {
@@ -233,20 +227,13 @@ function readTables(raw: unknown): MemoryTables {
   return result.output;
 }
 
-const passwordBytes = async (binary: FileBinary, password: string) =>
-  toBytes(await binary.utf8Encode(password));
-
 /** The file's text, encrypted to the password unless it is ''. */
 export async function writeMemoryFile(
   binary: FileBinary,
   file: MemoryFile,
   password = '',
 ): Promise<string> {
-  const packed = await binary.gzip(await binary.utf8Encode(JSON.stringify(file)));
-  if (!password) {
-    return `${MEMORY_FORMAT}\n${packed}`;
-  }
-  return encrypt(binary, await passwordBytes(binary, password), toBytes(packed));
+  return packFile(binary, MEMORY_FORMAT, file, password);
 }
 
 /** The memory file in a file's text, with the password it was encrypted to. Throws, with why for the player, for anything else. */
@@ -255,27 +242,17 @@ export async function readMemoryFile(
   text: string,
   password = '',
 ): Promise<MemoryFile> {
-  let packed: string;
-  if (isAgeArmor(text)) {
-    if (!password) {
-      throw new Error('암호화된 파일임. 비밀번호를 입력하고 다시 가져와 주세요');
-    }
-    packed = fromBytes(await decrypt(binary, await passwordBytes(binary, password), text));
-  } else {
-    const [format, rest] = text.trim().split(/\r?\n/);
-    if (format !== MEMORY_FORMAT || !rest) {
-      throw new Error('Hyperthymesia 기억 파일이 아님');
-    }
-    packed = rest.trim();
-  }
-  let raw: unknown;
-  try {
-    raw = JSON.parse(await binary.utf8Decode(await binary.gunzip(packed)));
-  } catch {
-    throw new Error('기억 파일이 손상됨');
-  }
+  const raw = await unpackFile(binary, MEMORY_FORMAT, text, password, {
+    foreign: NOT_MEMORIES,
+    damaged: '기억 파일이 손상됨',
+  });
+  return memoryFileOf(raw);
+}
+
+/** The memory file in a file's parsed JSON. Throws, with why for the player, for anything else. */
+export function memoryFileOf(raw: unknown): MemoryFile {
   if (!isRecord(raw) || raw.format !== MEMORY_FORMAT || !isRecord(raw.tables)) {
-    throw new Error('Hyperthymesia 기억 파일이 아님');
+    throw new Error(NOT_MEMORIES);
   }
   if (raw.version !== MEMORY_VERSION) {
     throw new Error(`이 버전에서 읽을 수 없는 기억 파일 (버전 ${String(raw.version)})`);

@@ -58,6 +58,8 @@ val palacePatch = patch {
         embedNativeLibraries()
         // "Palace 정보" in the app's settings: the plugins of the build and the open-source licenses.
         embedPalacePlugin("about")
+        // "플러그인 데이터 백업" in the app's settings: every plugin's data as one file, and back.
+        embedPalacePlugin("backup")
 
         // The extension needs a context to find its files and start the download early.
         ApplicationOnCreateFingerprint.method.addInstruction(

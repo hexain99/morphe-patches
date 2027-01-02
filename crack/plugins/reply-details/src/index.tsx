@@ -160,7 +160,7 @@ palace.plugin({
   id: 'reply-details',
   name: 'Reply details',
 
-  init({ onCleanup, db, logger }) {
+  init({ backup, onCleanup, db, logger }) {
     const { getModules } = palace.modules;
     const { after, instead } = palace.patcher;
 
@@ -206,6 +206,7 @@ palace.plugin({
       parse: readOff,
       report: (message) => logger.error(message),
     });
+    backup(settings.backup);
     const { orm, ready } = openDatabase(db, migrations);
     const isSwitchedOn = (chatId: string) => !settings.get().off.includes(chatId);
     // No chat shows the label until the settings are read, since it may be off in that chat.

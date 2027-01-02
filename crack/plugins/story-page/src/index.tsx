@@ -1,6 +1,6 @@
 // Opens the website of a story from its chat: a button next to the menu in the header shows, inside
-// the app, the page that the first linked image of the story's 정보 tab leads to. Its switch, off at first, is
-// on the screen 편의 기능 of the qol plugin.
+// the app, the page that the first linked image of the story's 정보 tab leads to, passing over links to
+// YouTube. Its switch, off at first, is on the screen 편의 기능 of the qol plugin.
 //
 // In Crack:
 //   - EpisodeChat (module 8084) is what a story chat's screen draws, inside the providers of its state.
@@ -88,9 +88,12 @@ const definesWebView = Object.assign(
   { needs: 'WebView' },
 );
 
+/** An address on YouTube, where authors link trailers and music rather than the story's website. */
+const YOUTUBE = /^https?:\/\/([\w-]+\.)*(youtube\.com|youtube-nocookie\.com|youtu\.be)(?![\w.-])/i;
+
 /**
- * The website that the first linked image of a story's 상세 설명 leads to, or null when no image is a
- * link to one. Undefined when Crack's marked cannot be found.
+ * The website that the first linked image of a story's 상세 설명 leads to, passing over YouTube, or
+ * null when no image is a link to one. Undefined when Crack's marked cannot be found.
  */
 function websiteOf({ detailDescription = '' }: Story): string | null | undefined {
   const [marked] = palace.modules.lookupModule(
@@ -107,6 +110,7 @@ function websiteOf({ detailDescription = '' }: Story): string | null | undefined
         website === null &&
         type === 'link' &&
         /^https?:\/\//i.test(href) &&
+        !YOUTUBE.test(href) &&
         tokens?.some((inner) => inner.type === 'image')
       ) {
         website = href;
@@ -196,13 +200,14 @@ function StoryPage(props: { WebView: WebView; url: string; shown: boolean; onClo
   );
 }
 
-function init({ db, logger, onCleanup }: PalacePluginApi) {
+function init({ backup, db, logger, onCleanup }: PalacePluginApi) {
   const documents = pluginDocuments(db, migrations);
   const settings = createSettingsStore({
     documents,
     parse: (stored) => ({ on: isRecord(stored) && stored.on === true }),
     report: (message) => logger.error(message),
   });
+  backup(settings.backup);
   /** A hook: whether the user wants the button. */
   const useOn = () => useSyncExternalStore(settings.subscribe, () => settings.get().on);
   const warn = (error: unknown) =>

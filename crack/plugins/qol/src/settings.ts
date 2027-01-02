@@ -76,13 +76,18 @@ export function useOn(feature: Feature): boolean {
 }
 
 /** Loads the stored settings. Returns what turns a feature on or off and stores that. */
-export function openSettings({ db, logger }: Pick<PalacePluginApi, 'db' | 'logger'>) {
+export function openSettings({
+  backup,
+  db,
+  logger,
+}: Pick<PalacePluginApi, 'backup' | 'db' | 'logger'>) {
   const store = createSettingsStore({
     documents: pluginDocuments(db, migrations),
     parse: readChoices,
     report: (message) => logger.error(message),
   });
   settings = store;
+  backup(store.backup);
   store.subscribe(() => listeners.forEach((listener) => listener()));
 
   return (feature: Feature, on: boolean) =>

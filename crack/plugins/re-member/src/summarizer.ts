@@ -18,7 +18,7 @@ import { createReplacement, mustBeFinished, same } from './replacement.ts';
 import type { Draft } from './replacement.ts';
 import { instructionsOf, ownOf, roomOf, SUMMARY, writerChoice } from './settings.ts';
 import type { Settings } from './settings.ts';
-import { cardsOf, countsOf, problemsOf, writeCards } from './summary.ts';
+import { cardsOf, countsOf, flawsOf, writeCards } from './summary.ts';
 import type { Card, Written } from './summary.ts';
 import { checkpointFor, rangeOf } from './turns.ts';
 
@@ -233,19 +233,15 @@ export function createSummarizer(deps: SummarizerDeps) {
         }
         return answer.value.text;
       },
-      (count) => say(chatId, '요약 교정 중', `${count}개 카드의 형식과 분량을 한 번에 교정합니다.`),
+      (count) =>
+        say(chatId, '요약 교정 중', `${count}개 카드의 빈 항목이나 길이 초과 등을 교정합니다.`),
     );
     check();
     const draft: Draft = { cards, next: range.next };
     show(chatId, { draft });
-    const flawed = cards.filter((card) => problemsOf(card).length).length;
-    if (flawed) {
-      return say(
-        chatId,
-        '교체 전 검토 필요',
-        `${flawed}개 카드의 형식 또는 분량을 확인해 주세요.`,
-        'error',
-      );
+    const flaws = flawsOf(cards);
+    if (flaws.length) {
+      return say(chatId, '교체 전 검토 필요', flaws.join('\n'), 'error');
     }
     if (atOnce) {
       return replace(room, draft, check);
@@ -264,6 +260,8 @@ export function createSummarizer(deps: SummarizerDeps) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
+    /** Stores the record of a backup for a chat that has none. */
+    addRecord: (chatId: string, record: unknown) => records.add(chatId, record),
     /** Reads what is kept of the chat, for a screen to show. */
     open: (chatId: string) =>
       records
@@ -340,9 +338,7 @@ export function createSummarizer(deps: SummarizerDeps) {
         show(chatId, {
           draft: {
             ...draft,
-            cards: draft.cards.map((card) =>
-              card.key === key ? { ...card, after, flaw: undefined } : card,
-            ),
+            cards: draft.cards.map((card) => (card.key === key ? { ...card, after } : card)),
           },
         });
       }

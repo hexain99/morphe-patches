@@ -5,6 +5,7 @@
 // used it. A room reads the newest release of each collection it uses. What no room reads any more is deleted (sweep.ts).
 import { getTableColumns } from 'drizzle-orm';
 import { and, eq } from 'drizzle-orm/sql';
+import { uid } from 'uid/single';
 import { CHECKPOINT_CAUSES, checkpoint, collection, node, pin, revision, room } from '../schema.ts';
 import type { CheckpointCause } from '../schema.ts';
 import { chainHash } from '../learn/history.ts';
@@ -326,7 +327,7 @@ SELECT r.id, r.node_id, r.title, r.body FROM ranked r WHERE r.n = 1 AND r.op = '
 ORDER BY ${FIRST_WRITTEN}`;
 
 /** An ID that says nothing about what it names. */
-export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+export const newId = () => `${Date.now().toString(36)}${uid(10)}`;
 
 /** SQLite takes at most 999 parameters a statement on older Android. */
 const PARAMETERS = 900;

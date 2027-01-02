@@ -1,6 +1,7 @@
 // The Palace plugin: the lore injector on the plugin's database, network, and Crack's own API.
 import { getAi } from '../../ai/src/api.ts';
 import { createApp } from './app.ts';
+import { pluginBackup } from './cloud/plugin-backup.ts';
 import { getChat } from '../../chat/src/api.ts';
 import { featuresOf } from './providers/features.ts';
 import { PLUGIN } from './providers/generate.ts';
@@ -19,7 +20,7 @@ palace.plugin({
   id: 'lore-injector',
   name: 'Lore injector',
 
-  init({ onCleanup, db, logger }) {
+  init({ backup, onCleanup, db, logger }) {
     const ai = getAi();
     const chat = getChat();
     const app = createApp({
@@ -40,6 +41,7 @@ palace.plugin({
         return () => subscription.remove();
       },
     });
+    backup(pluginBackup(app));
     onCleanup(() => {
       app
         .stop()

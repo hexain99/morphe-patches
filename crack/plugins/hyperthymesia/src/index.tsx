@@ -17,7 +17,8 @@ import { nativeBinary } from '../../lib/binary.ts';
 import { nodeOfChip } from './deliver/delivery.ts';
 import { chipDetails, installComposerUi } from './ui/composer.tsx';
 import { installSettingsUi } from './ui/entry.tsx';
-import { aiFeatures, openRoom, UI_TITLE } from './ui/screens.tsx';
+import { aiFeatures, openRoom } from './ui/screens.ts';
+import { UI_TITLE } from './ui/words.ts';
 import { getChat } from '../../chat/src/api.ts';
 import { installMessageUi } from './ui/message.tsx';
 import { DraftMemories } from './ui/memory-count.tsx';
@@ -31,7 +32,7 @@ palace.plugin({
   id: 'hyperthymesia',
   name: 'Hyperthymesia',
 
-  init({ onCleanup, db, logger, options }) {
+  init({ backup, onCleanup, db, logger, options }) {
     const warn = (message: string) => logger.warn(message);
     const chat = crackChat();
     let ai: Ai | undefined;
@@ -76,6 +77,7 @@ palace.plugin({
       log: (message) => logger.log(message),
     });
     onCleanup(() => app.stop());
+    backup(app.backup);
     onCleanup(
       outgoing.onSend((draft) => {
         const { chatId } = draft.room;

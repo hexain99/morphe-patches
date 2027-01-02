@@ -1,0 +1,19 @@
+# The names of Coil's disk cache and okio's paths in Crack 2.2.13, as R8 writes a mapping.txt. R8 applies them to
+# the extension, whose ImageDeduplication.kt is written against the libraries themselves.
+# Only what that file uses is listed. A name that is missing here is the same in both.
+coil3.disk.DiskCache -> q5.a:
+    coil3.disk.DiskCache$Editor openEditor(java.lang.String) -> a
+    coil3.disk.DiskCache$Snapshot openSnapshot(java.lang.String) -> b
+coil3.disk.DiskCache$Builder -> q5.a$a:
+    coil3.disk.DiskCache build() -> a
+    coil3.disk.DiskCache$Builder directory(okio.Path) -> b
+    coil3.disk.DiskCache$Builder maxSizeBytes(long) -> c
+coil3.disk.DiskCache$Editor -> q5.a$b:
+    coil3.disk.DiskCache$Snapshot commitAndOpenSnapshot() -> a
+coil3.disk.DiskCache$Snapshot -> q5.a$c:
+    coil3.disk.DiskCache$Editor closeAndOpenEditor() -> c0
+okio.FileSystem -> fi.o:
+okio.Path -> fi.P:
+    okio.Path$Companion Companion -> b
+okio.Path$Companion -> fi.P$a:
+    okio.Path get$default(okio.Path$Companion,java.io.File,boolean,int,java.lang.Object) -> d

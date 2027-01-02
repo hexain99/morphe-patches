@@ -30,13 +30,14 @@ palace.plugin({
   id: 'footer-fill',
   name: 'Footer fill',
 
-  init({ onCleanup, db, logger }) {
+  init({ backup, onCleanup, db, logger }) {
     const ai = getAi();
     const settings = createSettingsStore({
       documents: pluginDocuments(db, migrations),
       parse: readSettings,
       report: (message) => logger.error(message),
     });
+    backup(settings.backup);
 
     const chat = getChat();
     const show = nativeShowMessage();

@@ -4,10 +4,18 @@
 import type { openDatabase } from '../../lib/database.ts';
 import { errorMessage } from '../../lib/util.ts';
 import { eq } from 'drizzle-orm/sql';
+import * as v from 'valibot';
 import type { Mode } from './modes.ts';
 import { prompt } from './schema.ts';
 
 export type Prompt = typeof prompt.$inferSelect;
+
+const promptSchema = v.object({
+  mode: v.string(),
+  name: v.string(),
+  text: v.string(),
+  position: v.picklist(['before', 'after']),
+});
 
 type Edit = Partial<Pick<Prompt, 'text' | 'position'>>;
 
@@ -74,8 +82,33 @@ export function createPrompts(
   const read = () => queue(load, 'Cannot read the prompts');
   read();
 
+  const all = (): ReadonlyArray<Prompt> => [...prompts.values()].filter(({ text }) => text.trim());
+
+  const backup: PalaceBackup = {
+    version: 1,
+    async export() {
+      await work;
+      await load();
+      return all();
+    },
+    async import(data) {
+      const rows = v.parse(v.array(promptSchema), data);
+      const stored = work.then(async () => {
+        await load();
+        const clear = orm.delete(prompt);
+        await orm.batch(rows.length ? [clear, orm.insert(prompt).values(rows)] : [clear]);
+        unsaved.clear();
+        change(new Map(rows.map((row) => [row.mode, row])));
+      });
+      work = stored.catch(() => {});
+      await stored;
+    },
+  };
+
   return {
-    all: (): ReadonlyArray<Prompt> => [...prompts.values()].filter(({ text }) => text.trim()),
+    /** For api.backup: every prompt, which an import replaces. */
+    backup,
+    all,
     /** The text as the player wrote it, or '' for a mode without one. */
     textOf: (mode: string): string => prompts.get(mode)?.text ?? '',
     positionOf: (mode: string): Prompt['position'] => prompts.get(mode)?.position ?? 'after',

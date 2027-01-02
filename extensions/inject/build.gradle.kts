@@ -135,11 +135,18 @@ tasks.matching { it.name == "mergeReleaseJniLibFolders" }.configureEach {
     dependsOn(buildRustLibraries)
 }
 
+// R8 reads the mapping through proguard-rules.pro, which does not tell Gradle about it.
+tasks.matching { it.name == "minifyReleaseWithR8" }.configureEach {
+    inputs.file(layout.projectDirectory.file("../coil-mapping.txt"))
+}
+
 dependencies {
     // React Native's classes and, as Prefab modules, its native libraries and headers. The app
     // provides them all, so the extension packs none.
     compileOnly(palaceLibs.react.android)
     compileOnly(palaceLibs.fbjni)
+    // The image loader whose disk cache ImageDeduplication.kt wraps, also the app's.
+    compileOnly(palaceLibs.coil.core)
     // The plugins' databases (DatabaseMethods.kt). R8 keeps its classes in the extension's dex;
     // its native library goes into the APK from the patches file, through palace-gradle-plugin.
     implementation(palaceLibs.androidx.sqlite.bundled)
@@ -150,4 +157,5 @@ dependencies {
     testImplementation(palaceLibs.mockito.core)
     testImplementation(palaceLibs.android.json)
     testImplementation(palaceLibs.react.android)
+    testImplementation(palaceLibs.coil.core)
 }

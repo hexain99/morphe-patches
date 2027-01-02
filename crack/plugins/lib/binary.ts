@@ -70,6 +70,19 @@ export function fromBytes(bytes: Uint8Array): Base64 {
   return btoa(binary);
 }
 
+/** A blob's bytes as base64, which React Native's Android code encodes. */
+export function base64Of(blob: Blob): Promise<Base64> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = typeof reader.result === 'string' ? reader.result : '';
+      resolve(url.slice(url.indexOf(',') + 1));
+    };
+    reader.onerror = () => reject(new Error('Cannot read the file'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 /** The plugins keep bytes as base64; the bridge takes ArrayBuffers. */
 export function nativeBinary(native = () => palace.native): Binary {
   const encode = (bytes: Promise<ArrayBuffer>) =>

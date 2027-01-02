@@ -56,8 +56,16 @@ import { createCorrectionLog } from './store/corrections.ts';
 import type { CorrectionLog } from './store/corrections.ts';
 import { createDeliveryLog } from './store/delivery.ts';
 import type { DeliveryLog } from './store/delivery.ts';
-import { exportMemories, importMemories, readMemoryFile, writeMemoryFile } from './store/backup.ts';
-import type { FileBinary, MemoryFile } from './store/backup.ts';
+import {
+  exportMemories,
+  importMemories,
+  memoryFileOf,
+  readMemoryFile,
+  writeMemoryFile,
+} from './store/backup.ts';
+import type { MemoryFile } from './store/backup.ts';
+import type { FileBinary } from '../../lib/packed-file.ts';
+import { exportChoices, importChoices, readChoices } from './store/choices.ts';
 import { readChangelog, readUnlearned } from './store/changelog.ts';
 import type { Changelog } from './store/changelog.ts';
 import { createFacts } from './store/facts.ts';
@@ -74,7 +82,7 @@ import { aiHelpers } from '../../ai/src/api.ts';
 import type { Agent, Ai, AiFeature } from '../../ai/src/api.ts';
 import type { UserFiles } from '../../lib/user-files.ts';
 import { lastOfPlayer } from '../../lib/crack-chat.ts';
-import { errorMessage } from '../../lib/util.ts';
+import { errorMessage, isRecord } from '../../lib/util.ts';
 
 /** A chat whose memories are on this device, whether or not Crack still has the chat. */
 export interface StoredChat {
@@ -214,6 +222,8 @@ export interface App {
   readMemories(text: string, password?: string): Promise<MemoryFile>;
   /** Gives each room and collection in the file the file's memory, and puts it in force. Resolves to the rooms that changed. */
   importMemories(file: MemoryFile): Promise<Array<string>>;
+  /** For api.backup: the memories, each chat's and collection's in place of the device's own, and the player's choices in place of all there are. */
+  backup: PalaceBackup;
   /** Opens a file the player picks and saves files to the Download folder, or undefined in an app without them. */
   userFiles?: UserFiles;
   stop(): void;
@@ -747,6 +757,31 @@ export function createApp(
     return platform.files.binary;
   }
 
+  async function takeMemories(file: MemoryFile): Promise<Array<string>> {
+    await ready;
+    const rooms = await importMemories(orm, file);
+    rooms.forEach((chatId) => asker?.clear(chatId));
+    sessions.changed();
+    learner.restart();
+    return rooms;
+  }
+
+  const backup: PalaceBackup = {
+    version: 1,
+    async export() {
+      await ready;
+      return { memories: await exportMemories(orm), choices: await exportChoices(orm) };
+    },
+    async import(data) {
+      const stored = isRecord(data) ? data : {};
+      const memories = memoryFileOf(stored.memories);
+      const choices = readChoices(stored.choices);
+      await takeMemories(memories);
+      await importChoices(orm, choices);
+      return 'restart';
+    },
+  };
+
   return {
     ready,
     choices,
@@ -889,14 +924,8 @@ export function createApp(
       return { text: await writeMemoryFile(binaryOf(), file, password), file };
     },
     readMemories: (text, password) => readMemoryFile(binaryOf(), text, password),
-    async importMemories(file) {
-      await ready;
-      const rooms = await importMemories(orm, file);
-      rooms.forEach((chatId) => asker?.clear(chatId));
-      sessions.changed();
-      learner.restart();
-      return rooms;
-    },
+    importMemories: takeMemories,
+    backup,
     userFiles: platform.files?.userFiles,
     stop() {
       asker?.close();
